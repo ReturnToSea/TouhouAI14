@@ -63,7 +63,9 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 | 20,000 | About 3 hours |
 | 60,000 | About 1 hour |
 
-**Target:** as fast as we can get. 20,000 is only a floor. **First measurement: about 150,000 frames per second with 12 copies, with no AI included and no optimization yet.** See the [log](../log.md). The true training speed comes from phase 4.
+**Target:** as fast as we can get. 20,000 is only a floor. **Current measurement: about 210,000 frames per second with 12 copies and sound effects off, with no AI included.** See the [log](../log.md). The true training speed comes from phase 4.
+
+**Copies:** 12 for now. Going past that adds little, and the AI needs CPU too.
 
 | Total frames per second | 200 million frames takes |
 |---|---|
@@ -190,7 +192,7 @@ Some questions will come up along the way:
 - **Claude can read all of it** over SSH, including status, logs, metrics and screenshots.
 - **Charts:** TensorBoard, reached from the Mac through an SSH tunnel.
 - **Evaluation videos:** a short rendered clip of the latest checkpoint, once training works, to see how it's failing.
-- **Crash recovery:** a watchdog restarts crashed games, and training resumes from its last checkpoint.
+- **Crash recovery:** a watchdog restarts crashed or frozen games, and training resumes from its last checkpoint. A copy has already frozen once during startup, when launching 20 at once.
 - **Results that matter** get copied back to the Mac.
 - **Everything goes in the notes:** every run gets a log entry, with what changed, why, and what happened.
 

@@ -4,6 +4,22 @@ Newest first.
 
 ## 2026-12-06
 
+### More copies
+
+Speed test with sound effects off, for 20 seconds, with the player invincible and no AI. Only seconds with every copy in gameplay count.
+
+| Copies | Total frames/s (median) | Per copy (median) |
+|---|---|---|
+| 12 | 210,174 | 16,396 |
+| 16 | 226,427 | 12,066 |
+| 20 (19 usable) | 240,494 | 11,151 |
+
+- **Going past 12 copies isn't worth it for now.** 12 is the current choice. 16 gave about 8% more total, and 20 about 14% more, while also leaving less CPU for the AI.
+- The CPU has 12 physical cores. Copies past that share a core.
+- With sound off, 12 copies ran at about 210,000 compared with about 152,000 earlier, a bigger gain than sound's 20% on one copy. Part of that may be noise, so it needs repeating before relying on it.
+- **One copy of 20 froze during startup,** at frame 195, while many copies were launching. This matters for unattended runs, which need to detect and restart a stuck copy. **Cause unknown.**
+- The 24 copy test was stopped early, since it wouldn't have changed the decision.
+
 ### Decision: hybrid training
 
 The GPU does the learning, and each game copy makes its own decisions in the hook, on the CPU, in C. Reasons: there's no trip to the GPU per decision, batches would be small with this few copies anyway, and no Python runs per frame. The cost is that decisions use the same CPU cores as the game, so the network has to stay small.
