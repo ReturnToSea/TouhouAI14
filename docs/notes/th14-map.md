@@ -40,7 +40,7 @@ Each frame function runs one update and only draws when frame skip allows, which
 | `0x401cd0` | Reads the keyboard (`GetKeyboardState` or DirectInput), combines gamepad input, and stores the result | Read |
 | `0x4018b0` | Merges gamepad input into the value | Inferred |
 | `0x4d6878` | Keyboard and gamepad input, current. Previous is at `+4`, newly pressed at `+0xc` | Live |
-| `0x4d6a90` | Game input, current. This is what the player code reads. Newly pressed is at `+0xc` (`0x4d6a9c`), and bit `2` there triggers a bomb | Read, the new-press value is Live |
+| `0x4d6a90` | Game input, current. This is what the player code reads. Newly pressed is at `+0xc` (`0x4d6a9c`), and bit `2` there triggers a bomb | Live: matched keyboard input in 2,412 of 2,463 samples. The other samples are probably timing between the two reads |
 | `0x455040` | Copies keyboard input into game input each frame during normal play, and records it for replays | Read |
 | `0x455180` | Fills game input from the replay during replay playback | Read |
 | `0x444890` | Calls the keyboard function once per frame | Read |
@@ -68,8 +68,8 @@ The Supervisor object is at `0x4d8f60`. Its mode is `0x4d9648`, and writing a di
 
 | Mode | What it does | Status |
 |---|---|---|
-| 4 | Menu or title | Inferred |
-| 7 | In a game | Read |
+| 4 | Menu or title | Live |
+| 7 | In a game | Live |
 | 10 | **Restart.** Destroys the game, sets the stage from `0x4f58a8`, and starts a new one | Read. This is what the pause menu's retry writes, as option 4 in `0x44a320` |
 | 11 | Same as 10, with a different flag for the new game (replay, probably) | Read for the steps, flag inferred |
 | 12 | Next stage, keeping the run going | Inferred |
@@ -128,10 +128,10 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 | `+0x684` | State: 0 spawning, 1 normal, 4 just hit, 2 dying | Live. Each death ran 1, 4, 2, 0, 1 |
 | `+0x690` | Frames in the current state | Read |
 
-| `+0x630`, `+0x634` | Hit box, top left | Read |
-| `+0x63c`, `+0x640` | Hit box, bottom right | Read |
-| `+0x688` | Pointer to shot data. The hit radius for round bullets is the float at `+4` in it | Read |
-| `+0x182c4` | Invincibility timer. A hit only counts when this is below 1 | Read |
+| `+0x630`, `+0x634` | Hit box, top left | Live: 2 by 2, centered on the player |
+| `+0x63c`, `+0x640` | Hit box, bottom right | Live |
+| `+0x688` | Pointer to shot data. The hit radius for round bullets is the float at `+4` in it | Live: 2.0 for Reimu A |
+| `+0x182c4` | Invincibility timer. A hit only counts when this is below 1 | Live for the value, Read for the behavior |
 
 `0x44f5e0` handles a death: it subtracts a life and sets the state to 2. `0x44dbd0` is the player update, and `0x44d330` is probably normal movement.
 
@@ -164,18 +164,30 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 | `+0xc04` | Movement effect flags | Read |
 | `+0xc0e` | State (16-bit). 0 is empty, and 3 means it hit the player (Read). Values 1 to 4 appeared, and 1 was by far the most common | Live, other meanings unknown |
 
-The play area appears to be X from -192 to 192 and Y from 0 to 448, based on the culling checks and on the logged player positions. **Inferred.** Bullet positions haven't been compared with a screenshot yet.
+**Live:** in a Stage 1 boss screenshot, logged bullets fell within 2 to 13 game units of all 7 large bullets measured. Bullets are moving and the timing isn't exact, so that's about as close as this method can get.
+
+**Hitbox sizes seen:** 2.4, 4, 7 and 8.5. Almost every bullet used the circle test, with `+0xbe0` as its radius (flag `0x10`). **Live** for the sizes, **Read** for the radius.
+
+### Converting to screen position
+
+At 1280x960: `screen x = (x + 224) * 2`, `screen y = (y + 16) * 2`. The window's border adds about 3 pixels left and 26 pixels at the top in a screenshot. **Live:** Reimu's position in a screenshot matched the logged position to within 1 unit.
+
+The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player and the screen edges.**
 
 ## Enemies
 
 - **List:** starts at manager `+0xd0`. Each node holds the enemy at `+0` and the next node at `+4`. **Live:** reached 16 enemies.
 - **Size:** `0x530c` bytes each. **Read.**
 - **`+0x5244`:** flags. **Read.**
-- **`+0x5164`, `+0x5168`:** HP and max HP. **Read.**
-- **`+0x5150`, `+0x5154`:** hitbox center, probably, with width and height at `+0x5158`, `+0x515c`. **Inferred.**
-- **`+0x1234`, `+0x1238`:** final position, probably. `+0x1278`, `+0x127c` is the position set when spawning. **Inferred.**
+- **`+0x5164`, `+0x5168`:** HP and max HP. **Live:** bosses had max HP such as 8,300, 11,300 and 11,400, and most normal enemies had 10 to 800.
+- **`+0x1234`, `+0x1238`:** position. **Live:** lined up with the boss in screenshots, and it's what the enemy contact code uses.
+- **`+0x1278`, `+0x127c`:** the position set when spawning. **Read.**
+- **Non-physical entries:** the list also contains entries with no real body, such as ones at (0, 0) with the flags `0x10020`. These look like script runners rather than enemies, and need filtering out. **Inferred.**
+- **`+0x130c`:** radius used for contact with the player, probably. **Inferred.**
+- **`+0x5150` to `+0x515c`:** a box, but it isn't the normal hitbox. It was 0 by 0 for most enemies, and sizes like 280 by 64 for others. **Purpose unknown.**
+- **Hitbox for player shots: unknown.**
 - **Boss:** the manager holds a table of enemy IDs at `+0x5c`, probably used to find bosses. **Inferred.**
-- **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Read for the behavior, the names are inferred.**
+- **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Live:** the flags changed during boss fights and frames counted up, reaching 1,346. The bonus can go negative after a failed card.
 
 ## Lasers
 
@@ -188,14 +200,16 @@ The play area appears to be X from -192 to 192 and Y from 0 to 448, based on the
 
 ## Items
 
-- **Array:** 3,096 slots of `0x1258` bytes each, at manager `+0x14`. **Live:** up to 38 slots in use.
+- **Array:** 4,696 slots of `0xc18` bytes each, at manager `+0x14`. **Read.** An earlier version of this page and the logger had these two numbers swapped, so no item readings so far can be trusted.
 - **State:** at item `+0xbf0`. 0 means empty. **Read.**
-- **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Read for the movement code, names inferred.**
+- **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Read for the movement code, names inferred. Not yet checked live.**
 
 ## Still to find
 
-- Checking everything marked Read or Inferred against a live game.
+- Checking lasers and items against a live game. Stage 1 in the second session had no lasers.
+- Testing restarts, which is planned for phase 2.
 - Curved laser points.
+- The enemy hitbox for player shots.
 - Which enemy is the boss, and boss phases.
 - Item type meanings.
 - TH14's own systems, such as item cancels.

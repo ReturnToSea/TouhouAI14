@@ -4,6 +4,34 @@ Newest first.
 
 ## 2026-12-06
 
+### Second live check
+
+The user played Lunatic Reimu A and cleared Stage 1, using two continues. It took 2,463 samples over 247 seconds, plus 14 screenshots. Screenshots ran every 18 seconds or so.
+
+**The log matched the run:** difficulty 3, continues 1 and 2, and stage 2 at 233 s. It also caught a death bomb: state 4 at 36.1 s went back to state 1 with a bomb used, and no life lost.
+
+**Visual check:** drew logged positions over the screenshots.
+
+- Reimu in the screenshot computes to (-53, 283.5). The log says (-53.5, 283.5).
+- Score, lives, bombs and power on screen matched the log. Displayed score is the logged score times 10, plus a last digit equal to the continues used.
+- Both bosses lined up with the logged position.
+- Bullets matched once timing was right, as described below.
+
+**A false alarm:** a set of large bullets seemed missing from the log. They weren't. The screenshot was being matched to the log by score, but the on-screen score rolls up toward the real one, and it lagged by about half a second. At the right moment, logged bullets fell within 2 to 13 units of all 7 large bullets measured. For future checks, use the player's position to line up a screenshot.
+
+**Mistakes found:**
+
+- The item array was read backwards: `_eh_vector_constructor_iterator_` takes the slot size first, then the count. It's 4,696 slots of `0xc18` bytes, not 3,096 of `0x1258`. Fixed in the logger and the map, but **items haven't been checked live with the right layout yet**.
+- `+0x5150` to `+0x515c` on an enemy isn't the normal hitbox.
+
+**Other results:**
+
+- Player hit radius is 2.0, and the player's box is 2 by 2.
+- Bullets reached 818 at once.
+- No lasers appeared in Stage 1 in this run, so **lasers are still unchecked**. The first session's 19 lasers were during demo runs.
+- Screenshot capture used `PrintWindow` throughout, and all 14 worked. Whether they disturbed play hasn't been confirmed.
+- With the larger logger, reads took about 2 ms typically, and 32 ms at worst.
+
 ### Rest of the map, from reading the code
 
 Added to the [map](notes/th14-map.md). All of this comes from the decompiled code, and still needs checking on the live game.
