@@ -131,7 +131,7 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 | `+0x630`, `+0x634` | Hit box, top left | Live: 2 by 2, centered on the player |
 | `+0x63c`, `+0x640` | Hit box, bottom right | Live |
 | `+0x688` | Pointer to shot data. The hit radius for round bullets is the float at `+4` in it | Live: 2.0 for Reimu A |
-| `+0x182c4` | Invincibility timer. A hit only counts when this is below 1 | Live for the value, Read for the behavior |
+| `+0x182c4` | A timer checked in the hit tests. Holding it high didn't stop the player dying, so what it does is unclear | Live |
 
 `0x44f5e0` handles a death: it subtracts a life and sets the state to 2. `0x44dbd0` is the player update, and `0x44d330` is probably normal movement.
 

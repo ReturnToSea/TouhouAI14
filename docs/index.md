@@ -8,7 +8,8 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - **Working:** the Mac can launch, screenshot and close the game on the training PC, with no clicks needed at the PC.
 - **Goal:** Lunatic clear on one credit with no bombs, as Reimu A, training on the real game with no simulator. See the [Plan](notes/plan.md).
 - **Working:** a hook that can run several copies, and start and control a game with no one at the PC, even with no window focus.
-- **Next:** measure how fast the game can run. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
+- **Speed so far:** about 150,000 frames per second across 12 copies, with no AI and no optimization.
+- **Next:** profile the game, and measure restarts. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
 
 ## Where things are
 

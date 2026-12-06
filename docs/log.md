@@ -4,6 +4,41 @@ Newest first.
 
 ## 2026-12-06
 
+### First speed measurements
+
+Added frame modes to the hook that skip the game's frame limit, with or without drawing, plus audio muting and a test invincibility switch. Measured with `tools/pc/speedtest.sh`, on Lunatic Reimu A.
+
+**The conditions:**
+
+- The player is invincible, sits still and holds shoot. Nothing here measures normal play.
+- **No AI is included,** so this is an upper limit on training speed.
+- Only seconds with every copy in real gameplay count, which leaves out the time after a run ends. Those moments read as about 1,000,000 frames per second, and they aren't real.
+
+**Results for 20 seconds, covering Stages 1 to 6:**
+
+| Copies | Total frames/s (median) | Per copy (median) | Slowest second, total |
+|---|---|---|---|
+| 1 | 15,870 | 15,870 | 2,948 |
+| 2 | 31,083 | 15,478 | 6,471 |
+| 4 | 67,079 | 16,494 | 14,033 |
+| 8 | 116,866 | 14,255 | 20,796 |
+| 12 | 152,568 | 11,396 | 32,068 |
+
+One copy with drawing on ran at about 2,300 frames per second, so drawing costs roughly 85% of the time.
+
+**What this shows:**
+
+- Copies scale well: 12 copies give about 9.6 times one copy. Each copy slows by about 28%.
+- Speed varies a lot from moment to moment, with slow seconds about 5 to 6 times below the median. The cause is **unknown**, and it's a good target for profiling.
+- More than 12 copies is untested. The CPU has 12 cores and 24 threads.
+
+**Not checked yet:** whether game behavior at these speeds matches normal speed. The copies did keep playing and reach Stage 6.
+
+**Problems found along the way:**
+
+- The hit timer at player `+0x182c4` didn't stop the player dying, so the first run measured the game over screen. The switch now disables the hit function at `0x44f7a0` instead. Why the timer didn't work is **unknown**.
+- With 8 or more copies, the first ones sat at the title screen for so long that a demo started, and menu keys went into it. A safety check caught this, and each copy now goes through the menus straight after launching, then all of them speed up together.
+
 ### Training starts added to the plan
 
 Before the first training run, training should be able to start at different points, not just the start of Stage 1. Each section gets trained, and starts should vary slightly in position and time, including on Stage 1. Details in the [Plan](notes/plan.md#training-starts-and-sections).
