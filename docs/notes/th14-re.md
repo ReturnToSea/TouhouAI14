@@ -16,6 +16,20 @@ No reverse engineering has been done yet. This is only what we know about the fi
 
 - **Verified:** v1.00b. `th14.exe` contains the text `Double Dealing Character. ver 1.00b`. Addresses found will only apply to this exact build.
 
+## Startup dialog
+
+`th14.exe` opens this dialog before the game starts. The labels come from thcrap's translation files (`base_tsa/th14/dialog_203.js` and `lang_en/stringdefs.js`), matched to the on-screen layout by position.
+
+| Control | Meaning | Current state |
+|---|---|---|
+| Radio buttons | Resolution: 640x480, 960x720 or 1280x960 | 1280x960 |
+| First checkbox | Play in full screen | Off, so windowed |
+| Second checkbox | Always ask, meaning show this dialog on launch | On |
+| Button | Start the game | |
+
+- **Assumed:** turning off "Always ask" skips the dialog on later launches. Not tested. Where that choice is stored is also **unknown**.
+- Text in this dialog shows as `?????` on a non-Japanese locale. This is the likely cause, but it hasn't been confirmed.
+
 ## Config and log
 
 - The game keeps its settings in `%APPDATA%\ShanghaiAlice\th14\`, not in the game folder. The folder also holds `th14.cfg`, `log.txt`, `scoreth14.dat` and `replay\`. So changing settings affects any normal play on the PC, and the backup folder doesn't cover them.

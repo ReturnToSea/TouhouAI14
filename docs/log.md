@@ -4,6 +4,20 @@ Newest first.
 
 ## 2026-12-06
 
+### First game launch
+
+**Verified:**
+
+- `th14.exe` runs through the helper in session 1.
+- `PrintWindow` captured the window correctly (185x195). This was a normal dialog, so it says nothing yet about capturing the game's D3D window.
+- The game stops at a startup dialog and waits for a click. It uses about 13 MB of memory at that point.
+- `stop` closed it and left no `th14.exe` process. The exit code was 1, from the forced close.
+- `th14.cfg` got a new modified time, but its contents are unchanged.
+
+The dialog's labels show as `?????` on this PC, most likely because the system isn't using a Japanese locale. Details in [TH14 reverse engineering](notes/th14-re.md).
+
+**Blocker:** the dialog has to get out of the way before the game can run unattended.
+
 ### Desktop helper built
 
 Added `tools/pc/desktop` (Mac) and `tools/pc/desktop.ps1` (PC). Usage is in [Setup](notes/setup.md).
