@@ -48,6 +48,46 @@ public class th14_dump extends GhidraScript {
         Memory memory = currentProgram.getMemory();
         ConsoleTaskMonitor mon = new ConsoleTaskMonitor();
 
+        // The game registers its update callbacks by address, and auto-analysis leaves those as
+        // bare labels. Turn every referenced code address outside a function into a function.
+        int created = 0;
+        for (int pass = 0; pass < 10; pass++) {
+            Set<Address> targets = new TreeSet<>();
+            ReferenceIterator refs = rm.getReferenceIterator(currentProgram.getMinAddress());
+            while (refs.hasNext()) {
+                Reference r = refs.next();
+                Address to = r.getToAddress();
+                MemoryBlock block = to.isMemoryAddress() ? memory.getBlock(to) : null;
+                if (block == null || !block.isExecute() || fm.getFunctionContaining(to) != null) {
+                    continue;
+                }
+                // Jumps and branches inside a function are normal, so only pointer-style references count.
+                if (r.getReferenceType().isData() || r.getReferenceType().isCall()) {
+                    targets.add(to);
+                }
+            }
+            int before = created;
+            for (Address a : targets) {
+                if (fm.getFunctionContaining(a) != null) {
+                    continue;
+                }
+                if (listing.getInstructionAt(a) == null) {
+                    if (listing.getDefinedDataAt(a) != null || !disassemble(a)) {
+                        continue;
+                    }
+                }
+                if (createFunction(a, null) != null) {
+                    created++;
+                }
+            }
+            analyzeChanges(currentProgram);
+            println("pass " + pass + ": " + targets.size() + " candidates, created " + (created - before));
+            if (created == before) {
+                break;
+            }
+        }
+        println("functions created from references: " + created);
+
         List<Function> funcs = new ArrayList<>();
         for (Function f : fm.getFunctions(true)) {
             funcs.add(f);
