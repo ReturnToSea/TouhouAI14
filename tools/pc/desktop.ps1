@@ -68,8 +68,13 @@ function Get-LiveStatus([string]$Dir) {
         $runnerAlive = Test-Alive $s.runnerPid $s.runnerStart
         # The runner writes the final state, so without it nothing else will.
         if (-not $jobAlive -and -not $runnerAlive) {
-            Update-Status $Dir @{ state = 'lost'; endTime = (Get-Date).ToString('o') }
+            # The runner may have written the final state just before exiting, so read it again.
             $s = Read-Status $Dir
+            if ($s.state -in @('starting', 'running')) {
+                $stopped = Test-Path -LiteralPath (Join-Path $Dir 'stop.requested')
+                Update-Status $Dir @{ state = $(if ($stopped) { 'stopped' } else { 'lost' }); endTime = (Get-Date).ToString('o') }
+                $s = Read-Status $Dir
+            }
         }
     }
     return $s
@@ -113,7 +118,7 @@ function Invoke-Start {
     $s = Get-LiveStatus $dir
     $s | ConvertTo-Json -Depth 5
     if ($s.state -eq 'failed') { exit 1 }
-    if ($s.state -eq 'queued') { Write-Error 'Job did not start within 15 seconds. Is someone logged in on the PC?' }
+    if ($s.state -eq 'queued') { throw 'Job did not start within 15 seconds. Is someone logged in on the PC?' }
 }
 
 function Invoke-Run {
@@ -183,7 +188,7 @@ function Invoke-Stop {
         Start-Sleep -Milliseconds 250
     }
     $s | ConvertTo-Json -Depth 5
-    if ($s.state -in @('starting', 'running')) { Write-Error "Job is still running: $Job" }
+    if ($s.state -in @('starting', 'running')) { throw "Job is still running: $Job" }
 }
 
 function Invoke-List {
@@ -295,3 +300,6 @@ switch ($Action) {
         "Removed task $TaskName"
     }
 }
+
+# Otherwise the exit code of the last tool run here, like taskkill, would be reported instead.
+exit 0

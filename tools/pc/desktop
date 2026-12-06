@@ -51,7 +51,8 @@ while [ $# -gt 0 ]; do
     shift 2
 done
 
-command="\$ProgressPreference = 'SilentlyContinue'; & \"\$env:USERPROFILE\\$REPO_ON_PC\\tools\\pc\\desktop.ps1\" $params; exit \$LASTEXITCODE"
+# Print errors as plain text. PowerShell otherwise sends them back over SSH as XML.
+command="\$ProgressPreference = 'SilentlyContinue'; try { & \"\$env:USERPROFILE\\$REPO_ON_PC\\tools\\pc\\desktop.ps1\" $params; exit \$LASTEXITCODE } catch { [Console]::Error.WriteLine(\$_.Exception.Message); exit 1 }"
 
 if [ "$action" != screenshot ]; then
     run_powershell "$command"
