@@ -1,0 +1,254 @@
+"""Logs TH14's state from memory while it runs, to check the memory map against the live game.
+
+The process is opened with read permission only, so this can't change anything in the game.
+Runs on the PC with only the standard library. Writes one JSON object per line.
+
+    python read_state.py --pid PID --out state.jsonl [--hz 10]
+
+Addresses are for th14.exe v1.00b. See docs/notes/th14-map.md.
+"""
+
+import argparse
+import ctypes
+import ctypes.wintypes as wt
+import json
+import struct
+import time
+
+PROCESS_VM_READ = 0x0010
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+
+# Globals: name -> (address, struct format)
+GLOBALS = {
+    "character": (0x4F5828, "<i"),
+    "shot": (0x4F582C, "<i"),
+    "score": (0x4F5830, "<i"),
+    "difficulty": (0x4F5834, "<i"),
+    "continues": (0x4F5838, "<i"),
+    "power": (0x4F5858, "<i"),
+    "power_max": (0x4F585C, "<i"),
+    "power_per_level": (0x4F5860, "<i"),
+    "lives": (0x4F5864, "<i"),
+    "life_pieces": (0x4F5868, "<i"),
+    "bombs": (0x4F5870, "<i"),
+    "bomb_pieces": (0x4F5874, "<i"),
+    "stage": (0x4F58A4, "<i"),
+    "input_hw": (0x4D6878, "<I"),
+    "input_hw_prev": (0x4D687C, "<I"),
+    "input_new": (0x4D6884, "<I"),
+    "input_game": (0x4D6A9C, "<I"),
+    "rng_a": (0x4DB508, "<H"),
+    "rng_b": (0x4DB510, "<H"),
+}
+
+PLAYER_PTR = 0x4DB67C
+PLAYER_FIELDS = {
+    "x": (0x5E0, "<f"),
+    "y": (0x5E4, "<f"),
+    "x_int": (0x5EC, "<i"),
+    "y_int": (0x5F0, "<i"),
+    "state": (0x684, "<i"),
+    "state_frames": (0x690, "<i"),
+}
+
+ENEMY_MGR_PTR = 0x4DB544
+ENEMY_LIST_HEAD = 0xD0
+
+LASER_MGR_PTR = 0x4DB664
+LASER_COUNT = 0x5D4
+
+BULLET_MGR_PTR = 0x4DB530
+BULLET_LIST_HEAD = 0x80
+BULLET_ARRAY = 0x8C
+BULLET_COUNT = 2001
+BULLET_SIZE = 0x13F4
+BULLET_POS_VEL = 0xBC0  # x, y, z, vx, vy, vz as floats
+BULLET_STATE = 0xC0E
+BULLET_LOG_LIMIT = 30
+
+ITEM_MGR_PTR = 0x4DB660
+ITEM_ARRAY = 0x14
+ITEM_COUNT = 3096
+ITEM_SIZE = 0x1258
+ITEM_STATE = 0xBF0
+
+LINKED_LIST_LIMIT = 5000
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.ReadProcessMemory.argtypes = [
+    wt.HANDLE,
+    wt.LPCVOID,
+    wt.LPVOID,
+    ctypes.c_size_t,
+    ctypes.POINTER(ctypes.c_size_t),
+]
+kernel32.ReadProcessMemory.restype = wt.BOOL
+kernel32.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+kernel32.GetExitCodeProcess.restype = wt.BOOL
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+
+
+class Game:
+    def __init__(self, pid):
+        self.handle = kernel32.OpenProcess(
+            PROCESS_VM_READ | PROCESS_QUERY_LIMITED_INFORMATION, False, pid
+        )
+        if not self.handle:
+            raise OSError(f"Could not open process {pid}: error {ctypes.get_last_error()}")
+
+    def close(self):
+        kernel32.CloseHandle(self.handle)
+
+    def alive(self):
+        code = wt.DWORD()
+        return bool(kernel32.GetExitCodeProcess(self.handle, ctypes.byref(code))) and (
+            code.value == STILL_ACTIVE
+        )
+
+    def read(self, address, size):
+        """Returns the bytes, or None if the memory can't be read."""
+        buffer = ctypes.create_string_buffer(size)
+        done = ctypes.c_size_t()
+        ok = kernel32.ReadProcessMemory(
+            self.handle, address, buffer, size, ctypes.byref(done)
+        )
+        return buffer.raw if ok and done.value == size else None
+
+    def value(self, address, fmt):
+        data = self.read(address, struct.calcsize(fmt))
+        return struct.unpack(fmt, data)[0] if data else None
+
+    def pointer(self, address):
+        return self.value(address, "<I") or 0
+
+
+def count_list(game, head):
+    """Counts nodes in a list where each node is {item, next}."""
+    count = 0
+    node = head
+    while node and count < LINKED_LIST_LIMIT:
+        count += 1
+        node = game.pointer(node + 4)
+    return count
+
+
+def read_player(game):
+    base = game.pointer(PLAYER_PTR)
+    if not base:
+        return None
+    player = {"ptr": hex(base)}
+    for name, (offset, fmt) in PLAYER_FIELDS.items():
+        player[name] = game.value(base + offset, fmt)
+    return player
+
+
+def read_bullets(game, player):
+    """Walks the active list. Returns the count, plus the bullets nearest the player."""
+    manager = game.pointer(BULLET_MGR_PTR)
+    if not manager:
+        return None
+    bullets = []
+    node = game.pointer(manager + BULLET_LIST_HEAD)
+    count = 0
+    while node and count < LINKED_LIST_LIMIT:
+        bullet = game.pointer(node)
+        if bullet:
+            data = game.read(bullet + BULLET_POS_VEL, 24)
+            state = game.value(bullet + BULLET_STATE, "<H")
+            if data:
+                x, y, _z, vx, vy, _vz = struct.unpack("<6f", data)
+                bullets.append({"x": x, "y": y, "vx": vx, "vy": vy, "state": state})
+        count += 1
+        node = game.pointer(node + 4)
+    if player and player.get("x") is not None:
+        px, py = player["x"], player["y"]
+        bullets.sort(key=lambda b: (b["x"] - px) ** 2 + (b["y"] - py) ** 2)
+    return {"ptr": hex(manager), "list_count": count, "nearest": bullets[:BULLET_LOG_LIMIT]}
+
+
+def count_in_array(data, count, size, offset, fmt):
+    """Counts slots whose state isn't 0, as a check on the lists."""
+    used = 0
+    for i in range(count):
+        if struct.unpack_from(fmt, data, i * size + offset)[0] != 0:
+            used += 1
+    return used
+
+
+def sample(game, start, full):
+    row = {"t": round(time.perf_counter() - start, 3)}
+    for name, (address, fmt) in GLOBALS.items():
+        row[name] = game.value(address, fmt)
+
+    player = read_player(game)
+    row["player"] = player
+    row["bullets"] = read_bullets(game, player)
+
+    enemy_manager = game.pointer(ENEMY_MGR_PTR)
+    row["enemies"] = (
+        {
+            "ptr": hex(enemy_manager),
+            "list_count": count_list(game, game.pointer(enemy_manager + ENEMY_LIST_HEAD)),
+        }
+        if enemy_manager
+        else None
+    )
+
+    laser_manager = game.pointer(LASER_MGR_PTR)
+    row["lasers"] = (
+        {"ptr": hex(laser_manager), "count": game.value(laser_manager + LASER_COUNT, "<i")}
+        if laser_manager
+        else None
+    )
+
+    # Reading whole arrays is slow, so these checks only run about once per second.
+    if full:
+        bullet_manager = game.pointer(BULLET_MGR_PTR)
+        if bullet_manager:
+            data = game.read(bullet_manager + BULLET_ARRAY, BULLET_COUNT * BULLET_SIZE)
+            if data:
+                row["bullets_in_array"] = count_in_array(
+                    data, BULLET_COUNT, BULLET_SIZE, BULLET_STATE, "<H"
+                )
+        item_manager = game.pointer(ITEM_MGR_PTR)
+        if item_manager:
+            data = game.read(item_manager + ITEM_ARRAY, ITEM_COUNT * ITEM_SIZE)
+            if data:
+                row["items_in_array"] = count_in_array(
+                    data, ITEM_COUNT, ITEM_SIZE, ITEM_STATE, "<i"
+                )
+    return row
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--hz", type=float, default=10.0)
+    args = parser.parse_args()
+
+    game = Game(args.pid)
+    period = 1.0 / args.hz
+    start = time.perf_counter()
+    samples = 0
+    print(f"Logging process {args.pid} to {args.out}", flush=True)
+    try:
+        with open(args.out, "w", encoding="utf-8") as out:
+            while game.alive():
+                began = time.perf_counter()
+                row = sample(game, start, full=samples % round(args.hz) == 0)
+                row["read_ms"] = round((time.perf_counter() - began) * 1000, 2)
+                out.write(json.dumps(row) + "\n")
+                out.flush()
+                samples += 1
+                time.sleep(max(0.0, period - (time.perf_counter() - began)))
+    finally:
+        game.close()
+    print(f"Game exited after {samples} samples", flush=True)
+
+
+if __name__ == "__main__":
+    main()
