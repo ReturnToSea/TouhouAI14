@@ -81,6 +81,37 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 - Build the DLL on the PC with Visual Studio 2022, which is already installed. Building on the Mac can come later if it's worth it.
 - Keep dependencies out of the hook where possible, and write small patches ourselves.
 
+## Training starts and sections
+
+**To sort out before the first training run.** Training shouldn't always begin at the start of Stage 1.
+
+**Restarts:** a death restarts straight away, with no menus. This relies on mode 10, which hasn't been tested from the hook yet.
+
+**Starting points to get working, easiest first:**
+
+| Start | How | Status |
+|---|---|---|
+| Start of any stage | Set `0x4f58a8`, then restart | Looks easy, not tested |
+| Midboss or boss | Jump the stage script forward, or restore a saved state | Needs more reverse engineering |
+| Any moment | Save and restore the full game state in memory | Hardest, and the most useful. Could also make restarts close to instant |
+
+**Sections:** split the game into stage portions, midbosses and bosses, and train on each.
+
+- **One model across all sections,** at least at first, since it has to play one continuous run in the end. Separate models are a fallback for the hardest spell cards.
+- **Keep mixing in old sections,** weighted toward the weakest, so the model doesn't forget them.
+- **Start from realistic conditions,** ideally using saved states from the AI's own play, because a boss at low power is a different fight.
+- **Check full runs regularly,** because clearing each section alone doesn't guarantee a clear. 99% on each of 30 sections gives only about 74% for a full run.
+
+**Variety in starts, including Stage 1:**
+
+- **Slightly different start positions** for the player.
+- **Slightly different start times,** for example by waiting a varying number of frames before the AI takes control.
+- **Different random numbers** on every attempt, so the model can't memorize one exact pattern. This matters most for saved states, because restoring one would otherwise replay the same thing every time.
+
+This variety is for training only. **Evaluation and the final run start exactly as the normal game does, with no changes to memory.**
+
+**To check:** how much a stage already varies between attempts, since that decides how much of this we need. A different start position or time should already change aimed bullets, but scripted patterns may not change much.
+
 ## Phase 3: the environment
 
 A standard reset and step interface in Python.
@@ -105,7 +136,7 @@ A standard reset and step interface in Python.
 
 **Episodes:**
 
-- Starts at the beginning of a chosen stage. Starting later needs a way to save and restore game state, which we should only build if replaying a stage wastes too much time.
+- Starts at a chosen section, with varied starts. See [Training starts and sections](#training-starts-and-sections).
 - Ends at the first death, or on clearing the segment. **Decided for now.** This also suits the no-death goal, though playing through deaths may be worth revisiting if the AI needs to practice recovering.
 - No recordings of human play will be used. **Decided.**
 
@@ -168,7 +199,7 @@ Some questions will come up along the way:
 ## Things to avoid
 
 - Adding shooting as a small bonus on top of survival. The policy can learn to survive and ignore it.
-- Spending training time replaying segments that are already solved.
+- Spending training time replaying segments that are already solved. See [Training starts and sections](#training-starts-and-sections).
 - Leaving cheats on in a run that's being measured.
 - Trusting numbers from a run that hasn't been checked against the real game.
 

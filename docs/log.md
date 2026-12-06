@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Training starts added to the plan
+
+Before the first training run, training should be able to start at different points, not just the start of Stage 1. Each section gets trained, and starts should vary slightly in position and time, including on Stage 1. Details in the [Plan](notes/plan.md#training-starts-and-sections).
+
 ### Hook steps 2.1 to 2.3
 
 Built the launcher, DLL and Python control script. All of this ran with no one at the PC.
