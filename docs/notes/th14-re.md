@@ -14,7 +14,20 @@ No reverse engineering has been done yet. This is only what we know about the fi
 
 ## Version
 
-- **Assumed:** v1.00b, based on the patch files in the `thcrap` folder. This needs confirming, because addresses only apply to one exact build.
+- **Verified:** v1.00b. `th14.exe` contains the text `Double Dealing Character. ver 1.00b`. Addresses found will only apply to this exact build.
+
+## Config and log
+
+- The game keeps its settings in `%APPDATA%\ShanghaiAlice\th14\`, not in the game folder. The folder also holds `th14.cfg`, `log.txt`, `scoreth14.dat` and `replay\`. So changing settings affects any normal play on the PC, and the backup folder doesn't cover them.
+- `th14.cfg` is 92 bytes of binary. Which byte controls windowed mode is **unknown**. `custom.exe` is the game's own settings tool.
+- `log.txt` is Shift-JIS. The existing log, from an earlier run at an unknown time, says:
+    - The config wasn't found and was initialized.
+    - No gamepad was found.
+    - The refresh rate isn't 60 Hz.
+    - It started at 1280x960.
+    - `D3DFMT_A8R8G8B8` isn't supported, so it ran in reduced color mode.
+    - DirectInput and DirectSound initialized normally.
+- **Unknown:** whether the refresh rate warning affects game speed, or whether the color mode message still applies on the current GPU.
 
 ## Patches
 

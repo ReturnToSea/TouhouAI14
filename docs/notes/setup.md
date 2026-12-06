@@ -29,6 +29,27 @@
 | Free space on C: | 83 GB |
 | Idle sleep | Reads as 4 hours (assumed from the raw value). Could interrupt long runs |
 
+## Desktop helper
+
+Runs programs on the PC's desktop from the Mac, and returns straight away so they keep running without SSH.
+
+```
+tools/pc/desktop sync
+tools/pc/desktop start --job NAME --exe PATH [--args "ARGS"] [--cwd PATH]
+tools/pc/desktop status --job NAME
+tools/pc/desktop logs --job NAME [--tail N]
+tools/pc/desktop stop --job NAME
+tools/pc/desktop screenshot --job NAME
+tools/pc/desktop list
+tools/pc/desktop uninstall
+```
+
+- It uses one scheduled task, `TouhouAI14_desktop`, not elevated. `uninstall` removes it. It's replaced at each start, and running jobs keep going.
+- Each job has a folder, `runs/NAME/`, with `job.json` (command and commit), `status.json`, and `stdout.log` and `stderr.log`.
+- Job states are `queued`, `starting`, `running`, `exited`, `stopped`, `failed` and `lost`. `lost` means the job and its runner both disappeared without recording a result.
+- Screenshots capture only the job's window. If `PrintWindow` gives a blank image, it copies from the screen, but only when that window is in front, so nothing else can end up in the image.
+- A hidden PowerShell window may flash briefly when a job starts. **Assumed**, not checked at the PC.
+
 ## Known limits of SSH
 
 - SSH on Windows runs in session 0, which has no desktop. **Verified**, see the [log](../log.md).

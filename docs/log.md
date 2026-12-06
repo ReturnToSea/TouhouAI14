@@ -4,6 +4,30 @@ Newest first.
 
 ## 2026-12-06
 
+### Desktop helper built
+
+Added `tools/pc/desktop` (Mac) and `tools/pc/desktop.ps1` (PC). Usage is in [Setup](notes/setup.md).
+
+**Verified with hidden `ping` and PowerShell jobs, not the game:**
+
+| Test | Result |
+|---|---|
+| Runs in the desktop session | Session 1 |
+| Keeps running after the SSH command ends | Yes |
+| Second job started while the first runs | Both kept running |
+| Program that doesn't exist | State `failed`, with the error message |
+| Exit code and output, with quotes in the arguments | Exit code 7 and correct output |
+| Job and runner killed without warning | State `lost` |
+| `stop` | State `stopped`, in 5 of 5 tries after the fix, with no processes left |
+
+**Bugs found in testing and fixed:**
+
+- `stop` could mark a job `lost`. It read the old state, and by the time it checked, both processes had exited, so it overwrote the correct final state. It now reads the state again first.
+- Errors came back over SSH as XML from PowerShell. The Mac wrapper now prints them as plain text.
+- The exit code of the last tool run, like `taskkill`, could be reported as the helper's own. The script now exits explicitly.
+
+**Not tested yet:** the game itself, screenshots of it, a real network drop, and a locked screen.
+
 ### Notes site started
 
 - Set up this site with MkDocs Material, published through GitHub Pages.

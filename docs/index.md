@@ -5,8 +5,8 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 ## Status
 
 - **Stage:** setting up. There is no hook or AI code yet.
-- **Working:** the Mac can run commands on the training PC, including on its desktop.
-- **Next:** agree the plan for the desktop helper, then launch the game through it.
+- **Working:** the Mac can run and manage jobs on the training PC's desktop with the desktop helper.
+- **Next:** launch the game through the helper and take a screenshot of it.
 
 ## Where things are
 
