@@ -4,6 +4,21 @@ Newest first.
 
 ## 2026-12-06
 
+### Demo check: lasers and items
+
+Left the game at the title screen and logged the demo runs, with no one playing: 3,103 samples over 311 seconds, plus 20 screenshots. The demos ran Stage 3, Stage 4 and Stage 1, with a different character in each, on Normal. All of them are demos, so nothing here says anything about Lunatic.
+
+**Items pass.** With the corrected layout, values are sensible, with up to 148 items at once. Drawn over a Stage 1 screenshot, logged positions sat on nearly every visible item, with a small offset because they were moving.
+
+- Type numbers seen: 1, 2, 4, 6, 9, 10. Type 1 and 2 are probably power and point items, based on what was on screen. **Inferred.**
+- Items are only read about once per second, so they can look badly out of place when flying toward the player. That caused one confusing screenshot, not a bad reading.
+
+**Line lasers pass.** Up to 37 at once. Drawn over a Stage 4 screenshot, logged lines ran along both real lasers, with the right position and angle. The length was close, but the timing isn't exact enough to check it precisely. Laser width was always 14.
+
+**Only line lasers appeared:** every laser in the log had the vtable `0x4be434`, which is the line laser. Infinite, beam and curve lasers are **still unchecked**.
+
+**Phase 1 is done** for what training needs first. Remaining gaps are listed in the [map](notes/th14-map.md), and can be filled when they're needed.
+
 ### Goal changed: no bombs
 
 The goal is now a Lunatic one-credit clear with no bombs, as Reimu A. Losing lives is still allowed. The AI gets no bomb action, so it can't use one by accident, and logs will confirm bomb-free runs.

@@ -23,7 +23,7 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 | Phase | What we build | Done when | Status |
 |---|---|---|---|
 | 0. Connection | SSH, desktop helper, notes site | The Mac can launch, screenshot and close the game | Done |
-| 1. Map the game | Addresses and data layouts | Main values match the live game | Nearly done: lasers and items left |
+| 1. Map the game | Addresses and data layouts | Main values match the live game | Done |
 | 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | Next |
 | 3. Environment | Python interface, observations, rewards, logs | A random policy plays thousands of episodes with no crashes or bad data | |
 | 4. First learning test | PPO and an evaluation game | A policy clearly beats simple baselines, across several seeds | |
@@ -31,12 +31,11 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 
 Phases 2 and 4 are the main checkpoints. If speed is too low in phase 2, fix that before building more. If nothing learns in phase 4, find out why before going further.
 
-## Phase 1: finish the map
+## Phase 1: map the game
 
-- **Demo check:** log title screen demo runs, and compare with screenshots, to check lasers and the corrected items.
-- **If the demos don't cover enough,** use the hook's cheats in phase 2 to reach those parts directly.
-- **Done when:** line lasers and items match screenshots.
-- **Can wait until needed:** curved laser points, item type meanings, boss phases, and the enemy hitbox for player shots.
+Done. Player, bullets, enemies, line lasers, items and game values all matched the live game.
+
+**Can wait until needed:** other laser types, curved laser points, item type meanings, boss phases, and the enemy hitbox for player shots. The hook's test cheats should make these much easier to check.
 
 ## Phase 2: the hook
 

@@ -193,21 +193,22 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 - **List:** starts at manager `+0x18`. Each laser holds the next one at `+0x8`, and has a vtable, because there are several laser types. **Read.**
 - **Types:** line, infinite, beam and curve. They're created by `0x43a750` from a type number, starting with 0 as line. There can be up to 256 at once. **Read.**
-- **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. Other types probably share these, but that's not confirmed. **Read for line lasers.**
+- **Vtables:** line `0x4be434`, then `0x4be3cc`, `0x4be364` and `0x4be2fc` for the other three. **Read.**
+- **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. **Live:** matched a screenshot, and width was always 14. Other types probably share these, but none has appeared yet.
 - **Hit test:** several small rotated tests along the laser, using `0x44f0b0`. **Read.**
 - **Count:** at manager `+0x5d4`. **Live:** reached 19, so lasers do appear this early, but the demo runs are included in that figure.
 - **Curved lasers: unknown.** They have their own point data and will need extra work.
 
 ## Items
 
-- **Array:** 4,696 slots of `0xc18` bytes each, at manager `+0x14`. **Read.** An earlier version of this page and the logger had these two numbers swapped, so no item readings so far can be trusted.
+- **Array:** 4,696 slots of `0xc18` bytes each, at manager `+0x14`. **Live.** An earlier version of this page and the logger had these two numbers swapped, so item readings from before the demo check can't be trusted.
 - **State:** at item `+0xbf0`. 0 means empty. **Read.**
-- **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Read for the movement code, names inferred. Not yet checked live.**
+- **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Live for position:** matched a screenshot, with up to 148 items at once. **Velocity looks right, type meanings are inferred:** 1 and 2 are probably power and point items.
 
 ## Still to find
 
-- Checking lasers and items against a live game. Stage 1 in the second session had no lasers.
 - Testing restarts, which is planned for phase 2.
+- Infinite, beam and curve lasers, which haven't appeared in any log yet.
 - Curved laser points.
 - The enemy hitbox for player shots.
 - Which enemy is the boss, and boss phases.
