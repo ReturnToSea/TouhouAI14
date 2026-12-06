@@ -12,3 +12,6 @@ game/
 
 # Training output
 runs/
+
+# Built docs site
+site/

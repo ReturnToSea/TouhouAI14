@@ -1,0 +1,2 @@
+# Docs site: preview with `mkdocs serve`, build with `mkdocs build`.
+mkdocs-material>=9.5,<10
