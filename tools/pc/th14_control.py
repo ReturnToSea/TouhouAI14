@@ -29,7 +29,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 3
+SHARED_VERSION = 4
 FIELDS = [
     "magic",
     "version",
@@ -53,6 +53,7 @@ FIELDS = [
     "game_mode",
     "restart",
     "restart_done",
+    "restart_ready",
     "trace_frames",
     "trace_seed_a",
     "trace_seed_b",
@@ -294,16 +295,13 @@ def request_restart(hook):
 
 
 def wait_for_restart(hook, timeout=60):
-    """Waits for the old game to go, then for the new player to be ready."""
+    """Waits until the hook reports that the new player can move."""
+    wanted = hook.get("restart")
     deadline = time.perf_counter() + timeout
-    seen_reset = False
     while time.perf_counter() < deadline:
-        state = hook.get("player_state")
-        if state == -1:
-            seen_reset = True
-        elif seen_reset and state == 1:
+        if hook.get("restart_ready") == wanted:
             return True
-        time.sleep(0.001)
+        time.sleep(0.0005)
     return False
 
 

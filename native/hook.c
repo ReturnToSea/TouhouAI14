@@ -88,10 +88,12 @@ static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
 
 // Trace states.
-enum { TRACE_OFF, TRACE_WAIT_FOR_RESET, TRACE_WAIT_FOR_PLAYER, TRACE_RECORDING };
+enum { TRACE_OFF, TRACE_WAIT_FOR_RESET, TRACE_RECORDING };
 static int g_trace_state = TRACE_OFF;
 static TraceRow *g_trace_rows = NULL;
 static char g_trace_path[MAX_PATH] = "";
+static unsigned long g_trace_ask_frame = 0;
+static unsigned long g_restart_ask_frame = 0;
 
 static void log_line(const char *format, ...)
 {
@@ -364,10 +366,9 @@ static int update_trace(unsigned long *input)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
 
-    if (g_trace_state == TRACE_WAIT_FOR_RESET && !player) {
-        g_trace_state = TRACE_WAIT_FOR_PLAYER;
-    }
-    if (g_trace_state == TRACE_WAIT_FOR_PLAYER && player) {
+    // The game swaps in the new run within the frame that asked for it, so the new run has
+    // begun by the next frame. The player is never missing in between.
+    if (g_trace_state == TRACE_WAIT_FOR_RESET && g_trace_ask_frame != g_shared->frame && player) {
         *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)g_shared->trace_seed_a;
         *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_shared->trace_seed_b;
         g_shared->trace_count = 0;
@@ -408,11 +409,13 @@ static void handle_restart(void)
         return;
     }
     g_shared->restart_done = g_shared->restart;
+    g_restart_ask_frame = g_shared->frame;
     if (g_shared->trace_frames && !g_trace_rows) {
         g_trace_rows = (TraceRow *)VirtualAlloc(NULL, g_shared->trace_frames * sizeof(TraceRow),
                                                 MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         if (g_trace_rows) {
             g_trace_state = TRACE_WAIT_FOR_RESET;
+            g_trace_ask_frame = g_shared->frame;
         } else {
             log_line("no memory for the trace");
         }
@@ -441,6 +444,10 @@ static void publish_state(void)
     g_shared->score = READ_INT(ADDR_SCORE);
     g_shared->bombs = READ_INT(ADDR_BOMBS);
     g_shared->game_mode = READ_INT(ADDR_GAME_MODE);
+    if (g_shared->restart_ready != g_shared->restart_done &&
+        g_shared->frame != g_restart_ask_frame && g_shared->player_state == 1) {
+        g_shared->restart_ready = g_shared->restart_done;
+    }
 }
 
 // One frame with no time checks. Mirrors the game's frame function at 0x46a360, leaving out

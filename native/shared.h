@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 3
+#define SHARED_VERSION 4
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -36,9 +36,11 @@ typedef struct {
     volatile long score;
     volatile long bombs;
     volatile long game_mode;
-    // Python raises restart by one to ask for a restart. The hook sets restart_done to match.
+    // Python raises restart by one to ask for a restart. The hook sets restart_done to match
+    // once it has asked the game, and restart_ready once the new player can move.
     volatile unsigned long restart;
     volatile unsigned long restart_done;
+    volatile unsigned long restart_ready;
     // Trace: after the next restart, seed the random numbers, play a fixed set of inputs,
     // and record trace_frames frames to a file next to the log.
     volatile unsigned long trace_frames; // Python sets this before asking for the restart
