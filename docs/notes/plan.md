@@ -154,12 +154,14 @@ A standard reset and step interface in Python.
 - **The network in C,** matching PyTorch exactly. A test has to confirm that both give the same output for the same input.
 - **Shared memory** for weights going to the games, and for training data coming back.
 - **Its own random numbers** for picking actions. It must not use the game's, or it would change gameplay.
-- **A small network,** because every extra calculation slows every copy. A speed test should measure this early, using a network of about the expected size.
+- **A small network,** because every extra calculation slows every copy. See the starting network under phase 4.
 
 ## Phase 4: first learning test
 
 - **Algorithm:** PPO in PyTorch. **Decided.**
 - **Where it runs: hybrid. Decided.** The GPU does the learning. Each game copy makes its own decisions in the hook, on the CPU, in C, and collects its own training data. New network weights get copied to the games after each update.
+- **Network: start with 128 units per layer. Decided.** It's a plain network with two hidden layers, and no grid at first. **If it doesn't look good, move up to 256.** A grid only comes in if the network stalls because it can't see enough of the screen.
+- **Inputs to start with:** player, power, enemies, lasers, items, boss state, the nearest bullets (about 64), and look-ahead values for how long each direction stays safe.
 - **Segment:** the first section of Stage 1 on Lunatic.
 - **Baselines to beat:** random, standing still, and a simple hand-written dodger.
 - **Measures that should move before clears happen:** survival time, damage dealt, and how far it gets.
@@ -225,5 +227,5 @@ Some questions will come up along the way:
 
 ## Open questions
 
-- **Model:** PPO and the hybrid setup are decided. The network design is still open, with a grid-based model tested against a simple network as the current idea. It has to run fast on the CPU in C. To settle before phase 4.
+- **Model details,** beyond the starting network in phase 4: how many bullets to keep, and when a grid is worth adding.
 - Should the AI act every frame, or every 2 frames? To test in phase 4.

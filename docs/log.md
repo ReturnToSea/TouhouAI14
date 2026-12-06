@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Decision: starting network
+
+Start with a plain network with two hidden layers of 128 units, for practice. Move up to 256 if it doesn't look good. No grid at first.
+
 ### More copies
 
 Speed test with sound effects off, for 20 seconds, with the player invincible and no AI. Only seconds with every copy in gameplay count.
