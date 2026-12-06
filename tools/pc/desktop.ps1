@@ -242,6 +242,14 @@ public static class TouhouWin32 {
         [void][TouhouWin32]::SetProcessDPIAware()
         $s = Read-Status $dir
         $hwnd = (Get-Process -Id $s.pid).MainWindowHandle
+        if ($hwnd -eq [IntPtr]::Zero) {
+            # The job may be a launcher, with the window on the program it started.
+            $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($s.pid)"
+            foreach ($child in $children) {
+                $p = Get-Process -Id $child.ProcessId -ErrorAction SilentlyContinue
+                if ($p -and $p.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $p.MainWindowHandle; break }
+            }
+        }
         if ($hwnd -eq [IntPtr]::Zero) { throw 'The job has no window.' }
         if ([TouhouWin32]::IsIconic($hwnd)) { throw 'The window is minimized.' }
         $rect = New-Object TouhouWin32+RECT

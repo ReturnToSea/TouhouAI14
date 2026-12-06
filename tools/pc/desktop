@@ -2,6 +2,7 @@
 # Mac side of the desktop helper. Runs tools/pc/desktop.ps1 on the PC over SSH.
 #
 #   tools/pc/desktop sync
+#   tools/pc/desktop build
 #   tools/pc/desktop start --job NAME --exe PATH [--args "ARGS"] [--cwd PATH]
 #   tools/pc/desktop status --job NAME
 #   tools/pc/desktop logs --job NAME [--tail N]
@@ -15,7 +16,7 @@ REPO_ON_PC='Documents\GitHub\TouhouAI14'
 REPO_ON_PC_SCP='Documents/GitHub/TouhouAI14'
 REPO_ON_MAC="$(cd "$(dirname "$0")/../.." && pwd)"
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 # PowerShell single-quoted string: the only escape is doubling the quote.
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
@@ -35,6 +36,11 @@ if [ "$action" = sync ]; then
     ssh -o BatchMode=yes -o ConnectTimeout=6 pc \
         "cd %USERPROFILE%\\$REPO_ON_PC && git pull --ff-only -q && git log -1 --format=%h"
     exit 0
+fi
+
+if [ "$action" = build ]; then
+    ssh -o BatchMode=yes -o ConnectTimeout=6 pc "%USERPROFILE%\\$REPO_ON_PC\\native\\build.bat"
+    exit $?
 fi
 
 params="-Action $(quote "$action")"
