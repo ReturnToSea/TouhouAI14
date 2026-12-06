@@ -4,6 +4,48 @@ Newest first.
 
 ## 2026-12-06
 
+### Restart speed and accuracy
+
+**Restarts, through mode 10:**
+
+| Speed | Restarts | Median | Slowest | Game state after |
+|---|---|---|---|---|
+| Normal | 20 | 149 ms | 167 ms | Correct every time |
+| No frame limit, no drawing | 200 | 36.5 ms | 42 ms | Correct every time |
+
+- "Correct" means stage 1, 2 lives, 3 bombs, power 100, and score 0.
+- Memory went from 189 MB to 192 MB over the 200 restarts. A leak is possible but looks small, and needs a longer run to say for sure.
+- The game replaces the old run within one frame, so the player pointer is never empty.
+- While a restart loads, the game spins through empty frames: about 9,800 at full speed. The hook's frame counter runs during these, and the game's own counter at `[0x4db558] + 0x14` doesn't.
+
+**Accuracy:** recorded 18,000 frames (5 minutes of game time) after a restart, with the same random seed and the same inputs on every run.
+
+| Run | Took | Compared with the first normal-speed run |
+|---|---|---|
+| Normal speed, second run | 300 s | Identical on every frame |
+| No limit, no drawing, first run | 1.6 s | Identical on every frame |
+| No limit, no drawing, second run | 1.5 s | Identical on every frame |
+| No limit, with drawing | 7.7 s | Identical on every frame |
+
+Compared on each frame: both random number states, player position and state, score, power, lives, stage, and hashes of every bullet's position, velocity and state, and every enemy's position and HP.
+
+**What this means:**
+
+- **The game is deterministic,** given the same seed and inputs. Skipping drawing and the frame limit doesn't change gameplay. This holds for what was compared.
+- A trace ran at about 11,000 frames per second, even with the hashing work.
+
+**Limits of this check:**
+
+- It only covers Stage 1, with the player invincible.
+- It doesn't compare items or lasers.
+- It only compares after setting the seed, 1 frame into a run.
+- Runs were on the same PC, with up to 5 copies at once.
+
+**Bugs found while testing this:**
+
+- The restart wait looked for the player disappearing, which never happens. The hook now reports when a restart has finished.
+- The first full-speed traces recorded empty loading frames, and took 0.1 s. Traces now wait until the game's own counter reaches 1.
+
 ### Varied starts: warm-up
 
 Each attempt starts with a short warm-up: moving the player a little with normal game inputs, for a varying number of frames, before the AI takes over. This replaces the earlier idea of writing a start position into memory. We also won't measure how much stages vary on their own first.

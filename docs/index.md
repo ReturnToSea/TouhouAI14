@@ -9,7 +9,9 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - **Goal:** Lunatic clear on one credit with no bombs, as Reimu A, training on the real game with no simulator. See the [Plan](notes/plan.md).
 - **Working:** a hook that can run several copies, and start and control a game with no one at the PC, even with no window focus.
 - **Speed so far:** about 150,000 frames per second across 12 copies, with no AI and no optimization.
-- **Next:** profile the game, and measure restarts. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
+- **Restarts:** about 36 ms at full speed.
+- **Accuracy:** full-speed runs matched normal-speed runs exactly on Stage 1, for every frame compared.
+- **Next:** profile the game. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
 
 ## Where things are
 

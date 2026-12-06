@@ -70,14 +70,14 @@ The Supervisor object is at `0x4d8f60`. Its mode is `0x4d9648`, and writing a di
 |---|---|---|
 | 4 | Menu or title | Live |
 | 7 | In a game | Live |
-| 10 | **Restart.** Destroys the game, sets the stage from `0x4f58a8`, and starts a new one | Read. This is what the pause menu's retry writes, as option 4 in `0x44a320` |
+| 10 | **Restart.** Destroys the game, sets the stage from `0x4f58a8`, and starts a new one. This is what the pause menu's retry writes, as option 4 in `0x44a320` | Live: 36.5 ms at full speed |
 | 11 | Same as 10, with a different flag for the new game (replay, probably) | Read for the steps, flag inferred |
 | 12 | Next stage, keeping the run going | Inferred |
 | 14 | Destroys and restarts without resetting the stage | Read |
 | 15 | Ending | Inferred |
 | 17 | Quit | Inferred |
 
-`0x436560` creates a new game, and `0x435ab0` sets it up on a loading thread. Restart speed is **unknown** until it's measured, since it reloads data. That's a phase 2 measurement that could decide whether we need something faster.
+`0x436560` creates a new game, and `0x435ab0` sets it up on a loading thread. The game's own frame counter is at `[0x4db558] + 0x14`, and it doesn't advance while loading. **Live.**
 
 Setting `0x4f58a8`, the start stage, might let training start at any stage. **Not tested.**
 

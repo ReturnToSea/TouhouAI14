@@ -85,7 +85,7 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 
 **To sort out before the first training run.** Training shouldn't always begin at the start of Stage 1.
 
-**Restarts:** a death restarts straight away, with no menus. This relies on mode 10, which hasn't been tested from the hook yet.
+**Restarts:** a death restarts straight away, with no menus, in about 36 ms at full speed. **Measured.** That's fast enough that saved states aren't needed for speed, only for starting in the middle of a stage.
 
 **Starting points to get working, easiest first:**
 
@@ -93,7 +93,7 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 |---|---|---|
 | Start of any stage | Set `0x4f58a8`, then restart | Looks easy, not tested |
 | Midboss or boss | Jump the stage script forward, or restore a saved state | Needs more reverse engineering |
-| Any moment | Save and restore the full game state in memory | Hardest, and the most useful. Could also make restarts close to instant |
+| Any moment | Save and restore the full game state in memory | Hardest, and the most useful |
 
 **Sections:** split the game into stage portions, midbosses and bosses, and train on each.
 
@@ -205,11 +205,11 @@ Some questions will come up along the way:
 ## Risks
 
 - **Speed:** **unknown** until step 2.7. It's the biggest factor in how long this project takes.
-- **Restart time:** a restart reloads data, so it could be slow. **Unknown** until step 2.8. Frequent deaths on Lunatic would make this matter a lot.
+- **Restart time:** about 36 ms at full speed, so this isn't a problem. A small memory leak is possible, and needs a longer test.
 - **Learning on Lunatic only:** there's no easier difficulty to show early progress, so phase 4 relies on survival and damage.
 - **No bombs:** this makes the goal much harder, because the AI has no escape from a pattern it can't dodge, and it must learn every pattern purely by dodging. It also makes training simpler, with fewer actions and no bomb timing to learn. Some spell cards may turn out to be the hardest part of the project.
 - **Hook stability:** many hours of running at high speed may expose crashes that normal play never hits.
-- **Repeatability:** if runs can't be repeated exactly, debugging gets harder, though training can still work.
+- **Repeatability:** confirmed on Stage 1. Runs with the same seed and inputs matched exactly, at every speed tested.
 - **Real-game training is unproven here:** phase 4 exists to test this before building on it.
 
 ## Open questions
