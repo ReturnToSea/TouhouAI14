@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Decision: hybrid training
+
+The GPU does the learning, and each game copy makes its own decisions in the hook, on the CPU, in C. Reasons: there's no trip to the GPU per decision, batches would be small with this few copies anyway, and no Python runs per frame. The cost is that decisions use the same CPU cores as the game, so the network has to stay small.
+
 ### Optimization round 1
 
 Used a sampling profiler in the hook, then tested each change with a traced benchmark: the same 200,000 frames, seed and inputs, covering all six stages. Items and lasers are now in the trace.

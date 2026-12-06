@@ -146,9 +146,18 @@ A standard reset and step interface in Python.
 - Check that nothing is NaN or out of range.
 - Don't assume normalizing observations helps. Test it.
 
+## Hybrid setup: what it needs
+
+- **Observations, actions and rewards all in C,** in the hook, so that no Python runs per frame.
+- **The network in C,** matching PyTorch exactly. A test has to confirm that both give the same output for the same input.
+- **Shared memory** for weights going to the games, and for training data coming back.
+- **Its own random numbers** for picking actions. It must not use the game's, or it would change gameplay.
+- **A small network,** because every extra calculation slows every copy. A speed test should measure this early, using a network of about the expected size.
+
 ## Phase 4: first learning test
 
-- **Algorithm:** PPO in PyTorch, on the PC's GPU. **Decided.**
+- **Algorithm:** PPO in PyTorch. **Decided.**
+- **Where it runs: hybrid. Decided.** The GPU does the learning. Each game copy makes its own decisions in the hook, on the CPU, in C, and collects its own training data. New network weights get copied to the games after each update.
 - **Segment:** the first section of Stage 1 on Lunatic.
 - **Baselines to beat:** random, standing still, and a simple hand-written dodger.
 - **Measures that should move before clears happen:** survival time, damage dealt, and how far it gets.
@@ -214,5 +223,5 @@ Some questions will come up along the way:
 
 ## Open questions
 
-- **Model:** PPO is decided. The network design is still open, with a grid-based model tested against a simple network as the current idea. To settle before phase 4.
+- **Model:** PPO and the hybrid setup are decided. The network design is still open, with a grid-based model tested against a simple network as the current idea. It has to run fast on the CPU in C. To settle before phase 4.
 - Should the AI act every frame, or every 2 frames? To test in phase 4.
