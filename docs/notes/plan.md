@@ -6,7 +6,8 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 
 - Clear the game on **Lunatic**, on one credit, **using no bombs**.
 - Character: **Reimu A**, fixed for now.
-- Losing lives is allowed. The run only has to avoid continues and bombs.
+- **Main goal:** a no-bomb one-credit clear, where losing lives is allowed.
+- **Ideal goal:** also with no deaths. We'll look at this properly later.
 
 ## Main decisions
 
@@ -62,7 +63,12 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 | 20,000 | About 3 hours |
 | 60,000 | About 1 hour |
 
-**Proposed bar:** at least 20,000 frames per second across all copies. These numbers include the AI's own time, so the true figure comes from phase 4.
+**Target:** as fast as we can get. 20,000 is only a floor, and we're hoping for a lot more. The real limit will come from measurement, and these numbers include the AI's own time, so the true figure comes from phase 4.
+
+| Total frames per second | 200 million frames takes |
+|---|---|
+| 100,000 | About 33 minutes |
+| 200,000 | About 17 minutes |
 
 **Other checks in this phase:**
 
@@ -100,7 +106,8 @@ A standard reset and step interface in Python.
 **Episodes:**
 
 - Starts at the beginning of a chosen stage. Starting later needs a way to save and restore game state, which we should only build if replaying a stage wastes too much time.
-- Ends on losing a life or on clearing the segment. To decide: whether to continue through deaths.
+- Ends at the first death, or on clearing the segment. **Decided for now.** This also suits the no-death goal, though playing through deaths may be worth revisiting if the AI needs to practice recovering.
+- No recordings of human play will be used. **Decided.**
 
 **Tests before moving on:**
 
@@ -130,11 +137,12 @@ Each step starts from the last good policy.
 | 3 | Stage 2 | Same |
 | 4 to 7 | Stages 3 to 6 | Same |
 | 8 | Full run, one credit | Clears with no continues, no bombs and no cheats, on Lunatic |
+| 9 | Ideal: the same with no deaths | To plan later |
 
 Some questions will come up along the way:
 
 - Curved lasers, when they first matter.
-- Managing lives, since a one-credit run can afford some deaths but not many.
+- Managing lives, if deaths turn out to be needed for the main goal.
 - Collecting items, because power affects damage.
 
 ## Running and monitoring
@@ -176,5 +184,4 @@ Some questions will come up along the way:
 
 ## Open questions
 
-- Does an episode end at the first death, or continue through deaths?
-- Is it useful to record human play to help training along?
+- What type of model should we train? Under discussion.

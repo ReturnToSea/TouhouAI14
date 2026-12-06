@@ -4,6 +4,13 @@ Newest first.
 
 ## 2026-12-06
 
+### More decisions
+
+- The ideal goal is now also no deaths, to look at properly later.
+- Episodes end at the first death.
+- No recordings of human play.
+- 20,000 frames per second is only a floor. The target is as fast as we can get.
+
 ### Demo check: lasers and items
 
 Left the game at the title screen and logged the demo runs, with no one playing: 3,103 samples over 311 seconds, plus 20 screenshots. The demos ran Stage 3, Stage 4 and Stage 1, with a different character in each, on Normal. All of them are demos, so nothing here says anything about Lunatic.
