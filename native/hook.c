@@ -26,7 +26,7 @@
 #define ADDR_PLAYER_PTR 0x4DB67C
 #define ADDR_BULLET_MANAGER_PTR 0x4DB530
 #define PLAYER_STATE 0x684
-#define PLAYER_INVINCIBLE 0x182C4
+#define ADDR_PLAYER_HIT 0x44F7A0
 #define BULLET_MANAGER_COUNT 0x5C
 
 // The main loop's three frame functions, and the calls to them.
@@ -65,6 +65,7 @@
 static HANDLE g_log = INVALID_HANDLE_VALUE;
 static SharedBlock *g_shared = NULL;
 static int g_mute_pending = 0;
+static int g_invincible_applied = 0;
 
 static void log_line(const char *format, ...)
 {
@@ -246,6 +247,20 @@ static void mute_audio(void)
     if (enumerator) IMMDeviceEnumerator_Release(enumerator);
 }
 
+// For testing only. Every kind of hit goes through this function, so returning right away
+// means nothing can kill the player. There's no undoing this in a running game.
+static void make_player_hit_do_nothing(void)
+{
+    BYTE *function = (BYTE *)ADDR_PLAYER_HIT;
+    DWORD old;
+    if (VirtualProtect(function, 1, PAGE_EXECUTE_READWRITE, &old)) {
+        *function = 0xC3; // ret
+        VirtualProtect(function, 1, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), function, 1);
+        log_line("invincible: player hit function disabled");
+    }
+}
+
 static void publish_state(void)
 {
     g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
@@ -256,8 +271,9 @@ static void publish_state(void)
 
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     g_shared->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
-    if (player && g_shared->invincible) {
-        *(volatile LONG *)(player + PLAYER_INVINCIBLE) = 1000;
+    if (g_shared->invincible && !g_invincible_applied) {
+        make_player_hit_do_nothing();
+        g_invincible_applied = 1;
     }
 
     BYTE *bullets = READ_PTR(ADDR_BULLET_MANAGER_PTR);
