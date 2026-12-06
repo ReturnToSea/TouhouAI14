@@ -1,0 +1,11 @@
+# Scratch files
+temp/
+
+# Game files: local copies only, never commit
+game/
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# macOS
+.DS_Store
