@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Varied starts: warm-up
+
+Each attempt starts with a short warm-up: moving the player a little with normal game inputs, for a varying number of frames, before the AI takes over. This replaces the earlier idea of writing a start position into memory. We also won't measure how much stages vary on their own first.
+
 ### First speed measurements
 
 Added frame modes to the hook that skip the game's frame limit, with or without drawing, plus audio muting and a test invincibility switch. Measured with `tools/pc/speedtest.sh`, on Lunatic Reimu A.

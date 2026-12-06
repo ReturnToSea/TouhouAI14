@@ -104,13 +104,12 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 
 **Variety in starts, including Stage 1:**
 
-- **Slightly different start positions** for the player.
-- **Slightly different start times,** for example by waiting a varying number of frames before the AI takes control.
-- **Different random numbers** on every attempt, so the model can't memorize one exact pattern. This matters most for saved states, because restoring one would otherwise replay the same thing every time.
+- **A short warm-up before each attempt:** the player gets moved a little using normal game inputs, for a varying number of frames, and only then does the AI take over. This varies both the start position and the start time, so the AI can't memorize one opening. Memory doesn't get edited, and warm-up frames aren't used for training.
+- **Different random numbers** on saved states, because restoring one would otherwise replay the same thing every time.
 
-This variety is for training only. **Evaluation and the final run start exactly as the normal game does, with no changes to memory.**
+The warm-up should be kept short and safe, so it doesn't cause deaths the AI had no control over.
 
-**To check:** how much a stage already varies between attempts, since that decides how much of this we need. A different start position or time should already change aimed bullets, but scripted patterns may not change much.
+Warm-ups are for training only. **Evaluation and the final run start exactly as the normal game does.** Evaluation may also use warm-ups as a second measure, to check that the AI hasn't only learned one opening.
 
 ## Phase 3: the environment
 
