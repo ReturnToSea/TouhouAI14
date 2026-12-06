@@ -30,7 +30,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 5
+SHARED_VERSION = 6
 FIELDS = [
     "magic",
     "version",
@@ -63,6 +63,7 @@ FIELDS = [
     "profile_ms",
     "profile_samples",
     "profile_done",
+    "skip",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -84,6 +85,7 @@ MODE_NORMAL = 0
 MODE_AI = 1
 
 SPEEDS = {"normal": 0, "draw": 1, "no-draw": 2}
+SKIPS = {"sound": 0x1}
 
 # From the title screen to Lunatic Reimu A. Rank select starts on Normal.
 START_LUNATIC_REIMU_A = (
@@ -284,9 +286,17 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at):
     print("done", flush=True)
 
 
-def start_game(hook):
+def parse_skips(text):
+    value = 0
+    for name in filter(None, text.split("+")):
+        value |= SKIPS[name]
+    return value
+
+
+def start_game(hook, skip=""):
     """Goes from the title screen into Lunatic Reimu A, with the player invincible."""
     hook.set("invincible", 1)
+    hook.set("skip", parse_skips(skip))
     run_script(hook, START_LUNATIC_REIMU_A)
     started = {f: hook.get(f) for f in ("difficulty", "character", "shot", "stage", "player_state")}
     print(f"started: {started}", flush=True)
@@ -346,9 +356,9 @@ def restarts(hook, pid, speed, count, keys, out_path):
     print("done", flush=True)
 
 
-def trace(hook, speed, frames, seed_a, seed_b):
+def trace(hook, speed, frames, seed_a, seed_b, skip):
     """Records a fixed run after a restart, for comparing against other runs."""
-    start_game(hook)
+    start_game(hook, skip)
     hook.set("speed", SPEEDS[speed])
     hook.set("trace_seed_a", seed_a)
     hook.set("trace_seed_b", seed_b)
@@ -365,9 +375,9 @@ def trace(hook, speed, frames, seed_a, seed_b):
     print(f"trace done: {frames} frames in {time.perf_counter() - started:.1f} s", flush=True)
 
 
-def profile(hook, speed, seconds, keys):
+def profile(hook, speed, seconds, keys, skip):
     """Samples where the game spends its time, during real play."""
-    start_game(hook)
+    start_game(hook, skip)
     hook.set("input", parse_keys(keys))
     hook.set("speed", SPEEDS[speed])
     first_frame, first_time = hook.get("frame"), time.perf_counter()
@@ -409,11 +419,13 @@ def main():
     profiled.add_argument("--speed", choices=sorted(SPEEDS), required=True)
     profiled.add_argument("--seconds", type=float, default=20)
     profiled.add_argument("--keys", default="z")
+    profiled.add_argument("--skip", default="")
     traced = commands.add_parser("trace")
     traced.add_argument("--speed", choices=sorted(SPEEDS), required=True)
     traced.add_argument("--frames", type=int, default=7200)
     traced.add_argument("--seed-a", type=int, default=12345)
     traced.add_argument("--seed-b", type=int, default=54321)
+    traced.add_argument("--skip", default="")
     args = parser.parse_args()
 
     hook = Hook(args.pid)
@@ -422,9 +434,9 @@ def main():
     elif args.command == "restarts":
         restarts(hook, args.pid, args.speed, args.count, args.keys, args.out)
     elif args.command == "profile":
-        profile(hook, args.speed, args.seconds, args.keys)
+        profile(hook, args.speed, args.seconds, args.keys, args.skip)
     elif args.command == "trace":
-        trace(hook, args.speed, args.frames, args.seed_a, args.seed_b)
+        trace(hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip)
     elif args.command == "speedtest":
         speedtest(hook, args.speed, args.seconds, args.keys, args.out, args.start_at)
     else:

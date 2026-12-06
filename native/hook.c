@@ -49,6 +49,7 @@
 #define MAX_LIST_LENGTH 100000
 #define PLAYER_STATE 0x684
 #define ADDR_PLAYER_HIT 0x44F7A0
+#define ADDR_SOUND_PLAY 0x46EB30
 #define BULLET_MANAGER_COUNT 0x5C
 
 // The main loop's three frame functions, and the calls to them.
@@ -88,6 +89,7 @@ static HANDLE g_log = INVALID_HANDLE_VALUE;
 static SharedBlock *g_shared = NULL;
 static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
+static unsigned long g_skips_applied = 0;
 
 // Trace states.
 enum { TRACE_OFF, TRACE_WAIT_FOR_RESET, TRACE_RECORDING };
@@ -531,6 +533,31 @@ static void handle_restart(void)
     *(volatile LONG *)ADDR_NEXT_MODE = GAME_MODE_RESTART;
 }
 
+static void patch_bytes(DWORD address, const void *bytes, size_t size)
+{
+    DWORD old;
+    if (VirtualProtect((void *)address, size, PAGE_EXECUTE_READWRITE, &old)) {
+        memcpy((void *)address, bytes, size);
+        VirtualProtect((void *)address, size, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), (void *)address, size);
+    }
+}
+
+static void apply_skips(void)
+{
+    unsigned long wanted = g_shared->skip & ~g_skips_applied;
+    if (!wanted) {
+        return;
+    }
+    if (wanted & SKIP_SOUND) {
+        // The function takes one stack argument, which it has to remove: ret 4.
+        static const BYTE RET_4[] = {0xC2, 0x04, 0x00};
+        patch_bytes(ADDR_SOUND_PLAY, RET_4, sizeof(RET_4));
+        log_line("skip: sound effects");
+    }
+    g_skips_applied |= wanted;
+}
+
 static void publish_state(void)
 {
     g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
@@ -615,6 +642,7 @@ static void __cdecl hook_input(void)
     g_shared->frame++;
     g_shared->pong = g_shared->ping;
     publish_state();
+    apply_skips();
     handle_restart();
     handle_profile();
 

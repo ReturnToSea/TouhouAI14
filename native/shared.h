@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 5
+#define SHARED_VERSION 6
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -13,6 +13,9 @@
 #define SPEED_NORMAL 0   // the game's own frame timing
 #define SPEED_DRAW 1     // no frame limit, still drawing
 #define SPEED_NO_DRAW 2  // no frame limit, no drawing
+
+// Optimizations, as bits of the skip field. Each one has to keep traces identical.
+#define SKIP_SOUND 0x1 // don't start sound effects
 
 typedef struct {
     volatile unsigned long magic;
@@ -53,6 +56,7 @@ typedef struct {
     volatile unsigned long profile_ms;
     volatile unsigned long profile_samples;
     volatile unsigned long profile_done;
+    volatile unsigned long skip; // set by Python, SKIP_* bits. Can't be turned back off.
 } SharedBlock;
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.
