@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Goal changed: no bombs
+
+The goal is now a Lunatic one-credit clear with no bombs, as Reimu A. Losing lives is still allowed. The AI gets no bomb action, so it can't use one by accident, and logs will confirm bomb-free runs.
+
 ### Second live check
 
 The user played Lunatic Reimu A and cleared Stage 1, using two continues. It took 2,463 samples over 247 seconds, plus 14 screenshots. Screenshots ran every 18 seconds or so.

@@ -4,8 +4,9 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 
 ## Goal
 
-- Clear the game on **Lunatic**, on one credit.
+- Clear the game on **Lunatic**, on one credit, **using no bombs**.
 - Character: **Reimu A**, fixed for now.
+- Losing lives is allowed. The run only has to avoid continues and bombs.
 
 ## Main decisions
 
@@ -82,13 +83,13 @@ A standard reset and step interface in Python.
 **Observations**, a first design to test and revise:
 
 - **Player:** position, focus state, invincibility, and state.
-- **Resources:** lives, bombs, and power.
+- **Resources:** lives and power. Bomb count has no use for the AI, but gets logged to confirm runs are bomb-free.
 - **Bullets:** the nearest N, with position, velocity and radius. N is to be decided from measurements.
 - **Lasers:** position, angle, length and width, in a fixed-size list. Curved lasers come when a stage needs them.
 - **Enemies and boss:** position, HP, spell card state.
 - **Items:** the nearest few.
 
-**Actions:** 8 directions or stay, with focus on or off. Shooting is held all the time. Bombs are a question for later, as listed below.
+**Actions:** 8 directions or stay, with focus on or off. Shooting is held all the time. The bomb key is never pressed, so the AI has no bomb action at all.
 
 **Rewards**, a first design:
 
@@ -129,12 +130,12 @@ Each step starts from the last good policy.
 | 2 | All of Stage 1, including the midboss and boss | Clears 90% of runs, and defeats the boss rather than timing out |
 | 3 | Stage 2 | Same |
 | 4 to 7 | Stages 3 to 6 | Same |
-| 8 | Full run, one credit | Clears with no continues, with no cheats, on an unmodified difficulty |
+| 8 | Full run, one credit | Clears with no continues, no bombs and no cheats, on Lunatic |
 
 Some questions will come up along the way:
 
 - Curved lasers, when they first matter.
-- Using bombs well, and managing lives.
+- Managing lives, since a one-credit run can afford some deaths but not many.
 - Collecting items, because power affects damage.
 
 ## Running and monitoring
@@ -169,12 +170,12 @@ Some questions will come up along the way:
 - **Speed:** **unknown** until step 2.7. It's the biggest factor in how long this project takes.
 - **Restart time:** a restart reloads data, so it could be slow. **Unknown** until step 2.8. Frequent deaths on Lunatic would make this matter a lot.
 - **Learning on Lunatic only:** there's no easier difficulty to show early progress, so phase 4 relies on survival and damage.
+- **No bombs:** this makes the goal much harder, because the AI has no escape from a pattern it can't dodge, and it must learn every pattern purely by dodging. It also makes training simpler, with fewer actions and no bomb timing to learn. Some spell cards may turn out to be the hardest part of the project.
 - **Hook stability:** many hours of running at high speed may expose crashes that normal play never hits.
 - **Repeatability:** if runs can't be repeated exactly, debugging gets harder, though training can still work.
 - **Real-game training is unproven here:** phase 4 exists to test this before building on it.
 
 ## Open questions
 
-- Should bombs be something the AI decides from the start, or added later?
 - Does an episode end at the first death, or continue through deaths?
 - Is it useful to record human play to help training along?
