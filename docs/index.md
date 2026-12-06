@@ -7,7 +7,7 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - **Stage:** setting up. There is no hook or AI code yet.
 - **Working:** the Mac can launch, screenshot and close the game on the training PC, with no clicks needed at the PC.
 - **Goal:** Lunatic clear on one credit, as Reimu A, training on the real game with no simulator. See the [Plan](notes/plan.md).
-- **Next:** phase 1, mapping the game with Ghidra.
+- **Next:** phase 1, checking the [memory and code map](notes/th14-map.md) against the running game.
 
 ## Where things are
 
@@ -15,6 +15,7 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - [Plan](notes/plan.md): goal, decisions, phases and risks.
 - [Setup](notes/setup.md): how the Mac and PC work together, and why.
 - [TH14 reverse engineering](notes/th14-re.md): what we know about the game files.
+- [Memory and code map](notes/th14-map.md): addresses and data layouts found so far.
 
 ## How to read these notes
 

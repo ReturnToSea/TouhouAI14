@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-06
 
+### First map of the game
+
+Read the decompiled code and wrote up the [memory and code map](notes/th14-map.md). None of it has been tested on the running game yet.
+
+**Method:**
+
+- Started from Windows API calls, like `GetKeyboardState`, to find the input code.
+- Found each manager through its update priority, using a public table of update priorities: Player `0x12`, Enemy `0x15`, Laser `0x16`, Bullet `0x17`, Item `0x18`. These matched the code.
+- Found game values by how the code uses them, such as the score's 999,999,999 cap, and a death subtracting a life.
+- The text left in the program, like `src\game\bullet.cpp:573 BulletInf`, isn't referenced by any code, so it didn't lead to the managers. It's still useful for naming things.
+
+**Problem found and fixed:** the first dump was missing 43 of the 56 update callbacks found at that point, including the bullet, enemy, item and player updates. Ghidra had left them as labels. The script now creates a function at every referenced code address, which added 223 functions, for 2,993 in total, all decompiled.
+
+**Found:**
+
+- Input, frame loop, game values, manager pointers, player position and state, bullet position and velocity, and the random number formula.
+- The single instance check is a mutex named `"Touhou 12 App"`.
+- Gameplay math does use some x87, in `fsincos` helpers. This doesn't matter when training on the real game.
+
+**Not found yet:** restarting a run, hitboxes, and enemy, laser and item fields.
+
 ### Ghidra dump
 
 - Ran Ghidra 12.1.3 headless on the PC with `tools/ghidra/th14_dump.java`, in about 2 minutes.

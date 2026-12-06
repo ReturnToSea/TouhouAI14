@@ -1,6 +1,6 @@
 # TH14 reverse engineering
 
-The game has been decompiled, but no functions or data have been identified yet.
+The game has been decompiled. What we've identified so far is in the [memory and code map](th14-map.md).
 
 ## How to regenerate the dump
 
@@ -37,8 +37,9 @@ Instruction counts from a linear disassembly of `th14.exe` (`llvm-objdump`, 222,
 
 - **Verified:** the game mostly uses SSE, about 95% of these floating point instructions.
 - **Verified:** x87 is still present, including `fsincos`.
-- **Assumed:** much of the x87 is compiler calling convention and C runtime code, because 32-bit functions return floats on the x87 stack.
-- **Unknown:** whether gameplay math, such as bullet angles, goes through x87. To check in phase 1.
+- **Verified by reading the code:** gameplay math uses some x87. `0x4144a0` turns an angle and speed into X and Y with `fsincos`, and small helpers like it appear across the game, including near the bullet code.
+- **Assumed:** much of the remaining x87 is compiler calling convention and C runtime code, because 32-bit functions return floats on the x87 stack.
+- Training on the real game makes this irrelevant to accuracy. It would only matter if a simulator ever came back, since exact results would need those same x87 instructions.
 
 ## Startup dialog
 
@@ -76,7 +77,5 @@ Instruction counts from a linear disassembly of `th14.exe` (`llvm-objdump`, 222,
 
 ## Open questions
 
-- Where are the input function, main loop, and player and bullet data?
-- Does gameplay math go through the x87 code?
 - Can the frame limiter be removed, and rendering turned off?
 - Can several copies run at once?
