@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-06
 
+### Rest of the map, from reading the code
+
+Added to the [map](notes/th14-map.md). All of this comes from the decompiled code, and still needs checking on the live game.
+
+- **Restarting:** writing mode 10 to `0x4d964c` restarts the game. It's the same thing the pause menu's retry does. It goes through a loading step, so its speed needs measuring in phase 2.
+- **Hit detection:** box, circle and rotated tests against the player, plus the invincibility timer.
+- **Input:** the player code reads `0x4d6a90`, which is copied from the keyboard input once per frame, or filled from a replay.
+- **Enemies, lasers, items and spell cards:** the main fields.
+
+Extended `tools/pc/read_state.py` to log all of this. It hasn't been run yet.
+
+Demo runs at the title screen shouldn't affect training, because training shouldn't go through the menus.
+
 ### Live check of the map
 
 Ran `tools/pc/read_state.py`, a read-only logger, at 10 samples per second while the user played. It took 1,635 samples over 164 seconds, and each one took about 0.2 ms to read. The user described the run as: killed enemies, collected items, used bombs, died until game over, started another run, then quit to the title.

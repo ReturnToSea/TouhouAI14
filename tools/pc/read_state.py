@@ -34,10 +34,13 @@ GLOBALS = {
     "bombs": (0x4F5870, "<i"),
     "bomb_pieces": (0x4F5874, "<i"),
     "stage": (0x4F58A4, "<i"),
+    "start_stage": (0x4F58A8, "<i"),
+    "mode": (0x4D9648, "<i"),
+    "mode_next": (0x4D964C, "<i"),
     "input_hw": (0x4D6878, "<I"),
-    "input_hw_prev": (0x4D687C, "<I"),
-    "input_new": (0x4D6884, "<I"),
-    "input_game": (0x4D6A9C, "<I"),
+    "input_hw_new": (0x4D6884, "<I"),
+    "input_game": (0x4D6A90, "<I"),
+    "input_game_new": (0x4D6A9C, "<I"),
     "rng_a": (0x4DB508, "<H"),
     "rng_b": (0x4DB510, "<H"),
 }
@@ -50,20 +53,58 @@ PLAYER_FIELDS = {
     "y_int": (0x5F0, "<i"),
     "state": (0x684, "<i"),
     "state_frames": (0x690, "<i"),
+    "box_left": (0x630, "<f"),
+    "box_top": (0x634, "<f"),
+    "box_right": (0x63C, "<f"),
+    "box_bottom": (0x640, "<f"),
+    "invincible": (0x182C4, "<i"),
 }
+PLAYER_HIT_DATA = 0x688
 
 ENEMY_MGR_PTR = 0x4DB544
 ENEMY_LIST_HEAD = 0xD0
+ENEMY_FIELDS = {
+    "x": (0x1234, "<f"),
+    "y": (0x1238, "<f"),
+    "abs_x": (0x1278, "<f"),
+    "abs_y": (0x127C, "<f"),
+    "box_x": (0x5150, "<f"),
+    "box_y": (0x5154, "<f"),
+    "box_w": (0x5158, "<f"),
+    "box_h": (0x515C, "<f"),
+    "hp": (0x5164, "<i"),
+    "hp_max": (0x5168, "<i"),
+    "flags": (0x5244, "<I"),
+}
+ENEMY_LOG_LIMIT = 30
 
 LASER_MGR_PTR = 0x4DB664
 LASER_COUNT = 0x5D4
+LASER_LIST_HEAD = 0x18
+LASER_NEXT = 0x8
+LASER_FIELDS = {
+    "vtable": (0x0, "<I"),
+    "x": (0x54, "<f"),
+    "y": (0x58, "<f"),
+    "angle": (0x6C, "<f"),
+    "length": (0x70, "<f"),
+    "width": (0x74, "<f"),
+}
+LASER_LOG_LIMIT = 30
+
+SPELL_PTR = 0x4DB534
+SPELL_FLAGS = 0x7C
+SPELL_FRAMES = 0x28
+SPELL_BONUS = 0x80
 
 BULLET_MGR_PTR = 0x4DB530
 BULLET_LIST_HEAD = 0x80
 BULLET_ARRAY = 0x8C
 BULLET_COUNT = 2001
 BULLET_SIZE = 0x13F4
+BULLET_FLAGS = 0x20
 BULLET_POS_VEL = 0xBC0  # x, y, z, vx, vy, vz as floats
+BULLET_HITBOX = 0xBE0  # width, height as floats
 BULLET_STATE = 0xC0E
 BULLET_LOG_LIMIT = 30
 
@@ -72,6 +113,10 @@ ITEM_ARRAY = 0x14
 ITEM_COUNT = 3096
 ITEM_SIZE = 0x1258
 ITEM_STATE = 0xBF0
+ITEM_POS = 0xBAC  # x, y as floats
+ITEM_VEL = 0xBB8  # x, y as floats
+ITEM_TYPE = 0xBF4
+ITEM_LOG_LIMIT = 30
 
 LINKED_LIST_LIMIT = 5000
 
@@ -125,16 +170,6 @@ class Game:
         return self.value(address, "<I") or 0
 
 
-def count_list(game, head):
-    """Counts nodes in a list where each node is {item, next}."""
-    count = 0
-    node = head
-    while node and count < LINKED_LIST_LIMIT:
-        count += 1
-        node = game.pointer(node + 4)
-    return count
-
-
 def read_player(game):
     base = game.pointer(PLAYER_PTR)
     if not base:
@@ -142,6 +177,8 @@ def read_player(game):
     player = {"ptr": hex(base)}
     for name, (offset, fmt) in PLAYER_FIELDS.items():
         player[name] = game.value(base + offset, fmt)
+    hit_data = game.pointer(base + PLAYER_HIT_DATA)
+    player["hit_radius"] = game.value(hit_data + 4, "<f") if hit_data else None
     return player
 
 
@@ -158,15 +195,89 @@ def read_bullets(game, player):
         if bullet:
             data = game.read(bullet + BULLET_POS_VEL, 24)
             state = game.value(bullet + BULLET_STATE, "<H")
+            flags = game.value(bullet + BULLET_FLAGS, "<I")
+            box = game.read(bullet + BULLET_HITBOX, 8)
             if data:
                 x, y, _z, vx, vy, _vz = struct.unpack("<6f", data)
-                bullets.append({"x": x, "y": y, "vx": vx, "vy": vy, "state": state})
+                w, h = struct.unpack("<2f", box) if box else (None, None)
+                bullets.append(
+                    {"x": x, "y": y, "vx": vx, "vy": vy, "w": w, "h": h, "state": state, "flags": flags}
+                )
         count += 1
         node = game.pointer(node + 4)
     if player and player.get("x") is not None:
         px, py = player["x"], player["y"]
         bullets.sort(key=lambda b: (b["x"] - px) ** 2 + (b["y"] - py) ** 2)
     return {"ptr": hex(manager), "list_count": count, "nearest": bullets[:BULLET_LOG_LIMIT]}
+
+
+def read_enemies(game):
+    manager = game.pointer(ENEMY_MGR_PTR)
+    if not manager:
+        return None
+    enemies = []
+    node = game.pointer(manager + ENEMY_LIST_HEAD)
+    count = 0
+    while node and count < LINKED_LIST_LIMIT:
+        enemy = game.pointer(node)
+        if enemy and len(enemies) < ENEMY_LOG_LIMIT:
+            enemies.append(
+                {name: game.value(enemy + o, f) for name, (o, f) in ENEMY_FIELDS.items()}
+            )
+        count += 1
+        node = game.pointer(node + 4)
+    return {"ptr": hex(manager), "list_count": count, "list": enemies}
+
+
+def read_lasers(game):
+    manager = game.pointer(LASER_MGR_PTR)
+    if not manager:
+        return None
+    lasers = []
+    laser = game.pointer(manager + LASER_LIST_HEAD)
+    count = 0
+    while laser and count < LINKED_LIST_LIMIT:
+        if len(lasers) < LASER_LOG_LIMIT:
+            row = {name: game.value(laser + o, f) for name, (o, f) in LASER_FIELDS.items()}
+            row["vtable"] = hex(row["vtable"] or 0)
+            lasers.append(row)
+        count += 1
+        laser = game.pointer(laser + LASER_NEXT)
+    return {
+        "ptr": hex(manager),
+        "count": game.value(manager + LASER_COUNT, "<i"),
+        "list_count": count,
+        "list": lasers,
+    }
+
+
+def read_spell(game):
+    spell = game.pointer(SPELL_PTR)
+    if not spell:
+        return None
+    return {
+        "flags": game.value(spell + SPELL_FLAGS, "<I"),
+        "frames": game.value(spell + SPELL_FRAMES, "<i"),
+        "bonus": game.value(spell + SPELL_BONUS, "<i"),
+    }
+
+
+def read_items(game, data):
+    """Takes the whole item array, and returns the count plus the first active items."""
+    items = []
+    used = 0
+    for i in range(ITEM_COUNT):
+        slot = i * ITEM_SIZE
+        state = struct.unpack_from("<i", data, slot + ITEM_STATE)[0]
+        if state == 0:
+            continue
+        used += 1
+        if len(items) < ITEM_LOG_LIMIT:
+            x, y = struct.unpack_from("<2f", data, slot + ITEM_POS)
+            vx, vy = struct.unpack_from("<2f", data, slot + ITEM_VEL)
+            kind = struct.unpack_from("<i", data, slot + ITEM_TYPE)[0]
+            items.append({"x": x, "y": y, "vx": vx, "vy": vy, "state": state, "type": kind})
+    return {"in_array": used, "list": items}
 
 
 def count_in_array(data, count, size, offset, fmt):
@@ -179,7 +290,7 @@ def count_in_array(data, count, size, offset, fmt):
 
 
 def sample(game, start, full):
-    row = {"t": round(time.perf_counter() - start, 3)}
+    row = {"t": round(time.perf_counter() - start, 3), "wall": round(time.time(), 3)}
     for name, (address, fmt) in GLOBALS.items():
         row[name] = game.value(address, fmt)
 
@@ -187,22 +298,9 @@ def sample(game, start, full):
     row["player"] = player
     row["bullets"] = read_bullets(game, player)
 
-    enemy_manager = game.pointer(ENEMY_MGR_PTR)
-    row["enemies"] = (
-        {
-            "ptr": hex(enemy_manager),
-            "list_count": count_list(game, game.pointer(enemy_manager + ENEMY_LIST_HEAD)),
-        }
-        if enemy_manager
-        else None
-    )
-
-    laser_manager = game.pointer(LASER_MGR_PTR)
-    row["lasers"] = (
-        {"ptr": hex(laser_manager), "count": game.value(laser_manager + LASER_COUNT, "<i")}
-        if laser_manager
-        else None
-    )
+    row["enemies"] = read_enemies(game)
+    row["lasers"] = read_lasers(game)
+    row["spell"] = read_spell(game)
 
     # Reading whole arrays is slow, so these checks only run about once per second.
     if full:
@@ -217,9 +315,7 @@ def sample(game, start, full):
         if item_manager:
             data = game.read(item_manager + ITEM_ARRAY, ITEM_COUNT * ITEM_SIZE)
             if data:
-                row["items_in_array"] = count_in_array(
-                    data, ITEM_COUNT, ITEM_SIZE, ITEM_STATE, "<i"
-                )
+                row["items"] = read_items(game, data)
     return row
 
 

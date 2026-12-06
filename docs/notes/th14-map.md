@@ -39,10 +39,11 @@ Each frame function runs one update and only draws when frame skip allows, which
 |---|---|---|
 | `0x401cd0` | Reads the keyboard (`GetKeyboardState` or DirectInput), combines gamepad input, and stores the result | Read |
 | `0x4018b0` | Merges gamepad input into the value | Inferred |
-| `0x4d6878` | Current input bits | Live |
-| `0x4d687c` | Previous frame's input bits | Read |
-| `0x4d6884` | Newly pressed input | Live: nonzero only for brief moments |
-| `0x4d6a9c` | Also newly pressed input. The player code checks bit `2` here to trigger a bomb | Live: nonzero only for brief moments |
+| `0x4d6878` | Keyboard and gamepad input, current. Previous is at `+4`, newly pressed at `+0xc` | Live |
+| `0x4d6a90` | Game input, current. This is what the player code reads. Newly pressed is at `+0xc` (`0x4d6a9c`), and bit `2` there triggers a bomb | Read, the new-press value is Live |
+| `0x455040` | Copies keyboard input into game input each frame during normal play, and records it for replays | Read |
+| `0x455180` | Fills game input from the replay during replay playback | Read |
+| `0x444890` | Calls the keyboard function once per frame | Read |
 
 Input bits, from comparing `0x4d6878` with how the player moved:
 
@@ -56,7 +57,29 @@ Input bits, from comparing `0x4d6878` with how the player moved:
 | `0x40` | Left | X decreases. **Live** |
 | `0x80` | Right | X increases. **Live** |
 
-The input the game actually acts on, which replays would also feed, hasn't been separated from these yet. The AI's inputs should probably go in at `0x401cd0` or that later stage. **To decide in phase 2.**
+**Where the AI's inputs could go, to decide in phase 2:**
+
+- **Replace `0x401cd0`,** so the rest of the game sees normal input, and replays get recorded. This is what we'd probably pick.
+- **Overwrite `0x4d6a90`,** which is simpler, but runs later and skips replay recording.
+
+## Restarting a run
+
+The Supervisor object is at `0x4d8f60`. Its mode is `0x4d9648`, and writing a different value to the next mode, `0x4d964c`, makes `0x446930` switch to it.
+
+| Mode | What it does | Status |
+|---|---|---|
+| 4 | Menu or title | Inferred |
+| 7 | In a game | Read |
+| 10 | **Restart.** Destroys the game, sets the stage from `0x4f58a8`, and starts a new one | Read. This is what the pause menu's retry writes, as option 4 in `0x44a320` |
+| 11 | Same as 10, with a different flag for the new game (replay, probably) | Read for the steps, flag inferred |
+| 12 | Next stage, keeping the run going | Inferred |
+| 14 | Destroys and restarts without resetting the stage | Read |
+| 15 | Ending | Inferred |
+| 17 | Quit | Inferred |
+
+`0x436560` creates a new game, and `0x435ab0` sets it up on a loading thread. Restart speed is **unknown** until it's measured, since it reloads data. That's a phase 2 measurement that could decide whether we need something faster.
+
+Setting `0x4f58a8`, the start stage, might let training start at any stage. **Not tested.**
 
 ## Game state
 
@@ -78,7 +101,7 @@ The input the game actually acts on, which replays would also feed, hasn't been 
 | `0x4db508` | Random number state. Each step is `(x ^ 0x9630) - 0x6553` | Read for the formula. Live: the value changes |
 | `0x4db510` | Second random number state, same formula | Read |
 
-The title screen plays demo runs, with real game values in these addresses. The log showed stages 3 and 4, another character, 9 lives and full power before the player started. **Inferred** from the values. Anything reading these values has to be able to tell a demo from a real run.
+The title screen plays demo runs, with real game values in these addresses. The log showed stages 3 and 4, another character, 9 lives and full power before the player started. **Inferred** from the values. Training shouldn't reach the title screen, so demos shouldn't come up there, but they could affect logs taken around the menus.
 
 ## Managers
 
@@ -105,7 +128,22 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 | `+0x684` | State: 0 spawning, 1 normal, 4 just hit, 2 dying | Live. Each death ran 1, 4, 2, 0, 1 |
 | `+0x690` | Frames in the current state | Read |
 
-`0x44f5e0` handles a death: it subtracts a life and sets the state to 2. `0x44dbd0` is the player update, and `0x44d330` is probably normal movement. **Hitbox: unknown.**
+| `+0x630`, `+0x634` | Hit box, top left | Read |
+| `+0x63c`, `+0x640` | Hit box, bottom right | Read |
+| `+0x688` | Pointer to shot data. The hit radius for round bullets is the float at `+4` in it | Read |
+| `+0x182c4` | Invincibility timer. A hit only counts when this is below 1 | Read |
+
+`0x44f5e0` handles a death: it subtracts a life and sets the state to 2. `0x44dbd0` is the player update, and `0x44d330` is probably normal movement.
+
+### Hit tests
+
+| Function | Against | Returns |
+|---|---|---|
+| `0x44ee80` | A box: center, plus width and height. Box against box, graze within 24 pixels of the player's box | 1 hit, 2 graze, 0 nothing |
+| `0x44efa0` | A circle: center and radius, using the player's hit radius | Same |
+| `0x44f0b0` | A rotated shape, used by lasers | Same |
+
+A hit does nothing during states 2, 3 and 4, and only kills if the invincibility timer has run out. The return of 1 still applies during invincibility. **Read.**
 
 ## Bullets
 
@@ -114,42 +152,50 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 
 | Offset | What | Status |
 |---|---|---|
-| `+0x20` | Flags | Read |
+| `+0x20` | Flags: `0x2` can hit, `0x4` already grazed, `0x10` use the circle test, `0x40` scale the hitbox by `+0x13bc` | Read |
 | `+0xbc0` | Position X. Stayed within about -200 to 200 | Live, plausible range |
 | `+0xbc4` | Position Y. Stayed within about -71 to 456 | Live, plausible range |
 | `+0xbc8` | Position Z | Read |
 | `+0xbcc` | Velocity X. Top speed about 8.2 | Live, plausible range |
 | `+0xbd0` | Velocity Y | Live, plausible range |
 | `+0xbd4` | Velocity Z | Read |
+| `+0xbe0`, `+0xbe4` | Hitbox width and height | Read |
 | `+0xc00` | Sprite or type, probably | Inferred |
 | `+0xc04` | Movement effect flags | Read |
-| `+0xc0e` | State (16-bit). 0 is empty. Values 1 to 4 appeared, and 1 was by far the most common | Live, the meanings are unknown |
+| `+0xc0e` | State (16-bit). 0 is empty, and 3 means it hit the player (Read). Values 1 to 4 appeared, and 1 was by far the most common | Live, other meanings unknown |
 
-The play area appears to be X from -192 to 192 and Y from 0 to 448, based on the culling checks and on the logged player positions. **Inferred.** Bullet positions haven't been compared with a screenshot yet. **Bullet hitbox: unknown.**
+The play area appears to be X from -192 to 192 and Y from 0 to 448, based on the culling checks and on the logged player positions. **Inferred.** Bullet positions haven't been compared with a screenshot yet.
 
 ## Enemies
 
 - **List:** starts at manager `+0xd0`. Each node holds the enemy at `+0` and the next node at `+4`. **Live:** reached 16 enemies.
 - **Size:** `0x530c` bytes each. **Read.**
 - **`+0x5244`:** flags. **Read.**
-- **Position, HP, hitbox and boss flag: unknown.**
+- **`+0x5164`, `+0x5168`:** HP and max HP. **Read.**
+- **`+0x5150`, `+0x5154`:** hitbox center, probably, with width and height at `+0x5158`, `+0x515c`. **Inferred.**
+- **`+0x1234`, `+0x1238`:** final position, probably. `+0x1278`, `+0x127c` is the position set when spawning. **Inferred.**
+- **Boss:** the manager holds a table of enemy IDs at `+0x5c`, probably used to find bosses. **Inferred.**
+- **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Read for the behavior, the names are inferred.**
 
 ## Lasers
 
 - **List:** starts at manager `+0x18`. Each laser holds the next one at `+0x8`, and has a vtable, because there are several laser types. **Read.**
-- **Types:** line, infinite, beam and curve, from text in the program. **Read.**
+- **Types:** line, infinite, beam and curve. They're created by `0x43a750` from a type number, starting with 0 as line. There can be up to 256 at once. **Read.**
+- **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. Other types probably share these, but that's not confirmed. **Read for line lasers.**
+- **Hit test:** several small rotated tests along the laser, using `0x44f0b0`. **Read.**
 - **Count:** at manager `+0x5d4`. **Live:** reached 19, so lasers do appear this early, but the demo runs are included in that figure.
-- **Position, angle, length and width: unknown.** Curved lasers will need extra care.
+- **Curved lasers: unknown.** They have their own point data and will need extra work.
 
 ## Items
 
 - **Array:** 3,096 slots of `0x1258` bytes each, at manager `+0x14`. **Live:** up to 38 slots in use.
 - **State:** at item `+0xbf0`. 0 means empty. **Read.**
-- **Position and type: unknown.**
+- **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Read for the movement code, names inferred.**
 
 ## Still to find
 
-- Restarting a run: pause menu retry, and how a run ends.
-- Enemy, laser and item fields, and all hitboxes.
-- Boss and spell card state.
+- Checking everything marked Read or Inferred against a live game.
+- Curved laser points.
+- Which enemy is the boss, and boss phases.
+- Item type meanings.
 - TH14's own systems, such as item cancels.
