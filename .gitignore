@@ -9,3 +9,6 @@ game/
 
 # macOS
 .DS_Store
+
+# Training output
+runs/
