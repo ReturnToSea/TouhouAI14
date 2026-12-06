@@ -3,6 +3,8 @@
 #
 #   tools/pc/speedtest.sh NAME COPIES normal|draw|no-draw SECONDS [KEYS]
 #
+# Each copy goes through the menus straight after launching, because the title screen starts
+# a demo if left alone. They then wait in Stage 1, and all speed up together.
 # Results go in runs/NAME-<n>/ on the PC, and get copied to the Mac.
 set -euo pipefail
 
@@ -13,32 +15,34 @@ D="$here/desktop"
 home=$(ssh -o BatchMode=yes pc "echo %USERPROFILE%" | tr -d '\r')
 game="$home\\Desktop\\Touhou Ai\\Touhou 14 - Double-Dealing Character"
 repo="$home\\Documents\\GitHub\\TouhouAI14"
+python='C:\Python312\python.exe'
 pause() { perl -e "select(undef,undef,undef,$1)"; }
 
-pids=()
+# Allow for launching each copy, plus the menus. Uses the PC's clock.
+now=$(ssh -o BatchMode=yes pc "$python -c \"import time;print(int(time.time()))\"" | tr -d '\r')
+start_at=$(( now + copies * 7 + 35 ))
+
 for n in $(seq 1 "$copies"); do
     job="$name-$n"
     "$D" start --job "$job" --exe "$repo\\native\\build\\launch.exe" --cwd "$repo" \
         --args "\"$game\\th14.exe\" \"$repo\\native\\build\\th14hook.dll\" \"$repo\\runs\\$job\\hook.log\" mute" >/dev/null
-    pause 2
+    pause 1
     pid=$("$D" logs --job "$job" | tr -d '\r' | sed -n 's/.*game running, pid \([0-9]*\).*/\1/p' | head -1)
     [ -n "$pid" ] || { echo "No game pid for $job"; exit 1; }
-    pids+=("$pid")
+    "$D" start --job "ctl-$job" --exe "$python" --cwd "$repo" \
+        --args "tools\\pc\\th14_control.py --pid $pid speedtest --speed $speed --seconds $seconds --keys $keys --start-at $start_at --out $repo\\runs\\$job\\speed.jsonl" >/dev/null
 done
 
-for n in $(seq 1 "$copies"); do
-    job="$name-$n"
-    "$D" start --job "ctl-$job" --exe 'C:\Python312\python.exe' --cwd "$repo" \
-        --args "tools\\pc\\th14_control.py --pid ${pids[$((n-1))]} speedtest --speed $speed --seconds $seconds --keys $keys --out $repo\\runs\\$job\\speed.jsonl" >/dev/null
-done
-
-# Menus take about 15 seconds at normal speed.
-for _ in $(seq 1 $(( seconds + 60 ))); do
+running=1
+for _ in $(seq 1 $(( copies * 7 + 35 + seconds + 90 ))); do
     pause 1
-    state=$("$D" status --job "ctl-$name-1" | tr -d '\r' | sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
-    [ "$state" = running ] || break
+    running=0
+    for n in $(seq 1 "$copies"); do
+        state=$("$D" status --job "ctl-$name-$n" | tr -d '\r' | sed -n 's/.*"state": *"\([a-z]*\)".*/\1/p')
+        if [ "$state" = running ]; then running=1; break; fi
+    done
+    [ "$running" = 1 ] || break
 done
-pause 3
 
 for n in $(seq 1 "$copies"); do
     job="$name-$n"

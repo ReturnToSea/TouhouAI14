@@ -173,7 +173,7 @@ def ping(hook):
     )
 
 
-def speedtest(hook, speed, seconds, keys, out_path):
+def speedtest(hook, speed, seconds, keys, out_path, start_at):
     """Starts a Lunatic Reimu A game, then measures frames per second, once per second.
 
     The player is invincible, so that the measurement doesn't end at game over. Numbers
@@ -187,6 +187,11 @@ def speedtest(hook, speed, seconds, keys, out_path):
         raise RuntimeError(f"Not Lunatic Reimu A: {started}")
 
     hook.set("input", parse_keys(keys))
+    # Lets several copies speed up at the same moment.
+    wait = start_at - time.time() if start_at else 0
+    print(f"waiting {wait:.1f} s for the shared start", flush=True)
+    if wait > 0:
+        time.sleep(wait)
     hook.set("speed", SPEEDS[speed])
     with open(out_path, "w", encoding="utf-8") as out:
         last_frame, last_time = hook.get("frame"), time.perf_counter()
@@ -224,13 +229,14 @@ def main():
     speed.add_argument("--seconds", type=float, default=30)
     speed.add_argument("--keys", default="z")
     speed.add_argument("--out", required=True)
+    speed.add_argument("--start-at", type=float, default=0, help="time.time() to speed up at")
     args = parser.parse_args()
 
     hook = Hook(args.pid)
     if args.command == "ping":
         ping(hook)
     elif args.command == "speedtest":
-        speedtest(hook, args.speed, args.seconds, args.keys, args.out)
+        speedtest(hook, args.speed, args.seconds, args.keys, args.out, args.start_at)
     else:
         run_script(hook, args.script)
 
