@@ -4,6 +4,13 @@ Newest first.
 
 ## 2026-12-06
 
+### Ghidra dump
+
+- Ran Ghidra 12.1.3 headless on the PC with `tools/ghidra/th14_dump.java`, in about 2 minutes.
+- **Verified:** 2,766 functions, all decompiled with no failures. It also found 2,385 referenced data addresses and 1,336 strings.
+- Ghidra found no PDB, so function names are generic until we identify them.
+- The output contains decompiled game code, so it stays in the gitignored `game/th14_re/` on the Mac and `runs/th14_re/` on the PC.
+
 ### Project plan
 
 - **Goal:** Lunatic clear on one credit, as Reimu A.

@@ -1,6 +1,16 @@
 # TH14 reverse engineering
 
-No reverse engineering has been done yet. This is only what we know about the files so far.
+The game has been decompiled, but no functions or data have been identified yet.
+
+## How to regenerate the dump
+
+Run on the PC, from any folder, with a copy of `th14.exe` and an empty `proj` folder in the output folder:
+
+```
+analyzeHeadless <out>\proj th14re -import <out>\th14.exe -scriptPath <repo>\tools\ghidra -postScript th14_dump.java <out> -deleteProject
+```
+
+It writes `functions.csv`, `decomp_all.c`, `asm_all.txt`, `globals.csv` and `strings.csv`. These contain game code, so they must not be committed.
 
 ## Files
 
