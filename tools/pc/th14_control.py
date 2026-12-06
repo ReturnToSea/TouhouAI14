@@ -30,7 +30,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 6
+SHARED_VERSION = 7
 FIELDS = [
     "magic",
     "version",
@@ -64,6 +64,7 @@ FIELDS = [
     "profile_samples",
     "profile_done",
     "skip",
+    "anm_every",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -85,7 +86,16 @@ MODE_NORMAL = 0
 MODE_AI = 1
 
 SPEEDS = {"normal": 0, "draw": 1, "no-draw": 2}
-SKIPS = {"sound": 0x1, "setup": 0x2, "anm": 0x4}
+SKIPS = {
+    "sound": 0x1,
+    "setup": 0x2,
+    "anm": 0x4,
+    "gui": 0x8,
+    "popups": 0x10,
+    "stage": 0x20,
+    "effects": 0x40,
+    "screen": 0x80,
+}
 
 # From the title screen to Lunatic Reimu A. Rank select starts on Normal.
 START_LUNATIC_REIMU_A = (
@@ -356,8 +366,9 @@ def restarts(hook, pid, speed, count, keys, out_path):
     print("done", flush=True)
 
 
-def trace(hook, speed, frames, seed_a, seed_b, skip):
+def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout):
     """Records a fixed run after a restart, for comparing against other runs."""
+    hook.set("anm_every", anm_every)
     start_game(hook, skip)
     hook.set("speed", SPEEDS[speed])
     hook.set("trace_seed_a", seed_a)
@@ -366,7 +377,7 @@ def trace(hook, speed, frames, seed_a, seed_b, skip):
     started = time.perf_counter()
     request_restart(hook)
     # Normal speed takes frames / 60 seconds, plus time for loading.
-    deadline = started + frames / 30 + 120
+    deadline = started + (timeout or frames / 30 + 120)
     while not hook.get("trace_done"):
         if time.perf_counter() > deadline:
             raise TimeoutError(f"Trace stuck at {hook.get('trace_count')} of {frames}")
@@ -426,6 +437,8 @@ def main():
     traced.add_argument("--seed-a", type=int, default=12345)
     traced.add_argument("--seed-b", type=int, default=54321)
     traced.add_argument("--skip", default="")
+    traced.add_argument("--anm-every", type=int, default=0)
+    traced.add_argument("--timeout", type=float, default=0)
     args = parser.parse_args()
 
     hook = Hook(args.pid)
@@ -436,7 +449,9 @@ def main():
     elif args.command == "profile":
         profile(hook, args.speed, args.seconds, args.keys, args.skip)
     elif args.command == "trace":
-        trace(hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip)
+        trace(
+            hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip, args.anm_every, args.timeout
+        )
     elif args.command == "speedtest":
         speedtest(hook, args.speed, args.seconds, args.keys, args.out, args.start_at)
     else:

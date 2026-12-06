@@ -26,8 +26,12 @@ FIELDS = [
     "bullet_hash",
     "enemy_count",
     "enemy_hash",
+    "laser_count",
+    "laser_hash",
+    "item_count",
+    "item_hash",
 ]
-ROW = struct.Struct("<5I2f5i4I")
+ROW = struct.Struct("<5I2f5i8I")
 
 
 def load(path):

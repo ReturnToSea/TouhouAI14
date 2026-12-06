@@ -51,6 +51,23 @@
 #define ADDR_PLAYER_HIT 0x44F7A0
 #define ADDR_SOUND_PLAY 0x46EB30
 #define ADDR_ANM_UPDATE 0x47E5E0
+#define ADDR_ANM_UPDATE_JUMP 0x47E7E6
+#define ADDR_GUI_UPDATE 0x42FDB0
+#define ADDR_POPUP_UPDATE 0x4579C0
+#define ADDR_STAGE_UPDATE 0x40D980
+#define ADDR_EFFECT_UPDATE 0x41EE80
+#define ADDR_LASER_MANAGER_PTR 0x4DB664
+#define ADDR_ITEM_MANAGER_PTR 0x4DB660
+#define LASER_LIST 0x18
+#define LASER_NEXT 0x8
+#define LASER_POSITION 0x54
+#define LASER_SHAPE 0x6C
+#define ITEM_ARRAY 0x14
+#define ITEM_COUNT 4696
+#define ITEM_SIZE 0xC18
+#define ITEM_POSITION 0xBAC
+#define ITEM_STATE 0xBF0
+#define TRACE_ITEM_INTERVAL 60
 #define BULLET_MANAGER_COUNT 0x5C
 
 // The main loop's three frame functions, and the calls to them.
@@ -91,6 +108,10 @@ static SharedBlock *g_shared = NULL;
 static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
 static unsigned long g_skips_applied = 0;
+static int g_anm_every_applied = 0;
+static unsigned long g_anm_counter = 0;
+static unsigned long g_trace_item_count = 0;
+static unsigned long g_trace_item_hash = 0;
 
 // Trace states.
 enum { TRACE_OFF, TRACE_WAIT_FOR_RESET, TRACE_RECORDING };
@@ -348,6 +369,39 @@ static void hash_enemies(TraceRow *row)
     row->enemy_hash = hash;
 }
 
+static void hash_lasers(TraceRow *row)
+{
+    unsigned long hash = 2166136261u, count = 0;
+    BYTE *manager = READ_PTR(ADDR_LASER_MANAGER_PTR);
+    BYTE *laser = manager ? READ_PTR(manager + LASER_LIST) : NULL;
+    while (laser && count < MAX_LIST_LENGTH) {
+        hash = hash_bytes(hash, laser + LASER_POSITION, 8);
+        hash = hash_bytes(hash, laser + LASER_SHAPE, 12);
+        count++;
+        laser = READ_PTR(laser + LASER_NEXT);
+    }
+    row->laser_count = count;
+    row->laser_hash = hash;
+}
+
+static void hash_items(void)
+{
+    unsigned long hash = 2166136261u, count = 0;
+    BYTE *manager = READ_PTR(ADDR_ITEM_MANAGER_PTR);
+    if (manager) {
+        BYTE *slot = manager + ITEM_ARRAY;
+        for (int i = 0; i < ITEM_COUNT; i++, slot += ITEM_SIZE) {
+            if (READ_INT(slot + ITEM_STATE) != 0) {
+                hash = hash_bytes(hash, slot + ITEM_POSITION, 8);
+                hash = hash_bytes(hash, slot + ITEM_STATE, 8);
+                count++;
+            }
+        }
+    }
+    g_trace_item_count = count;
+    g_trace_item_hash = hash;
+}
+
 // The same inputs every run, as a function of the trace frame: shooting, with a new direction
 // every 30 frames, chosen by a small fixed generator.
 static unsigned long trace_input(unsigned long frame)
@@ -417,6 +471,12 @@ static int update_trace(unsigned long *input)
     row->stage = READ_INT(ADDR_STAGE);
     hash_bullets(row);
     hash_enemies(row);
+    hash_lasers(row);
+    if (index % TRACE_ITEM_INTERVAL == 0) {
+        hash_items();
+    }
+    row->item_count = g_trace_item_count;
+    row->item_hash = g_trace_item_hash;
 
     *input = row->input;
     g_trace_last_input = row->input;
@@ -555,8 +615,34 @@ static void patch_bytes(DWORD address, const void *bytes, size_t size)
     }
 }
 
+static int __fastcall throttled_anm_update(void *manager)
+{
+    if (++g_anm_counter % g_shared->anm_every != 0) {
+        return 1;
+    }
+    return ((FrameFunction)ADDR_ANM_UPDATE)(manager);
+}
+
+// Replaces a function that takes no stack arguments with: mov eax, 1 / ret.
+// Returning 1 tells the update chain to carry on.
+static void return_one(DWORD address, const char *name)
+{
+    static const BYTE RETURN_1[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3};
+    patch_bytes(address, RETURN_1, sizeof(RETURN_1));
+    log_line("skip: %s", name);
+}
+
 static void apply_skips(void)
 {
+    if (g_shared->anm_every > 1 && !g_anm_every_applied) {
+        // A jump with a 32-bit offset, replacing the game's own jump to the same function.
+        BYTE jump[5] = {0xE9};
+        *(LONG *)(jump + 1) = (LONG)((BYTE *)throttled_anm_update - ((BYTE *)ADDR_ANM_UPDATE_JUMP + 5));
+        patch_bytes(ADDR_ANM_UPDATE_JUMP, jump, sizeof(jump));
+        g_anm_every_applied = 1;
+        log_line("animation updates every %lu frames", g_shared->anm_every);
+    }
+
     unsigned long wanted = g_shared->skip & ~g_skips_applied;
     if (!wanted) {
         return;
@@ -568,10 +654,27 @@ static void apply_skips(void)
         log_line("skip: sound effects");
     }
     if (wanted & SKIP_ANM_UPDATE) {
-        // mov eax, 1 / ret. Returning 1 tells the update chain to carry on.
-        static const BYTE RETURN_1[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3};
-        patch_bytes(ADDR_ANM_UPDATE, RETURN_1, sizeof(RETURN_1));
-        log_line("skip: animation update");
+        return_one(ADDR_ANM_UPDATE, "animation update");
+    }
+    if (wanted & SKIP_GUI) {
+        return_one(ADDR_GUI_UPDATE, "HUD update");
+    }
+    if (wanted & SKIP_POPUPS) {
+        return_one(ADDR_POPUP_UPDATE, "score popups");
+    }
+    if (wanted & SKIP_STAGE) {
+        return_one(ADDR_STAGE_UPDATE, "stage background");
+    }
+    if (wanted & SKIP_EFFECTS) {
+        return_one(ADDR_EFFECT_UPDATE, "effects");
+    }
+    if (wanted & SKIP_SCREEN) {
+        return_one(0x46C400, "screen effect 1");
+        return_one(0x46C970, "screen effect 2");
+        return_one(0x46CA90, "screen effect 3");
+        return_one(0x46CC50, "screen effect 4");
+        return_one(0x46CDA0, "screen effect 5");
+        return_one(0x46CF60, "screen effect 6");
     }
     if (wanted & SKIP_RENDER_SETUP) {
         log_line("skip: render setup");

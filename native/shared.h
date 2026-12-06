@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 6
+#define SHARED_VERSION 7
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -17,7 +17,12 @@
 // Optimizations, as bits of the skip field. Each one has to keep traces identical.
 #define SKIP_SOUND 0x1 // don't start sound effects
 #define SKIP_RENDER_SETUP 0x2 // no per-frame graphics setup, when not drawing
-#define SKIP_ANM_UPDATE 0x4   // no animation manager update
+#define SKIP_ANM_UPDATE 0x4   // no animation manager update. Animations then pile up
+#define SKIP_GUI 0x8          // no HUD update
+#define SKIP_POPUPS 0x10      // no score popup update
+#define SKIP_STAGE 0x20       // no stage background update
+#define SKIP_EFFECTS 0x40     // no effects update
+#define SKIP_SCREEN 0x80      // no screen effect updates
 
 typedef struct {
     volatile unsigned long magic;
@@ -59,6 +64,7 @@ typedef struct {
     volatile unsigned long profile_samples;
     volatile unsigned long profile_done;
     volatile unsigned long skip; // set by Python, SKIP_* bits. Can't be turned back off.
+    volatile unsigned long anm_every; // set by Python. Run animation updates every N frames
 } SharedBlock;
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.
@@ -85,6 +91,11 @@ typedef struct {
     unsigned long bullet_hash;
     unsigned long enemy_count;
     unsigned long enemy_hash;
+    unsigned long laser_count;
+    unsigned long laser_hash;
+    // Scanning every item slot is slow, so these only change once per second of game time.
+    unsigned long item_count;
+    unsigned long item_hash;
 } TraceRow;
 
 #endif
