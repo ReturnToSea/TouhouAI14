@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Mac side of the desktop helper. Runs tools/pc/desktop.ps1 on the PC over SSH.
+#
+#   tools/pc/desktop sync
+#   tools/pc/desktop start --job NAME --exe PATH [--args "ARGS"] [--cwd PATH]
+#   tools/pc/desktop status --job NAME
+#   tools/pc/desktop logs --job NAME [--tail N]
+#   tools/pc/desktop stop --job NAME
+#   tools/pc/desktop screenshot --job NAME
+#   tools/pc/desktop list
+#   tools/pc/desktop uninstall
+set -euo pipefail
+
+REPO_ON_PC='Documents\GitHub\TouhouAI14'
+REPO_ON_PC_SCP='Documents/GitHub/TouhouAI14'
+REPO_ON_MAC="$(cd "$(dirname "$0")/../.." && pwd)"
+
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+# PowerShell single-quoted string: the only escape is doubling the quote.
+quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
+
+run_powershell() {
+    local encoded
+    encoded=$(printf '%s' "$1" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
+    ssh -o BatchMode=yes -o ConnectTimeout=6 pc \
+        "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -OutputFormat Text -EncodedCommand $encoded"
+}
+
+[ $# -ge 1 ] || usage
+action=$1
+shift
+
+if [ "$action" = sync ]; then
+    ssh -o BatchMode=yes -o ConnectTimeout=6 pc \
+        "cd %USERPROFILE%\\$REPO_ON_PC && git pull --ff-only -q && git log -1 --format=%h"
+    exit 0
+fi
+
+params="-Action $(quote "$action")"
+while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case $1 in
+        --job) params+=" -Job $(quote "$2")" ;;
+        --exe) params+=" -Exe $(quote "$2")" ;;
+        --args) params+=" -ArgLine $(quote "$2")" ;;
+        --cwd) params+=" -Cwd $(quote "$2")" ;;
+        --tail) params+=" -Tail $(quote "$2")" ;;
+        *) usage ;;
+    esac
+    shift 2
+done
+
+command="\$ProgressPreference = 'SilentlyContinue'; & \"\$env:USERPROFILE\\$REPO_ON_PC\\tools\\pc\\desktop.ps1\" $params; exit \$LASTEXITCODE"
+
+if [ "$action" != screenshot ]; then
+    run_powershell "$command"
+    exit $?
+fi
+
+# Screenshots are saved on the PC, then copied to the same place on the Mac.
+output=$(run_powershell "$command") || { printf '%s\n' "$output"; exit 1; }
+printf '%s\n' "$output"
+shot=$(printf '%s\n' "$output" | tr -d '\r' | sed -n 's/^shot=//p')
+[ -n "$shot" ] || { echo "No screenshot path in the output." >&2; exit 1; }
+mkdir -p "$REPO_ON_MAC/runs/$(dirname "$shot")"
+scp -q "pc:$REPO_ON_PC_SCP/runs/$shot" "$REPO_ON_MAC/runs/$shot"
+echo "Saved runs/$shot"
