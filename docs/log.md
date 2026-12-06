@@ -4,6 +4,38 @@ Newest first.
 
 ## 2026-12-06
 
+### Live check of the map
+
+Ran `tools/pc/read_state.py`, a read-only logger, at 10 samples per second while the user played. It took 1,635 samples over 164 seconds, and each one took about 0.2 ms to read. The user described the run as: killed enemies, collected items, used bombs, died until game over, started another run, then quit to the title.
+
+**The log matched that description.** In the Lunatic Reimu A run:
+
+| What the log showed | Time |
+|---|---|
+| Difficulty 3, character 0, shot 0, stage 1, 2 lives, 3 bombs, power 100 | 61 s |
+| Bombs 3 to 2, then 2 to 1. Input bit `0x02` was set each time | 70 s, 77 s |
+| Score and power rising | Throughout |
+| Three deaths. Each one: state 1, 4, 2, 0, 1, lives down by 1, power back to 100, bombs refilled to 3 | 88 s, 94 s, 100 s |
+| Lives reached -1, then the player was gone | 100 to 113 s |
+| A second run started, then quit to the title | 151 to 160 s |
+
+- Movement bits matched the player's movement: `0x10` up, `0x20` down, `0x40` left, `0x80` right.
+- The integer and float player positions agreed in all 920 samples.
+- Bullets reached 549, and the two ways of counting them stayed close.
+
+**Corrections to the map:**
+
+- `0x4d6a9c` isn't general game input. It's only nonzero when a key was just pressed.
+- Player state 4 is the moment right after being hit, before the dying state.
+
+**Also learned:** the title screen plays demo runs that fill in these same values, which explains the stages 3 and 4 in the log.
+
+**Limits of this check:**
+
+- Bullet positions haven't been compared against a screenshot, only checked for plausible ranges.
+- Nothing is confirmed for difficulties other than Lunatic.
+- 10 samples per second can miss single-frame events.
+
 ### First map of the game
 
 Read the decompiled code and wrote up the [memory and code map](notes/th14-map.md). None of it has been tested on the running game yet.
