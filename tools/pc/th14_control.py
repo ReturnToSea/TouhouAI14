@@ -7,6 +7,7 @@ Has to run in the same session as the game, so start it with the desktop helper.
     python th14_control.py --pid PID speedtest --speed no-draw --seconds 30 --out FILE
     python th14_control.py --pid PID restarts --speed no-draw --count 100 --out FILE
     python th14_control.py --pid PID trace --speed no-draw --frames 7200
+    python th14_control.py --pid PID profile --speed no-draw --seconds 20
 
 Script commands, separated by semicolons:
 
@@ -29,7 +30,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 4
+SHARED_VERSION = 5
 FIELDS = [
     "magic",
     "version",
@@ -59,6 +60,9 @@ FIELDS = [
     "trace_seed_b",
     "trace_count",
     "trace_done",
+    "profile_ms",
+    "profile_samples",
+    "profile_done",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -361,6 +365,28 @@ def trace(hook, speed, frames, seed_a, seed_b):
     print(f"trace done: {frames} frames in {time.perf_counter() - started:.1f} s", flush=True)
 
 
+def profile(hook, speed, seconds, keys):
+    """Samples where the game spends its time, during real play."""
+    start_game(hook)
+    hook.set("input", parse_keys(keys))
+    hook.set("speed", SPEEDS[speed])
+    first_frame, first_time = hook.get("frame"), time.perf_counter()
+    hook.set("profile_ms", int(seconds * 1000))
+    while not hook.get("profile_done"):
+        if time.perf_counter() - first_time > seconds + 30:
+            raise TimeoutError("Profile didn't finish")
+        time.sleep(0.1)
+    frames = hook.get("frame") - first_frame
+    elapsed = time.perf_counter() - first_time
+    hook.set("speed", SPEEDS["normal"])
+    print(
+        f"profile: {hook.get('profile_samples')} samples, {frames} frames in {elapsed:.1f} s, "
+        f"{frames / elapsed:.0f} per second, ended on stage {hook.get('stage')}, "
+        f"player state {hook.get('player_state')}, bullets {hook.get('bullets')}",
+        flush=True,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", type=int, required=True)
@@ -379,6 +405,10 @@ def main():
     restart.add_argument("--count", type=int, default=100)
     restart.add_argument("--keys", default="z")
     restart.add_argument("--out", required=True)
+    profiled = commands.add_parser("profile")
+    profiled.add_argument("--speed", choices=sorted(SPEEDS), required=True)
+    profiled.add_argument("--seconds", type=float, default=20)
+    profiled.add_argument("--keys", default="z")
     traced = commands.add_parser("trace")
     traced.add_argument("--speed", choices=sorted(SPEEDS), required=True)
     traced.add_argument("--frames", type=int, default=7200)
@@ -391,6 +421,8 @@ def main():
         ping(hook)
     elif args.command == "restarts":
         restarts(hook, args.pid, args.speed, args.count, args.keys, args.out)
+    elif args.command == "profile":
+        profile(hook, args.speed, args.seconds, args.keys)
     elif args.command == "trace":
         trace(hook, args.speed, args.frames, args.seed_a, args.seed_b)
     elif args.command == "speedtest":

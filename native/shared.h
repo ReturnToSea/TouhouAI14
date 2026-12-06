@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 4
+#define SHARED_VERSION 5
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -48,7 +48,18 @@ typedef struct {
     volatile unsigned long trace_seed_b;
     volatile unsigned long trace_count;  // frames recorded so far
     volatile unsigned long trace_done;   // 1 once the file is written
+    // Profile: Python sets profile_ms to sample the game's main thread for that long, into a
+    // file next to the log.
+    volatile unsigned long profile_ms;
+    volatile unsigned long profile_samples;
+    volatile unsigned long profile_done;
 } SharedBlock;
+
+// One sample of a profile. tools/pc/profile_report.py has to match this.
+typedef struct {
+    unsigned long instruction; // where the main thread was
+    unsigned long game_caller; // the nearest address in th14.exe found up the stack
+} ProfileSample;
 
 // One frame of a trace. tools/pc/compare_traces.py has to match this.
 typedef struct {

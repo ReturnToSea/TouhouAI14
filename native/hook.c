@@ -96,6 +96,9 @@ static TraceRow *g_trace_rows = NULL;
 static char g_trace_path[MAX_PATH] = "";
 static unsigned long g_trace_ask_frame = 0;
 static unsigned long g_restart_ask_frame = 0;
+static HANDLE g_main_thread = NULL;
+static int g_profile_started = 0;
+static char g_profile_path[MAX_PATH] = "";
 
 static void log_line(const char *format, ...)
 {
@@ -124,6 +127,7 @@ static void open_log(void)
         g_log = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         _snprintf(g_trace_path, sizeof(g_trace_path) - 1, "%s.trace", path);
+        _snprintf(g_profile_path, sizeof(g_profile_path) - 1, "%s.profile", path);
     }
 }
 
@@ -409,6 +413,104 @@ static int update_trace(unsigned long *input)
     return 1;
 }
 
+#define GAME_CODE_START 0x401000
+#define GAME_CODE_END 0x4B1000
+#define PROFILE_MAX_STACK_FRAMES 32
+
+static int is_game_code(DWORD address)
+{
+    return address >= GAME_CODE_START && address < GAME_CODE_END;
+}
+
+// Follows the saved frame pointers up the stack to the nearest return address in the game.
+// Memory is read with ReadProcessMemory, because a frame pointer might not be valid.
+static DWORD find_game_caller(const CONTEXT *context)
+{
+    if (is_game_code(context->Eip)) {
+        return context->Eip;
+    }
+    DWORD frame = context->Ebp;
+    HANDLE self = GetCurrentProcess();
+    for (int i = 0; i < PROFILE_MAX_STACK_FRAMES && frame; i++) {
+        DWORD pair[2];
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(self, (void *)frame, pair, sizeof(pair), &got) || got != sizeof(pair)) {
+            return 0;
+        }
+        if (is_game_code(pair[1])) {
+            return pair[1];
+        }
+        if (pair[0] <= frame) {
+            return 0;
+        }
+        frame = pair[0];
+    }
+    return 0;
+}
+
+static DWORD WINAPI profile_thread(void *unused)
+{
+    (void)unused;
+    // The sampler has to keep up with the game, or it would mostly miss the game running.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+
+    unsigned long capacity = g_shared->profile_ms + 1000;
+    ProfileSample *samples = (ProfileSample *)VirtualAlloc(
+        NULL, capacity * sizeof(ProfileSample), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!samples) {
+        log_line("no memory for the profile");
+        g_shared->profile_done = 1;
+        return 0;
+    }
+
+    unsigned long count = 0;
+    DWORD started = GetTickCount();
+    while (GetTickCount() - started < g_shared->profile_ms && count < capacity) {
+        if (SuspendThread(g_main_thread) != (DWORD)-1) {
+            CONTEXT context;
+            context.ContextFlags = CONTEXT_CONTROL;
+            if (GetThreadContext(g_main_thread, &context)) {
+                samples[count].instruction = context.Eip;
+                samples[count].game_caller = find_game_caller(&context);
+                count++;
+            }
+            ResumeThread(g_main_thread);
+        }
+        Sleep(1);
+    }
+
+    HANDLE file = CreateFileA(g_profile_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    if (file != INVALID_HANDLE_VALUE) {
+        WriteFile(file, samples, count * (DWORD)sizeof(ProfileSample), &written, NULL);
+        CloseHandle(file);
+    }
+    log_line("profile written: %lu samples, %lu bytes", count, written);
+    g_shared->profile_samples = count;
+    g_shared->profile_done = 1;
+    VirtualFree(samples, 0, MEM_RELEASE);
+    return 0;
+}
+
+static void handle_profile(void)
+{
+    if (g_profile_started || !g_shared->profile_ms) {
+        return;
+    }
+    g_profile_started = 1;
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &g_main_thread,
+                         THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0)) {
+        log_line("couldn't get the main thread, error %lu", GetLastError());
+        g_shared->profile_done = 1;
+        return;
+    }
+    HANDLE thread = CreateThread(NULL, 0, profile_thread, NULL, 0, NULL);
+    if (thread) {
+        CloseHandle(thread);
+    }
+}
+
 static void handle_restart(void)
 {
     if (g_shared->restart == g_shared->restart_done || READ_INT(ADDR_GAME_MODE) != GAME_MODE_PLAYING) {
@@ -514,6 +616,7 @@ static void __cdecl hook_input(void)
     g_shared->pong = g_shared->ping;
     publish_state();
     handle_restart();
+    handle_profile();
 
     if (g_mute_pending) {
         g_mute_pending = 0;
