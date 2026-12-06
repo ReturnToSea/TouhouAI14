@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Hook design proposed
+
+Wrote up [steps 2.1 to 2.3](notes/hook.md), for review before coding. PPO is decided as the training algorithm.
+
 ### More decisions
 
 - The ideal goal is now also no deaths, to look at properly later.

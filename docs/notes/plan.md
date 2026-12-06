@@ -40,7 +40,7 @@ Done. Player, bullets, enemies, line lasers, items and game values all matched t
 
 ## Phase 2: the hook
 
-A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop to review after any surprise.
+A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop to review after any surprise. The first steps are designed in [Hook design](hook.md).
 
 | Step | What it adds | Test |
 |---|---|---|
@@ -118,7 +118,7 @@ A standard reset and step interface in Python.
 
 ## Phase 4: first learning test
 
-- **Algorithm:** PPO in PyTorch, on the PC's GPU.
+- **Algorithm:** PPO in PyTorch, on the PC's GPU. **Decided.**
 - **Segment:** the first section of Stage 1 on Lunatic.
 - **Baselines to beat:** random, standing still, and a simple hand-written dodger.
 - **Measures that should move before clears happen:** survival time, damage dealt, and how far it gets.
@@ -184,4 +184,5 @@ Some questions will come up along the way:
 
 ## Open questions
 
-- What type of model should we train? Under discussion.
+- **Model:** PPO is decided. The network design is still open, with a grid-based model tested against a simple network as the current idea. To settle before phase 4.
+- Should the AI act every frame, or every 2 frames? To test in phase 4.

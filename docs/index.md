@@ -13,6 +13,7 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 
 - [Log](log.md): dated journal, newest first. Everything goes here first.
 - [Plan](notes/plan.md): goal, decisions, phases and risks.
+- [Hook design](notes/hook.md): how the game gets controlled.
 - [Setup](notes/setup.md): how the Mac and PC work together, and why.
 - [TH14 reverse engineering](notes/th14-re.md): what we know about the game files.
 - [Memory and code map](notes/th14-map.md): addresses and data layouts found so far.
