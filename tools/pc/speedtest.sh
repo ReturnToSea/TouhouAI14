@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Runs the speed test on the PC, with N muted copies of the hooked game.
 #
-#   tools/pc/speedtest.sh NAME COPIES normal|draw|no-draw SECONDS [KEYS]
+#   tools/pc/speedtest.sh NAME COPIES normal|draw|no-draw SECONDS [KEYS] [SKIPS]
 #
 # Each copy goes through the menus straight after launching, because the title screen starts
 # a demo if left alone. They then wait in Stage 1, and all speed up together.
 # Results go in runs/NAME-<n>/ on the PC, and get copied to the Mac.
 set -euo pipefail
 
-name=$1; copies=$2; speed=$3; seconds=$4; keys=${5:-z}
+name=$1; copies=$2; speed=$3; seconds=$4; keys=${5:-z}; skips=${6:-}
+extra=""
+[ -z "$skips" ] || extra="--skip $skips"
 here="$(cd "$(dirname "$0")" && pwd)"
 D="$here/desktop"
 # Paths on the PC come from its own environment, so no username lives in this repo.
@@ -30,7 +32,7 @@ for n in $(seq 1 "$copies"); do
     pid=$("$D" logs --job "$job" | tr -d '\r' | sed -n 's/.*game running, pid \([0-9]*\).*/\1/p' | head -1)
     [ -n "$pid" ] || { echo "No game pid for $job"; exit 1; }
     "$D" start --job "ctl-$job" --exe "$python" --cwd "$repo" \
-        --args "tools\\pc\\th14_control.py --pid $pid speedtest --speed $speed --seconds $seconds --keys $keys --start-at $start_at --out $repo\\runs\\$job\\speed.jsonl" >/dev/null
+        --args "tools\\pc\\th14_control.py --pid $pid speedtest --speed $speed --seconds $seconds --keys $keys --start-at $start_at $extra --out $repo\\runs\\$job\\speed.jsonl" >/dev/null
 done
 
 running=1
