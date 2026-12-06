@@ -30,7 +30,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 7
+SHARED_VERSION = 8
 FIELDS = [
     "magic",
     "version",
@@ -65,6 +65,9 @@ FIELDS = [
     "profile_done",
     "skip",
     "anm_every",
+    "ai_hidden",
+    "ai_grid",
+    "ai_decisions",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -252,7 +255,7 @@ def ping(hook):
     )
 
 
-def speedtest(hook, speed, seconds, keys, out_path, start_at, skip):
+def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, ai_grid):
     """Starts a Lunatic Reimu A game, then measures frames per second, once per second.
 
     The player is invincible, so that the measurement doesn't end at game over. Numbers
@@ -261,6 +264,9 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at, skip):
     start_game(hook, skip)
 
     hook.set("input", parse_keys(keys))
+    # The AI starts once the menus are done, so that it doesn't press keys in them.
+    hook.set("ai_grid", ai_grid)
+    hook.set("ai_hidden", ai_hidden)
     # Lets several copies speed up at the same moment.
     wait = start_at - time.time() if start_at else 0
     print(f"waiting {wait:.1f} s for the shared start", flush=True)
@@ -278,6 +284,7 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at, skip):
                 "wall": round(time.time(), 2),
                 "frame": frame,
                 "fps": round((frame - last_frame) / (now - last_time), 1),
+                "decisions": hook.get("ai_decisions"),
                 "stage": hook.get("stage"),
                 "bullets": hook.get("bullets"),
                 "lives": hook.get("lives"),
@@ -417,6 +424,8 @@ def main():
     speed.add_argument("--out", required=True)
     speed.add_argument("--start-at", type=float, default=0, help="time.time() to speed up at")
     speed.add_argument("--skip", default="")
+    speed.add_argument("--ai-hidden", type=int, default=0)
+    speed.add_argument("--ai-grid", type=int, default=0)
     restart = commands.add_parser("restarts")
     restart.add_argument("--speed", choices=sorted(SPEEDS), required=True)
     restart.add_argument("--count", type=int, default=100)
@@ -449,7 +458,17 @@ def main():
             hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip, args.anm_every, args.timeout
         )
     elif args.command == "speedtest":
-        speedtest(hook, args.speed, args.seconds, args.keys, args.out, args.start_at, args.skip)
+        speedtest(
+            hook,
+            args.speed,
+            args.seconds,
+            args.keys,
+            args.out,
+            args.start_at,
+            args.skip,
+            args.ai_hidden,
+            args.ai_grid,
+        )
     else:
         run_script(hook, args.script)
 
