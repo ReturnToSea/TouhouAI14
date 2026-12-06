@@ -196,6 +196,7 @@ def speedtest(hook, speed, seconds, keys, out_path):
             frame, now = hook.get("frame"), time.perf_counter()
             row = {
                 "t": round(now - first_time, 2),
+                "wall": round(time.time(), 2),
                 "frame": frame,
                 "fps": round((frame - last_frame) / (now - last_time), 1),
                 "stage": hook.get("stage"),
