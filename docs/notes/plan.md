@@ -310,7 +310,55 @@ We found no public project that clears Touhou on Lunatic with AI. The search was
 - **Repeatability:** confirmed on Stage 1. Runs with the same seed and inputs matched exactly, at every speed tested.
 - **Real-game training is unproven here:** phase 4 exists to test this before building on it.
 
-## Open questions
+## Open items and what to do
 
-- **Model details,** beyond the starting network in phase 4: how many bullets to keep, and how to lay out the danger grids.
-- Should the AI act every frame, or every 2 frames? To test in phase 4.
+Listed in the order to tackle them.
+
+### Before the first training run
+
+| Item | What to do | Done when |
+|---|---|---|
+| **Environment and training design** | Write it up for review before coding: inputs, rewards, warm-up starts, and moving weights and training data between the GPU and the hook | The design is agreed |
+| **Copy freezing at startup** | One of 20 copies froze at frame 195 while launching. Cause unknown. Launch 12 copies repeatedly, and read the log of any that freeze | Cause found, or the watchdog handles it reliably |
+| **Watchdog** | Detect crashed or frozen copies by watching the frame counter, then restart them | A copy killed on purpose gets restarted, and training carries on |
+| **Possible memory leak** | Memory rose about 3 MB over 200 restarts. Run many thousands, and track memory | Memory levels off, or a periodic relaunch is planned |
+| **Long unattended run** | Run 12 copies for an hour, with restarts, and with no one at the PC | No crashes or freezes that the watchdog can't handle |
+| **Stopping the PC sleeping** | It looks set to sleep after 4 hours idle. Change this before long runs, after asking | Long runs aren't interrupted |
+| **Python and PyTorch on the PC** | Create an environment inside the project, with GPU support | PyTorch can see the GPU |
+| **Starting points** | Test setting the start stage with `0x4f58a8`, then find a way to start at a midboss or boss, possibly with saved states | Training can start at any section it needs |
+| **Trace coverage** | Add everything the AI reads, such as bullet hitbox sizes and boss state. Run other input patterns, and allow deaths | Traces cover all the AI's inputs |
+| **Normal speed compared across all stages** | So far, normal and full speed are only compared on Stage 1. Run a long normal-speed trace in the background | Stages 1 to 6 match |
+| **Speed with the real inputs** | Measure look-ahead values, then rewards and learning, added to the current 104,000 frames per second | We know the real training speed |
+| **Network in C matches PyTorch** | Test that both give the same output for the same input. Replace the stand-in activation in the test network | Outputs match |
+| **Boss data** | Find which enemy is the boss, plus phases and spell card timing | Boss inputs match the live game |
+| **Enemy hitboxes** | Find the hitbox used for player shots, which isn't yet known | Damage can be predicted from it |
+| **Other laser types and item types** | Check infinite, beam and curved lasers, and what item type numbers mean. Test cheats should make these easy to reach | Inputs match the live game |
+
+### Questions to answer during training
+
+| Question | How to answer it |
+|---|---|
+| Does real-game training learn at all? | First learning test: compare with random, standing still, and a simple dodger |
+| Is 128 units enough? | Move up to 256, then add danger grids, as planned |
+| How should danger grids be laid out? | Decide at that step, and measure speed first |
+| How many bullets should the AI see? | Start with about 64, then test more and fewer |
+| Should it act every frame, or every 2 or 3? | Test all three, comparing both speed and how well it plays |
+| How long should warm-ups be? | Keep them short and safe, then check that the AI hasn't only learned one opening |
+| Should episodes keep ending at the first death? | Start with yes. Revisit if it needs practice at recovering |
+| Is a no-death clear realistic? | Look at this properly once it can clear stages reliably |
+
+### Optional, only if speed becomes a problem
+
+| Item | What to do |
+|---|---|
+| **Item scan** | Make it only check slots in use. Worth up to about 10%. The game's active-item count can't be relied on for this, so it has to catch every new item |
+| **Game locks and the rest of the sound work** | Maybe a few percent each. Check with a trace |
+| **Core pinning** | Keep each copy on its own core. Quick to test, and doesn't touch game logic |
+
+### Unexplained, but not blocking
+
+- Why holding the timer at player `+0x182c4` didn't stop the player dying.
+- Why stage progress stops without the HUD update.
+- Why updating animations less often made the game slower. Pile-up is the likely cause, but it isn't confirmed.
+- What exactly `rng_a` is used for.
+- Whether the game runs correctly while the PC is locked.
