@@ -188,6 +188,73 @@ Some questions will come up along the way:
 - Managing lives, if deaths turn out to be needed for the main goal.
 - Collecting items, because power affects damage.
 
+## If it doesn't learn
+
+**Try these in order:**
+
+1. Check inputs and rewards, and test on an easy target, such as one simple pattern or Easy difficulty.
+2. Add better inputs, and try 256 units.
+3. Use section training, if it isn't already in place.
+4. Try a BTR-style learning method.
+5. Try a grid or attention network.
+6. Add a search safety layer.
+
+Most failures are likely to be setup problems rather than the wrong model, and those are the cheapest to check.
+
+### Network size and layers
+
+| Option | Value | Notes |
+|---|---|---|
+| 128, then 256, then 512 units | High, cheap to test | Already planned |
+| 3 layers instead of 2 | Medium | Worth one test |
+| Very large networks | Low at first | Too slow on the CPU, and rarely fix a setup problem |
+
+### Network types
+
+| Option | Value | Notes |
+|---|---|---|
+| Better inputs, such as look-ahead values | High | First choice, since they build in useful knowledge cheaply |
+| Grid and small CNN | Medium to high | Sees patterns and any bullet count, but costs more on the CPU |
+| Attention over bullets | Medium to high | Handles many objects well, but it's expensive per frame |
+| Memory (LSTM) | Medium | Could help with boss patterns over time, but it's slower and harder to train |
+| Raw pixels | Low | Needs drawing, which loses most of the speed, and throws away exact positions |
+
+### Learning methods
+
+| Option | Value | Notes |
+|---|---|---|
+| BTR or Rainbow-style DQN | High | Top backup. Reuses data, so rare deaths get replayed, and it's proven on a desktop PC. Read the paper properly before adopting it |
+| SAC or QR-SAC | Medium | Worked for GT Sophy, but BTR fits discrete moves better |
+| Dreamer or MuZero | Low | A learned model acts like a simulator, which is what we're avoiding, and it's slow |
+| Evolution | Low | Scales poorly |
+
+### Other approaches
+
+| Option | Value | Notes |
+|---|---|---|
+| Section training with saved states | High | Already planned |
+| Search-based dodger | High, as a benchmark | The game is repeatable and every bullet can be read, so it could plan ahead. It won't handle aiming or overall strategy by itself. Worth building early, even if it's never part of the final AI |
+| AI and search together | High, if pure AI stalls | A network picks a plan, and a search vetoes moves that lead to a hit. Probably the best chance of a no-death clear |
+| Imitation from a search bot | Medium | Human recordings are ruled out, but a bot could supply examples |
+| Easier difficulties first | Medium | Useful if Lunatic is too hard to start on, though patterns differ |
+| Training in a simulator | Low | Ruled out |
+
+### What others have done
+
+We found no public project that clears Touhou on Lunatic with AI. The search wasn't exhaustive, and most of these come from summaries rather than full readings.
+
+| Who | Approach | Result | What it means for us |
+|---|---|---|---|
+| [Student project](https://lemmy.world/post/16099991) | DQN, trained in a simple dodging environment | Poor in a real Touhou game | Training somewhere other than the real game didn't carry over |
+| [ACM paper, 2024](https://unpaywall.org/10.1145/3650215.3650381) | DQN with ray-cast inputs | Learns in its own environment, with obstacles for commercial games | Similar to look-ahead inputs |
+| [IPSJ paper, 2024](https://ipsj.ixsq.nii.ac.jp/records/240726/export/bibtex) | Pixels only, comparing DQN variants | Categorical DQN helped with avoidance | Predicting a range of outcomes may suit this genre |
+| [A* and D* report](https://wonash.github.io/assets/coursework/report.pdf) | Pathfinding, no learning | Simple game only, and failed on some patterns | Search has to model where bullets are going |
+| [Beyond The Rainbow](https://arxiv.org/abs/2411.03820v1) | Improved Rainbow DQN on a desktop PC | Beat humans on 52 of 60 Atari games, with 200M frames in under 12 hours | The closest match to our hardware |
+| [GT Sophy](https://ai.sony/blog/blog-019/) | Off-policy (QR-SAC), on 1,000+ consoles | Beat top racers | Off-policy works for fast reflex control |
+| [OpenAI Five](https://arxiv.org/pdf/1912.06680) | Large-scale RL with an LSTM | Beat Dota 2 world champions | Acted only every 4th frame, but at huge scale |
+| [AlphaStar](https://deepmind.google/blog/article/alphastar-mastering-real-time-strategy-game-starcraft-ii) | Transformer over units, plus an LSTM | Reached a very high level at StarCraft II | Attention works for many objects |
+| [Go-Explore](https://arxiv.org/pdf/1901.10995.pdf) | Save states, return, and explore from there | Far beat earlier scores on Montezuma's Revenge | Supports section training |
+
 ## Running and monitoring
 
 - **Every run gets a folder** in `runs/`, with its settings, commit, status, logs, metrics and checkpoints.
