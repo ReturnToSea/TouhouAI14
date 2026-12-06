@@ -97,6 +97,8 @@ static int g_trace_state = TRACE_OFF;
 static TraceRow *g_trace_rows = NULL;
 static char g_trace_path[MAX_PATH] = "";
 static unsigned long g_trace_ask_frame = 0;
+static long g_trace_last_game_frame = -1;
+static unsigned long g_trace_last_input = 0;
 static unsigned long g_restart_ask_frame = 0;
 static HANDLE g_main_thread = NULL;
 static int g_profile_started = 0;
@@ -390,6 +392,14 @@ static int update_trace(unsigned long *input)
         return 0;
     }
 
+    // Only frames where the game really advanced count. Otherwise, loading between stages
+    // would use up inputs, and how many depends on how fast the loading thread runs.
+    if (game_frame == g_trace_last_game_frame || game_frame <= 0) {
+        *input = g_trace_last_input;
+        return 1;
+    }
+    g_trace_last_game_frame = game_frame;
+
     unsigned long index = g_shared->trace_count;
     TraceRow *row = &g_trace_rows[index];
     row->frame = index;
@@ -408,6 +418,7 @@ static int update_trace(unsigned long *input)
     hash_enemies(row);
 
     *input = row->input;
+    g_trace_last_input = row->input;
     g_shared->trace_count = index + 1;
     if (g_shared->trace_count >= g_shared->trace_frames) {
         finish_trace();
