@@ -11,7 +11,7 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - **Speed so far, with 12 copies:** about 124,000 real frames per second with no AI, and about 104,000 with a 128-unit network deciding every frame. Learning isn't included.
 - **Restarts:** about 36 ms at full speed.
 - **Accuracy:** full-speed runs matched normal-speed runs exactly on Stage 1, for every frame compared.
-- **Next:** plan the environment and first training. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
+- **Next:** design the environment and first training run. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
 
 ## Where things are
 

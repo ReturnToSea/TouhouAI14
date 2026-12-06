@@ -35,6 +35,7 @@ Runs programs on the PC's desktop from the Mac, and returns straight away so the
 
 ```
 tools/pc/desktop sync
+tools/pc/desktop build
 tools/pc/desktop start --job NAME --exe PATH [--args "ARGS"] [--cwd PATH]
 tools/pc/desktop status --job NAME
 tools/pc/desktop logs --job NAME [--tail N]

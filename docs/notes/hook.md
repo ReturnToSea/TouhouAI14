@@ -1,6 +1,6 @@
 # Hook design
 
-**Status: steps 2.1 to 2.3 are built and tested.** Results are in the [log](../log.md). Steps are listed in the [Plan](plan.md).
+**Status: launching, commands, inputs, speed modes, restarts, traces, profiling and a test network are built and tested.** Results are in the [log](../log.md). What's left is listed in the [Plan](plan.md).
 
 ## How to use it
 
@@ -91,6 +91,37 @@ This keeps the rest of the game unchanged, so game input and replay recording sh
 - **Defender** may flag the launcher, because it injects code. If it does, we'd add an exclusion for those folders.
 - **Crashes:** hook bugs will crash the game. The log gets flushed on every line, so we can see what happened last. If that isn't enough, we'd install `cdb`.
 
-## Not in these steps
+## Added since
 
-Test cheats, reading state inside the game, frame stepping, removing the frame limit, restarts and many copies at speed. Each gets its own design once these work.
+All of these go through the same shared memory block.
+
+| Feature | How it works |
+|---|---|
+| **Speed modes** | The hook replaces the calls to the game's three frame functions, at `0x469a27`, `0x469a45` and `0x469a51`. It can run with no frame limit, with or without drawing |
+| **Muting** | Passing `mute` to the launcher mutes that game's audio session only |
+| **Invincibility, for testing only** | Disables the player hit function at `0x44f7a0`. It can't be turned back off in a running game |
+| **Restarts** | Writes mode 10 to `0x4d964c`, and reports when the new player can move |
+| **Traces** | After a restart, sets the random number states, plays fixed inputs, and records each real game frame to a file |
+| **Profiler** | Samples the main thread about 500 times a second, and writes where it was running to a file |
+| **Optimizations** | Switched on with the `skip` field. Only sound effects are worth using |
+| **Test network** | `native/ai.c`. Builds inputs, runs action and value networks, picks a move and stores the step. Its weights are random |
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `tools/pc/desktop` | Runs and manages jobs on the PC's desktop, and builds the hook |
+| `tools/pc/hook_run.sh` | Launches one muted hooked copy and runs a control command against it |
+| `tools/pc/th14_control.py` | Talks to the hook. Commands: `ping`, `run`, `speedtest`, `restarts`, `trace`, `profile` |
+| `tools/pc/speedtest.sh` | Speed test with several copies that speed up together |
+| `tools/pc/bench.sh`, `tools/pc/bench_parallel.sh` | Traced benchmarks, one at a time or many at once |
+| `tools/pc/compare_traces.py` | Compares traces frame by frame. Ignores `rng_a`, which doesn't affect gameplay |
+| `tools/pc/profile_report.py` | Summarizes a profile, using the Ghidra function list |
+| `tools/pc/read_state.py` | Read-only logger, for checking the memory map against the live game |
+
+## Things to remember when testing
+
+- **Count real frames.** The game spins through empty frames during loading, so count the game's own counter at `[0x4db558] + 0x14`, or `game_frames` in shared memory. Plain frame counts inflated our earlier totals.
+- **Start menus right after launching.** A title screen left alone starts a demo, which swallows menu keys.
+- **Check gameplay with a trace after any optimization.** Several changes looked fast but broke the game.
+- **Look at copies that fail.** One of 20 copies froze during startup, so long runs need a watchdog.

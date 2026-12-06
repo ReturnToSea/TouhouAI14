@@ -55,6 +55,21 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 | 2.9 Many copies | Run several games at once | **Measure total frames per second** at different copy counts, then run for an hour unattended |
 | 2.10 Repeatability | Same random seed and same inputs | Check that two runs match exactly, frame by frame |
 
+**Where these steps stand:**
+
+| Step | Status |
+|---|---|
+| 2.1 to 2.3 | Done |
+| 2.4 Test cheats | Partly done: invincibility works. Setting lives and bombs, and jumping to a stage, aren't built |
+| 2.5 State from inside | Partly done: traces and the test network read state in the hook every frame |
+| 2.6 Frame stepping | Not started, and may not be needed, because decisions now run inside the hook |
+| 2.7 Speed | Done: no frame limit and no drawing, with sound effects skipped |
+| 2.8 Restarts | Speed measured, at about 36 ms. A longer test for a memory leak is still to do |
+| 2.9 Many copies | Speed measured, and 12 copies chosen. The one-hour unattended run is still to do |
+| 2.10 Repeatability | Done for Stages 1 to 6, with an invincible player and one input pattern |
+
+**What's next:** design the environment and first training run, including the inputs, rewards, warm-up starts, moving weights between the GPU and the hook, and a watchdog for frozen copies.
+
 **How we'll know the speed is good enough:** a rough guess is that training needs hundreds of millions of frames per stage.
 
 | Total frames per second | 200 million frames takes |
