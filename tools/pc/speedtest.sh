@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # Runs the speed test on the PC, with N muted copies of the hooked game.
 #
-#   tools/pc/speedtest.sh NAME COPIES normal|draw|no-draw SECONDS [KEYS] [SKIPS]
+#   tools/pc/speedtest.sh NAME COPIES normal|draw|no-draw SECONDS [KEYS] [SKIPS] [AI_HIDDEN] [AI_GRID]
 #
 # Each copy goes through the menus straight after launching, because the title screen starts
 # a demo if left alone. They then wait in Stage 1, and all speed up together.
 # Results go in runs/NAME-<n>/ on the PC, and get copied to the Mac.
 set -euo pipefail
 
-name=$1; copies=$2; speed=$3; seconds=$4; keys=${5:-z}; skips=${6:-}
+name=$1; copies=$2; speed=$3; seconds=$4; keys=${5:-z}; skips=${6:-}; hidden=${7:-0}; grid=${8:-0}
 extra=""
 [ -z "$skips" ] || extra="--skip $skips"
+[ "$hidden" = 0 ] || extra="$extra --ai-hidden $hidden --ai-grid $grid"
 here="$(cd "$(dirname "$0")" && pwd)"
 D="$here/desktop"
 # Paths on the PC come from its own environment, so no username lives in this repo.

@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 7
+#define SHARED_VERSION 8
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -65,6 +65,10 @@ typedef struct {
     volatile unsigned long profile_done;
     volatile unsigned long skip; // set by Python, SKIP_* bits. Can't be turned back off.
     volatile unsigned long anm_every; // set by Python. Run animation updates every N frames
+    // Set by Python, before the AI starts. ai_hidden above 0 turns the AI on.
+    volatile unsigned long ai_hidden;
+    volatile unsigned long ai_grid;
+    volatile unsigned long ai_decisions; // set by the hook
 } SharedBlock;
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.

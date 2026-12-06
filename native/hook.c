@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ai.h"
 #include "shared.h"
 
 // Game addresses, for th14.exe v1.00b. See docs/notes/th14-map.md.
@@ -109,6 +110,9 @@ static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
 static unsigned long g_skips_applied = 0;
 static int g_anm_every_applied = 0;
+static int g_ai_state = 0; // 0 not started, 1 running, -1 failed
+static long g_ai_last_game_frame = -1;
+static unsigned long g_ai_last_input = 0;
 static unsigned long g_anm_counter = 0;
 static unsigned long g_trace_item_count = 0;
 static unsigned long g_trace_item_hash = 0;
@@ -252,6 +256,32 @@ static int patch_import(const char *dll_name, const char *function_name, void *r
         }
     }
     return 0;
+}
+
+// Decides on frames where the game advanced, not on the empty frames during loading.
+static void update_ai(unsigned long *input)
+{
+    if (!g_shared->ai_hidden || g_ai_state < 0) {
+        return;
+    }
+    if (g_ai_state == 0) {
+        if (ai_init((int)g_shared->ai_hidden, (int)g_shared->ai_grid)) {
+            g_ai_state = 1;
+            log_line("AI started: hidden %lu, grid %lu", g_shared->ai_hidden, g_shared->ai_grid);
+        } else {
+            g_ai_state = -1;
+            log_line("AI failed to start");
+            return;
+        }
+    }
+    BYTE *game_object = *(BYTE *volatile *)0x4DB558;
+    long game_frame = game_object ? *(volatile LONG *)(game_object + 0x14) : -1;
+    if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
+        g_ai_last_game_frame = game_frame;
+        g_ai_last_input = ai_step();
+        g_shared->ai_decisions++;
+    }
+    *input = g_ai_last_input;
 }
 
 typedef void(__cdecl *InputFunction)(void);
@@ -786,6 +816,7 @@ static void __cdecl hook_input(void)
     unsigned long *current = (unsigned long *)ADDR_INPUT_CURRENT;
     *(unsigned long *)ADDR_INPUT_PREVIOUS = *current;
     unsigned long input = g_shared->input;
+    update_ai(&input);
     update_trace(&input);
     *current = input;
     ((InputUpdate)ADDR_INPUT_UPDATE)(current);
