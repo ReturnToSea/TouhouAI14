@@ -1,7 +1,7 @@
 // Starts th14.exe suspended, loads the hook DLL into it, then lets it run.
 // Waits for the game to exit, and returns its exit code.
 //
-//   launch.exe <th14.exe> <th14hook.dll> <log file>
+//   launch.exe <th14.exe> <th14hook.dll> <log file> [mute]
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -56,8 +56,8 @@ static int inject(HANDLE process, const char *dll_path)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        printf("usage: launch <th14.exe> <th14hook.dll> <log file>\n");
+    if (argc != 4 && !(argc == 5 && strcmp(argv[4], "mute") == 0)) {
+        printf("usage: launch <th14.exe> <th14hook.dll> <log file> [mute]\n");
         return 2;
     }
 
@@ -78,6 +78,7 @@ int main(int argc, char **argv)
 
     // The game inherits this, which is how the DLL finds out where to log.
     SetEnvironmentVariableA("TOUHOU_HOOK_LOG", log_path);
+    SetEnvironmentVariableA("TOUHOU_HOOK_MUTE", argc == 5 ? "1" : NULL);
 
     STARTUPINFOA startup = {sizeof(startup)};
     PROCESS_INFORMATION info = {0};

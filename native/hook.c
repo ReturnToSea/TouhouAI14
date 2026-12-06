@@ -1,7 +1,11 @@
 // The DLL loaded into th14.exe. See docs/notes/hook.md.
 
+#define COBJMACROS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <initguid.h>
+#include <audiopolicy.h>
+#include <mmdeviceapi.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -15,8 +19,53 @@
 #define ADDR_INPUT_PREVIOUS 0x4D687C
 #define ADDR_INPUT_UPDATE 0x407540
 
+#define ADDR_DIFFICULTY 0x4F5834
+#define ADDR_CHARACTER 0x4F5828
+#define ADDR_SHOT 0x4F582C
+#define ADDR_STAGE 0x4F58A4
+#define ADDR_LIVES 0x4F5864
+#define ADDR_PLAYER_PTR 0x4DB67C
+#define ADDR_BULLET_MANAGER_PTR 0x4DB530
+#define PLAYER_STATE 0x684
+#define PLAYER_INVINCIBLE 0x182C4
+#define BULLET_MANAGER_COUNT 0x5C
+
+// The main loop's three frame functions, and the calls to them.
+#define ADDR_FRAME_UNLIMITED 0x46A360
+#define ADDR_FRAME_VARIANT 0x46A950
+#define ADDR_FRAME_TIMED 0x46A720
+#define ADDR_CALL_FRAME_UNLIMITED 0x469A27
+#define ADDR_CALL_FRAME_VARIANT 0x469A45
+#define ADDR_CALL_FRAME_TIMED 0x469A51
+
+// Used by the frame functions.
+#define ADDR_D3D_DEVICE_PTR 0x4D8F68
+#define ADDR_UPDATE_CHAIN_PTR 0x4DB51C
+#define ADDR_ANM_MANAGER_PTR 0x4F56CC
+#define ADDR_RENDER_STATE_PTR 0x4D9640
+#define ADDR_RENDER_STATE 0x4D93E8
+#define ADDR_RENDER_MODE 0x4D9644
+#define ADDR_CLEAR_COLOR 0x4D9960
+#define ADDR_SUPERVISOR 0x4D8F60
+#define ADDR_LOG_BUFFER 0x4D98EC
+#define ADDR_ANM_FLUSH 0x475EB0
+#define ADDR_ANM_BEGIN 0x475E60
+#define ADDR_SETUP_RENDER_STATE 0x4461E0
+#define ADDR_RUN_UPDATES 0x401280
+#define ADDR_RUN_DRAWS 0x4013B0
+#define ADDR_SUPERVISOR_DRAW 0x445940
+#define ADDR_FLUSH_LOG 0x403BB0
+
+// IDirect3DDevice9 methods, as byte offsets in its vtable.
+#define D3D_PRESENT 0x44
+#define D3D_BEGIN_SCENE 0xA4
+#define D3D_END_SCENE 0xA8
+#define D3D_SET_VIEWPORT 0xBC
+#define D3D_SET_TEXTURE_STAGE 0x104
+
 static HANDLE g_log = INVALID_HANDLE_VALUE;
 static SharedBlock *g_shared = NULL;
+static int g_mute_pending = 0;
 
 static void log_line(const char *format, ...)
 {
@@ -58,12 +107,8 @@ typedef struct {
 
 static const unsigned char INPUT_START[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x04, 0x01, 0x00, 0x00};
 
-// A call to the input function: E8, then the distance from the next instruction.
-static const unsigned char INPUT_CALL[] = {0xE8, 0x03, 0xD4, 0xFB, 0xFF};
-
 static const Expected EXPECTED[] = {
     {"input function", ADDR_INPUT_FUNCTION, INPUT_START, sizeof(INPUT_START)},
-    {"input call", ADDR_INPUT_CALL, INPUT_CALL, sizeof(INPUT_CALL)},
 };
 
 static int check_game(void)
@@ -77,6 +122,30 @@ static int check_game(void)
         const Expected *e = &EXPECTED[i];
         if (memcmp((void *)e->address, e->bytes, e->size) != 0) {
             log_line("check failed: unexpected bytes at %08lx (%s)", e->address, e->name);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int is_call_to(DWORD call_address, DWORD target)
+{
+    const BYTE *call = (const BYTE *)call_address;
+    return call[0] == 0xE8 && call_address + 5 + *(const LONG *)(call + 1) == target;
+}
+
+// Every call we patch has to point where we expect, or the game version is wrong.
+static int check_calls(void)
+{
+    static const DWORD CALLS[][2] = {
+        {ADDR_INPUT_CALL, ADDR_INPUT_FUNCTION},
+        {ADDR_CALL_FRAME_UNLIMITED, ADDR_FRAME_UNLIMITED},
+        {ADDR_CALL_FRAME_VARIANT, ADDR_FRAME_VARIANT},
+        {ADDR_CALL_FRAME_TIMED, ADDR_FRAME_TIMED},
+    };
+    for (size_t i = 0; i < sizeof(CALLS) / sizeof(CALLS[0]); i++) {
+        if (!is_call_to(CALLS[i][0], CALLS[i][1])) {
+            log_line("check failed: no call to %08lx at %08lx", CALLS[i][1], CALLS[i][0]);
             return 0;
         }
     }
@@ -126,12 +195,131 @@ static int patch_import(const char *dll_name, const char *function_name, void *r
 
 typedef void(__cdecl *InputFunction)(void);
 typedef void(__fastcall *InputUpdate)(unsigned long *input);
+typedef int(__fastcall *FrameFunction)(void *window);
+typedef int(__fastcall *RunUpdates)(void *chain);
+typedef void(__fastcall *ThisCall)(void *object);
+typedef void(__cdecl *PlainCall)(void);
+typedef void(__stdcall *SetupRenderState)(void *state);
+typedef HRESULT(__stdcall *DeviceCall)(void *device);
+typedef HRESULT(__stdcall *DeviceSetViewport)(void *device, void *viewport);
+typedef HRESULT(__stdcall *DeviceCall2)(void *device, DWORD first, DWORD second);
+typedef HRESULT(__stdcall *DevicePresent)(void *device, void *a, void *b, void *c, void *d);
+
+#define READ_INT(address) (*(volatile LONG *)(address))
+#define READ_PTR(address) (*(BYTE *volatile *)(address))
+
+// Mutes this game's audio session, without changing anything for other programs.
+static void mute_audio(void)
+{
+    IMMDeviceEnumerator *enumerator = NULL;
+    IMMDevice *device = NULL;
+    IAudioSessionManager *manager = NULL;
+    ISimpleAudioVolume *volume = NULL;
+
+    CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    HRESULT result = CoCreateInstance(&CLSID_MMDeviceEnumerator, NULL, CLSCTX_ALL,
+                                      &IID_IMMDeviceEnumerator, (void **)&enumerator);
+    if (SUCCEEDED(result)) {
+        result = IMMDeviceEnumerator_GetDefaultAudioEndpoint(enumerator, eRender, eConsole, &device);
+    }
+    if (SUCCEEDED(result)) {
+        result = IMMDevice_Activate(device, &IID_IAudioSessionManager, CLSCTX_ALL, NULL,
+                                    (void **)&manager);
+    }
+    if (SUCCEEDED(result)) {
+        result = IAudioSessionManager_GetSimpleAudioVolume(manager, NULL, 0, &volume);
+    }
+    if (SUCCEEDED(result)) {
+        result = ISimpleAudioVolume_SetMute(volume, TRUE, NULL);
+    }
+    log_line("mute result: %08lx", (unsigned long)result);
+
+    if (volume) ISimpleAudioVolume_Release(volume);
+    if (manager) IAudioSessionManager_Release(manager);
+    if (device) IMMDevice_Release(device);
+    if (enumerator) IMMDeviceEnumerator_Release(enumerator);
+}
+
+static void publish_state(void)
+{
+    g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
+    g_shared->character = READ_INT(ADDR_CHARACTER);
+    g_shared->shot = READ_INT(ADDR_SHOT);
+    g_shared->stage = READ_INT(ADDR_STAGE);
+    g_shared->lives = READ_INT(ADDR_LIVES);
+
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    g_shared->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
+    if (player && g_shared->invincible) {
+        *(volatile LONG *)(player + PLAYER_INVINCIBLE) = 1000;
+    }
+
+    BYTE *bullets = READ_PTR(ADDR_BULLET_MANAGER_PTR);
+    g_shared->bullets = bullets ? READ_INT(bullets + BULLET_MANAGER_COUNT) : -1;
+}
+
+// One frame with no time checks. Mirrors the game's frame function at 0x46a360, leaving out
+// its timing. With SPEED_NO_DRAW, it also leaves out everything after the updates.
+static int __fastcall fast_frame(void *window)
+{
+    void **device = *(void ***)ADDR_D3D_DEVICE_PTR;
+    void **vtable = *(void ***)device;
+
+    ((ThisCall)ADDR_ANM_FLUSH)(READ_PTR(ADDR_ANM_MANAGER_PTR));
+    *(DWORD *)ADDR_RENDER_STATE_PTR = ADDR_RENDER_STATE;
+    ((SetupRenderState)ADDR_SETUP_RENDER_STATE)((void *)ADDR_RENDER_STATE);
+    ((DeviceSetViewport)vtable[D3D_SET_VIEWPORT / 4])(device, READ_PTR(ADDR_RENDER_STATE_PTR) + 0xE0);
+    *(DWORD *)ADDR_RENDER_MODE = 2;
+
+    int result = ((RunUpdates)ADDR_RUN_UPDATES)(READ_PTR(ADDR_UPDATE_CHAIN_PTR));
+    if (result == 0) {
+        ((ThisCall)ADDR_FLUSH_LOG)((void *)ADDR_LOG_BUFFER);
+        return 1;
+    }
+    if (result == -1) {
+        ((ThisCall)ADDR_FLUSH_LOG)((void *)ADDR_LOG_BUFFER);
+        return 2;
+    }
+
+    if (g_shared->speed == SPEED_DRAW) {
+        ((DeviceCall)vtable[D3D_BEGIN_SCENE / 4])(device);
+        ((PlainCall)ADDR_ANM_BEGIN)();
+        *(DWORD *)ADDR_CLEAR_COLOR = 0xFF;
+        ((ThisCall)ADDR_SUPERVISOR_DRAW)((void *)ADDR_SUPERVISOR);
+        ((PlainCall)ADDR_RUN_DRAWS)();
+        ((ThisCall)ADDR_ANM_FLUSH)(READ_PTR(ADDR_ANM_MANAGER_PTR));
+        ((DeviceCall2)vtable[D3D_SET_TEXTURE_STAGE / 4])(device, 0, 0);
+        ((DeviceCall)vtable[D3D_END_SCENE / 4])(device);
+        ((DevicePresent)vtable[D3D_PRESENT / 4])(device, NULL, NULL, NULL, NULL);
+    }
+    (void)window;
+    return 0;
+}
+
+#define FRAME_WRAPPER(name, original)                  \
+    static int __fastcall name(void *window)           \
+    {                                                  \
+        if (g_shared->speed == SPEED_NORMAL) {         \
+            return ((FrameFunction)(original))(window); \
+        }                                              \
+        return fast_frame(window);                     \
+    }
+
+FRAME_WRAPPER(frame_unlimited, ADDR_FRAME_UNLIMITED)
+FRAME_WRAPPER(frame_variant, ADDR_FRAME_VARIANT)
+FRAME_WRAPPER(frame_timed, ADDR_FRAME_TIMED)
 
 // Runs once per frame, in place of the game's input function, on the game's main thread.
 static void __cdecl hook_input(void)
 {
     g_shared->frame++;
     g_shared->pong = g_shared->ping;
+    publish_state();
+
+    if (g_mute_pending) {
+        g_mute_pending = 0;
+        mute_audio();
+    }
 
     if (g_shared->mode != MODE_AI) {
         ((InputFunction)ADDR_INPUT_FUNCTION)();
@@ -167,18 +355,26 @@ static int create_shared_block(void)
     return 1;
 }
 
-static int patch_input_call(void)
+static int patch_call(DWORD address, void *target)
 {
-    BYTE *call = (BYTE *)ADDR_INPUT_CALL;
+    BYTE *call = (BYTE *)address;
     DWORD old;
     if (!VirtualProtect(call, 5, PAGE_EXECUTE_READWRITE, &old)) {
         log_line("VirtualProtect failed, error %lu", GetLastError());
         return 0;
     }
-    *(LONG *)(call + 1) = (LONG)((BYTE *)hook_input - (call + 5));
+    *(LONG *)(call + 1) = (LONG)((BYTE *)target - (call + 5));
     VirtualProtect(call, 5, old, &old);
     FlushInstructionCache(GetCurrentProcess(), call, 5);
     return 1;
+}
+
+static int patch_calls(void)
+{
+    return patch_call(ADDR_INPUT_CALL, (void *)hook_input) &&
+           patch_call(ADDR_CALL_FRAME_UNLIMITED, (void *)frame_unlimited) &&
+           patch_call(ADDR_CALL_FRAME_VARIANT, (void *)frame_variant) &&
+           patch_call(ADDR_CALL_FRAME_TIMED, (void *)frame_timed);
 }
 
 static void install(void)
@@ -186,7 +382,7 @@ static void install(void)
     open_log();
     log_line("hook loaded, pid %lu", GetCurrentProcessId());
 
-    if (!check_game()) {
+    if (!check_game() || !check_calls()) {
         log_line("this isn't the expected game version, so nothing was changed");
         return;
     }
@@ -198,10 +394,13 @@ static void install(void)
         log_line("CreateMutexA import NOT found, so only one copy can run");
     }
 
-    if (create_shared_block() && patch_input_call()) {
-        log_line("input hook installed");
+    char mute[8];
+    g_mute_pending = GetEnvironmentVariableA("TOUHOU_HOOK_MUTE", mute, sizeof(mute)) > 0;
+
+    if (create_shared_block() && patch_calls()) {
+        log_line("hooks installed");
     } else {
-        log_line("input hook NOT installed");
+        log_line("hooks NOT installed");
     }
 }
 

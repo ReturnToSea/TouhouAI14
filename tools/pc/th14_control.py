@@ -4,6 +4,7 @@ Has to run in the same session as the game, so start it with the desktop helper.
 
     python th14_control.py --pid PID ping
     python th14_control.py --pid PID run "wait 240; tap z; wait 60; hold up 30; normal"
+    python th14_control.py --pid PID speedtest --speed no-draw --seconds 30 --out FILE
 
 Script commands, separated by semicolons:
 
@@ -20,18 +21,45 @@ normal only if the script says so.
 import argparse
 import ctypes
 import ctypes.wintypes as wt
+import json
 import mmap
 import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 1
-FIELDS = ["magic", "version", "frame", "mode", "input", "ping", "pong"]
+SHARED_VERSION = 2
+FIELDS = [
+    "magic",
+    "version",
+    "frame",
+    "mode",
+    "input",
+    "ping",
+    "pong",
+    "speed",
+    "invincible",
+    "difficulty",
+    "character",
+    "shot",
+    "stage",
+    "lives",
+    "player_state",
+    "bullets",
+]
+SIGNED_FIELDS = {"difficulty", "character", "shot", "stage", "lives", "player_state", "bullets"}
 FIELD_FORMAT = "<I"
 BLOCK_SIZE = len(FIELDS) * struct.calcsize(FIELD_FORMAT)
 
 MODE_NORMAL = 0
 MODE_AI = 1
+
+SPEEDS = {"normal": 0, "draw": 1, "no-draw": 2}
+
+# From the title screen to Lunatic Reimu A. Rank select starts on Normal.
+START_LUNATIC_REIMU_A = (
+    "wait 240; tap z; wait 90; tap down; wait 20; tap down; wait 30; tap z; wait 120;"
+    "tap z; wait 90; tap z; wait 240"
+)
 
 KEYS = {
     "z": 0x1,
@@ -67,7 +95,10 @@ class Hook:
 
     def get(self, field):
         offset = FIELDS.index(field) * struct.calcsize(FIELD_FORMAT)
-        return struct.unpack_from(FIELD_FORMAT, self.memory, offset)[0]
+        value = struct.unpack_from(FIELD_FORMAT, self.memory, offset)[0]
+        if field in SIGNED_FIELDS and value >= 0x80000000:
+            value -= 0x100000000
+        return value
 
     def set(self, field, value):
         offset = FIELDS.index(field) * struct.calcsize(FIELD_FORMAT)
@@ -142,6 +173,44 @@ def ping(hook):
     )
 
 
+def speedtest(hook, speed, seconds, keys, out_path):
+    """Starts a Lunatic Reimu A game, then measures frames per second, once per second.
+
+    The player is invincible, so that the measurement doesn't end at game over. Numbers
+    from this say how fast the game can run, and nothing about how it plays.
+    """
+    hook.set("invincible", 1)
+    run_script(hook, START_LUNATIC_REIMU_A)
+    started = {f: hook.get(f) for f in ("difficulty", "character", "shot", "stage", "player_state")}
+    print(f"started: {started}", flush=True)
+    if (started["difficulty"], started["character"], started["shot"]) != (3, 0, 0):
+        raise RuntimeError(f"Not Lunatic Reimu A: {started}")
+
+    hook.set("input", parse_keys(keys))
+    hook.set("speed", SPEEDS[speed])
+    with open(out_path, "w", encoding="utf-8") as out:
+        last_frame, last_time = hook.get("frame"), time.perf_counter()
+        first_time = last_time
+        while time.perf_counter() - first_time < seconds:
+            time.sleep(1)
+            frame, now = hook.get("frame"), time.perf_counter()
+            row = {
+                "t": round(now - first_time, 2),
+                "frame": frame,
+                "fps": round((frame - last_frame) / (now - last_time), 1),
+                "stage": hook.get("stage"),
+                "bullets": hook.get("bullets"),
+                "lives": hook.get("lives"),
+                "player_state": hook.get("player_state"),
+            }
+            out.write(json.dumps(row) + "\n")
+            out.flush()
+            print(row, flush=True)
+            last_frame, last_time = frame, now
+    hook.set("speed", SPEEDS["normal"])
+    print("done", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", type=int, required=True)
@@ -149,11 +218,18 @@ def main():
     commands.add_parser("ping")
     run = commands.add_parser("run")
     run.add_argument("script")
+    speed = commands.add_parser("speedtest")
+    speed.add_argument("--speed", choices=sorted(SPEEDS), required=True)
+    speed.add_argument("--seconds", type=float, default=30)
+    speed.add_argument("--keys", default="z")
+    speed.add_argument("--out", required=True)
     args = parser.parse_args()
 
     hook = Hook(args.pid)
     if args.command == "ping":
         ping(hook)
+    elif args.command == "speedtest":
+        speedtest(hook, args.speed, args.seconds, args.keys, args.out)
     else:
         run_script(hook, args.script)
 
