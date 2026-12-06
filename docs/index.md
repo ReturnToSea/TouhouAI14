@@ -7,7 +7,8 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 - **Stage:** setting up. There is no hook or AI code yet.
 - **Working:** the Mac can launch, screenshot and close the game on the training PC, with no clicks needed at the PC.
 - **Goal:** Lunatic clear on one credit with no bombs, as Reimu A, training on the real game with no simulator. See the [Plan](notes/plan.md).
-- **Next:** phase 2, the hook. Phase 1 is done. See the [Plan](notes/plan.md) and the [memory and code map](notes/th14-map.md).
+- **Working:** a hook that can run several copies, and start and control a game with no one at the PC, even with no window focus.
+- **Next:** measure how fast the game can run. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
 
 ## Where things are
 

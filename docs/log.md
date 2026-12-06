@@ -4,6 +4,35 @@ Newest first.
 
 ## 2026-12-06
 
+### Hook steps 2.1 to 2.3
+
+Built the launcher, DLL and Python control script. All of this ran with no one at the PC.
+
+**Step 2.1, launch and inject:**
+
+- The DLL's checks passed, and it replaced `CreateMutexA`, as the log shows.
+- Two copies ran at once, using about 190 MB of memory each.
+- `stop` closed the game and the launcher together. The plain game still launched without the hook.
+
+**Step 2.2, command channel:**
+
+- Python read 120 frames in 2.00 s, or 60.0 per second, and game speed was unchanged.
+- 20 pings returned through the game's thread, in 5 to 18 ms. That's limited by waiting for the next frame, at about 17 ms per frame.
+
+**Step 2.3, inputs:**
+
+- Scripted key presses went from the title screen to a game. Memory showed difficulty 3, character 0, shot 0, stage 1, and the screenshot agreed.
+- Each direction moved the player the right way. Speed was 4.45 units per frame normally, and about 2 when focused.
+- `0x4d6a90`, the game input, matched what the hook sent.
+- **A copy with no window focus kept running at 60 frames per second and followed inputs.** The foreground window was another program. This was the main risk for running many copies.
+
+**Not tested:** handing control back to the keyboard, which needs someone at the PC.
+
+**Also noted:**
+
+- The rank screen went back to Normal on a new launch after a force-close, so menu scripts shouldn't assume it remembers Lunatic. Scripts could also skip the menus altogether later.
+- The hook replaces one call (`0x4448c8`), and the game's original input function still runs in normal mode.
+
 ### Hook design proposed
 
 Wrote up [steps 2.1 to 2.3](notes/hook.md), for review before coding. PPO is decided as the training algorithm.

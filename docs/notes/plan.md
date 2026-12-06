@@ -25,7 +25,7 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 |---|---|---|---|
 | 0. Connection | SSH, desktop helper, notes site | The Mac can launch, screenshot and close the game | Done |
 | 1. Map the game | Addresses and data layouts | Main values match the live game | Done |
-| 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | Next |
+| 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | In progress: steps 2.1 to 2.3 done |
 | 3. Environment | Python interface, observations, rewards, logs | A random policy plays thousands of episodes with no crashes or bad data | |
 | 4. First learning test | PPO and an evaluation game | A policy clearly beats simple baselines, across several seeds | |
 | 5. Climb the game | Stage by stage training | Each stage clears reliably, then a full one-credit clear | |
@@ -40,7 +40,7 @@ Done. Player, bullets, enemies, line lasers, items and game values all matched t
 
 ## Phase 2: the hook
 
-A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop to review after any surprise. The first steps are designed in [Hook design](hook.md).
+A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop to review after any surprise. See [Hook design](hook.md). The order of the remaining steps can change, since speed is the biggest unknown.
 
 | Step | What it adds | Test |
 |---|---|---|
