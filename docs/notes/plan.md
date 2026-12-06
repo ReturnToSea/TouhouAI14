@@ -160,7 +160,10 @@ A standard reset and step interface in Python.
 
 - **Algorithm:** PPO in PyTorch. **Decided.**
 - **Where it runs: hybrid. Decided.** The GPU does the learning. Each game copy makes its own decisions in the hook, on the CPU, in C, and collects its own training data. New network weights get copied to the games after each update.
-- **Network: start with 128 units per layer. Decided.** It's a plain network with two hidden layers, and no grid at first. **If it doesn't look good, move up to 256.** A grid only comes in if the network stalls because it can't see enough of the screen.
+- **Network order. Decided:**
+    1. Start with 128 units per layer, as a plain network with two hidden layers and no grid.
+    2. If it doesn't look good, move up to 256 units.
+    3. After the 256 test, add danger grids: cells around the player scored by time-to-impact and local density, as extra inputs to the plain network. Measure their speed first, because tracing bullet paths costs more than the simple grid already measured.
 - **Inputs to start with:** player, power, enemies, lasers, items, boss state, the nearest bullets (about 64), and look-ahead values for how long each direction stays safe.
 - **Segment:** the first section of Stage 1 on Lunatic.
 - **Baselines to beat:** random, standing still, and a simple hand-written dodger.
@@ -193,7 +196,7 @@ Some questions will come up along the way:
 **Try these in order:**
 
 1. Check inputs and rewards, and test on an easy target, such as one simple pattern or Easy difficulty.
-2. Add better inputs, and try 256 units.
+2. Try 256 units, then add danger grids and other better inputs.
 3. Use section training, if it isn't already in place.
 4. Try a BTR-style learning method.
 5. Try a grid or attention network.
@@ -213,7 +216,7 @@ Most failures are likely to be setup problems rather than the wrong model, and t
 
 | Option | Value | Notes |
 |---|---|---|
-| Better inputs, such as look-ahead values | High | First choice, since they build in useful knowledge cheaply |
+| Better inputs, such as look-ahead values and danger grids | High | First choice, since they build in useful knowledge cheaply. Danger grids come right after the 256 test |
 | Grid and small CNN | Medium to high | Sees patterns and any bullet count, but costs more on the CPU |
 | Attention over bullets | Medium to high | Handles many objects well, but it's expensive per frame |
 | Memory (LSTM) | Medium | Could help with boss patterns over time, but it's slower and harder to train |
@@ -294,5 +297,5 @@ We found no public project that clears Touhou on Lunatic with AI. The search was
 
 ## Open questions
 
-- **Model details,** beyond the starting network in phase 4: how many bullets to keep, and when a grid is worth adding.
+- **Model details,** beyond the starting network in phase 4: how many bullets to keep, and how to lay out the danger grids.
 - Should the AI act every frame, or every 2 frames? To test in phase 4.

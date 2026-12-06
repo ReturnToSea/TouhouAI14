@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-06
 
+### Decision: when to add danger grids
+
+Start without a grid at 128 units, try 256 units next, then add danger grids. Their speed needs measuring first.
+
 ### AI speed test
 
 Added a small network to the hook, in C with AVX2. It decides on every real game frame: it builds inputs from live game data, runs separate action and value networks, picks a move with its own random numbers, and stores the step for learning. Its weights are random. Sound effects are off, and the player is invincible.
