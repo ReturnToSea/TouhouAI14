@@ -16,7 +16,19 @@ Newest first.
 
 The dialog's labels show as `?????` on this PC, most likely because the system isn't using a Japanese locale. Details in [TH14 reverse engineering](notes/th14-re.md).
 
-**Blocker:** the dialog has to get out of the way before the game can run unattended.
+The dialog then had to be removed so the game can run unattended:
+
+1. **Tried:** unchecked "Always ask", clicked Start, then force-closed the game with `stop`. **Result:** the setting wasn't saved, and the dialog came back with the box still checked.
+2. **Tried:** unchecked it again and used `Quit` in the game menu. **Result:** the setting was saved. The next launch went straight to the game.
+
+**Verified:**
+
+- The setting is byte `0x39` of `th14.cfg`, and it was the only byte to change (1 = ask, 0 = don't ask).
+- The game saves settings on a normal exit, not when force-closed. Force-closing kept the existing setting.
+- Screenshots work on the game's D3D window in windowed mode, using `PrintWindow`, at 1286x989. That size includes the window border, around the 1280x960 game area.
+- The game uses about 190 MB of memory at the title screen.
+
+**To keep in mind:** `stop` force-closes the game, so settings changed during that session are lost. High scores and replays may be too, but that wasn't tested.
 
 ### Desktop helper built
 

@@ -27,13 +27,15 @@ No reverse engineering has been done yet. This is only what we know about the fi
 | Second checkbox | Always ask, meaning show this dialog on launch | On |
 | Button | Start the game | |
 
-- **Assumed:** turning off "Always ask" skips the dialog on later launches. Not tested. Where that choice is stored is also **unknown**.
+- **Verified:** turning off "Always ask" skips the dialog on later launches, but only after the game exits normally. It's stored in byte `0x39` of `th14.cfg` (1 = ask, 0 = don't ask).
+- It's now off on the PC. To bring the dialog back, set that byte to 1. **Not tested.**
 - Text in this dialog shows as `?????` on a non-Japanese locale. This is the likely cause, but it hasn't been confirmed.
 
 ## Config and log
 
 - The game keeps its settings in `%APPDATA%\ShanghaiAlice\th14\`, not in the game folder. The folder also holds `th14.cfg`, `log.txt`, `scoreth14.dat` and `replay\`. So changing settings affects any normal play on the PC, and the backup folder doesn't cover them.
-- `th14.cfg` is 92 bytes of binary. Which byte controls windowed mode is **unknown**. `custom.exe` is the game's own settings tool.
+- `th14.cfg` is 92 bytes of binary. Byte `0x39` is "Always ask". Which byte controls windowed mode is **unknown**. `custom.exe` is the game's own settings tool.
+- The game saves `th14.cfg` on a normal exit, not when force-closed. **Verified.**
 - `log.txt` is Shift-JIS. The existing log, from an earlier run at an unknown time, says:
     - The config wasn't found and was initialized.
     - No gamepad was found.

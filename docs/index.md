@@ -5,8 +5,8 @@ Working notes for an AI that plays Touhou 14 (Double Dealing Character). These a
 ## Status
 
 - **Stage:** setting up. There is no hook or AI code yet.
-- **Working:** the Mac can run and manage jobs on the training PC's desktop with the desktop helper.
-- **Next:** get past the game's startup dialog, then capture the game window.
+- **Working:** the Mac can launch, screenshot and close the game on the training PC, with no clicks needed at the PC.
+- **Next:** still to be planned. Open items are `cdb`, Python and PyTorch, a real network drop, and a locked screen.
 
 ## Where things are
 
