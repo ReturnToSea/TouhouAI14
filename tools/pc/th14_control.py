@@ -30,11 +30,12 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 8
+SHARED_VERSION = 9
 FIELDS = [
     "magic",
     "version",
     "frame",
+    "game_frames",
     "mode",
     "input",
     "ping",
@@ -275,15 +276,19 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, a
     hook.set("speed", SPEEDS[speed])
     with open(out_path, "w", encoding="utf-8") as out:
         last_frame, last_time = hook.get("frame"), time.perf_counter()
+        last_real = hook.get("game_frames")
         first_time = last_time
         while time.perf_counter() - first_time < seconds:
             time.sleep(1)
             frame, now = hook.get("frame"), time.perf_counter()
+            real = hook.get("game_frames")
             row = {
                 "t": round(now - first_time, 2),
                 "wall": round(time.time(), 2),
                 "frame": frame,
                 "fps": round((frame - last_frame) / (now - last_time), 1),
+                "real_frames": real,
+                "real_fps": round((real - last_real) / (now - last_time), 1),
                 "decisions": hook.get("ai_decisions"),
                 "stage": hook.get("stage"),
                 "bullets": hook.get("bullets"),
@@ -293,7 +298,7 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, a
             out.write(json.dumps(row) + "\n")
             out.flush()
             print(row, flush=True)
-            last_frame, last_time = frame, now
+            last_frame, last_time, last_real = frame, now, real
     hook.set("speed", SPEEDS["normal"])
     print("done", flush=True)
 

@@ -110,6 +110,7 @@ static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
 static unsigned long g_skips_applied = 0;
 static int g_anm_every_applied = 0;
+static long g_last_game_frame = -1;
 static int g_ai_state = 0; // 0 not started, 1 running, -1 failed
 static long g_ai_last_game_frame = -1;
 static unsigned long g_ai_last_input = 0;
@@ -714,6 +715,13 @@ static void apply_skips(void)
 
 static void publish_state(void)
 {
+    BYTE *game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
+    long game_frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : -1;
+    if (game_frame > 0 && game_frame != g_last_game_frame) {
+        g_shared->game_frames++;
+    }
+    g_last_game_frame = game_frame;
+
     g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
     g_shared->character = READ_INT(ADDR_CHARACTER);
     g_shared->shot = READ_INT(ADDR_SHOT);

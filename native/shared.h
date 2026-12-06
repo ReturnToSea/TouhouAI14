@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 8
+#define SHARED_VERSION 9
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -27,7 +27,8 @@
 typedef struct {
     volatile unsigned long magic;
     volatile unsigned long version;
-    volatile unsigned long frame; // counts up once per game frame
+    volatile unsigned long frame; // counts up once per update, including empty loading frames
+    volatile unsigned long game_frames; // counts only frames where the game really advanced
     volatile unsigned long mode;  // set by Python
     volatile unsigned long input; // set by Python, used in MODE_AI
     volatile unsigned long ping;  // set by Python
