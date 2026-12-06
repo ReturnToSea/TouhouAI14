@@ -4,6 +4,12 @@ Newest first.
 
 ## 2026-12-06
 
+### Project plan
+
+- **Goal:** Lunatic clear on one credit, as Reimu A.
+- **Decision:** no simulator, and train on the real game. Full plan in [Plan](notes/plan.md).
+- Checked floating point in `th14.exe`: about 95% SSE, but some x87 remains. Details in [TH14 reverse engineering](notes/th14-re.md).
+
 ### First game launch
 
 **Verified:**

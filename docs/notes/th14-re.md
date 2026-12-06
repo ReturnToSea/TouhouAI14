@@ -16,6 +16,20 @@ No reverse engineering has been done yet. This is only what we know about the fi
 
 - **Verified:** v1.00b. `th14.exe` contains the text `Double Dealing Character. ver 1.00b`. Addresses found will only apply to this exact build.
 
+## Floating point
+
+Instruction counts from a linear disassembly of `th14.exe` (`llvm-objdump`, 222,065 instructions). Linear disassembly can misread data as code, so these are approximate.
+
+| Type | Count | Examples |
+|---|---|---|
+| SSE | 18,823 | `movss` 8,925, `mulss` 1,944, `addss` 1,892, `comiss` 1,440 |
+| x87 | 1,061 | `fldl` 197, `fstps` 177, `fstpl` 132, `flds` 124, `fsincos` 22, `fldt` 20 |
+
+- **Verified:** the game mostly uses SSE, about 95% of these floating point instructions.
+- **Verified:** x87 is still present, including `fsincos`.
+- **Assumed:** much of the x87 is compiler calling convention and C runtime code, because 32-bit functions return floats on the x87 stack.
+- **Unknown:** whether gameplay math, such as bullet angles, goes through x87. To check in phase 1.
+
 ## Startup dialog
 
 `th14.exe` opens this dialog before the game starts. The labels come from thcrap's translation files (`base_tsa/th14/dialog_203.js` and `lang_en/stringdefs.js`), matched to the on-screen layout by position.
@@ -53,6 +67,6 @@ No reverse engineering has been done yet. This is only what we know about the fi
 ## Open questions
 
 - Where are the input function, main loop, and player and bullet data?
-- Does the game use x87 or SSE floating point?
+- Does gameplay math go through the x87 code?
 - Can the frame limiter be removed, and rendering turned off?
 - Can several copies run at once?
