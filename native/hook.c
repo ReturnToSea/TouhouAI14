@@ -373,7 +373,7 @@ static int update_trace(unsigned long *input)
     BYTE *game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
     long game_frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : -1;
     if (g_trace_state == TRACE_WAIT_FOR_RESET && g_trace_ask_frame != g_shared->frame && player &&
-        game_frame >= 0 && game_frame <= 1) {
+        game_frame >= 1) {
         *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)g_shared->trace_seed_a;
         *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_shared->trace_seed_b;
         g_shared->trace_count = 0;
