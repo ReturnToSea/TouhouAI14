@@ -53,6 +53,7 @@ typedef struct {
 // One frame of a trace. tools/pc/compare_traces.py has to match this.
 typedef struct {
     unsigned long frame;
+    unsigned long game_frame; // the game's own counter, which only advances during play
     unsigned long input;
     unsigned long rng_a;
     unsigned long rng_b;

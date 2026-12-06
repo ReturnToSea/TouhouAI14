@@ -8,6 +8,7 @@ import sys
 
 FIELDS = [
     "frame",
+    "game_frame",
     "input",
     "rng_a",
     "rng_b",
@@ -23,7 +24,7 @@ FIELDS = [
     "enemy_count",
     "enemy_hash",
 ]
-ROW = struct.Struct("<4I2f5i4I")
+ROW = struct.Struct("<5I2f5i4I")
 
 
 def load(path):

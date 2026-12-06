@@ -33,6 +33,8 @@
 #define ADDR_NEXT_MODE 0x4D964C
 #define ADDR_RNG_A 0x4DB508
 #define ADDR_RNG_B 0x4DB510
+#define ADDR_GAME_OBJECT_PTR 0x4DB558
+#define GAME_OBJECT_FRAME 0x14
 #define GAME_MODE_PLAYING 7
 #define GAME_MODE_RESTART 10
 #define PLAYER_X 0x5E0
@@ -366,9 +368,12 @@ static int update_trace(unsigned long *input)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
 
-    // The game swaps in the new run within the frame that asked for it, so the new run has
-    // begun by the next frame. The player is never missing in between.
-    if (g_trace_state == TRACE_WAIT_FOR_RESET && g_trace_ask_frame != g_shared->frame && player) {
+    // The game spins through empty frames while a restart loads, and how many depends on the
+    // speed. So a trace begins at the game's own play counter, not at a hook frame.
+    BYTE *game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
+    long game_frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : -1;
+    if (g_trace_state == TRACE_WAIT_FOR_RESET && g_trace_ask_frame != g_shared->frame && player &&
+        game_frame >= 0 && game_frame <= 1) {
         *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)g_shared->trace_seed_a;
         *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_shared->trace_seed_b;
         g_shared->trace_count = 0;
@@ -382,6 +387,7 @@ static int update_trace(unsigned long *input)
     unsigned long index = g_shared->trace_count;
     TraceRow *row = &g_trace_rows[index];
     row->frame = index;
+    row->game_frame = (unsigned long)game_frame;
     row->input = trace_input(index);
     row->rng_a = *(volatile unsigned short *)ADDR_RNG_A;
     row->rng_b = *(volatile unsigned short *)ADDR_RNG_B;
