@@ -16,6 +16,8 @@
 
 // Optimizations, as bits of the skip field. Each one has to keep traces identical.
 #define SKIP_SOUND 0x1 // don't start sound effects
+#define SKIP_RENDER_SETUP 0x2 // no per-frame graphics setup, when not drawing
+#define SKIP_ANM_UPDATE 0x4   // no animation manager update
 
 typedef struct {
     volatile unsigned long magic;

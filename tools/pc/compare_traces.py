@@ -1,6 +1,9 @@
 """Compares hook traces frame by frame, and reports the first difference in each field.
 
     python3 tools/pc/compare_traces.py BASE.trace OTHER.trace [OTHER.trace ...]
+
+rng_a is left out. It advances during loading, and differs between identical runs, but it
+doesn't affect gameplay. rng_b is the gameplay random number.
 """
 
 import struct
@@ -35,10 +38,11 @@ def load(path):
 
 def compare(base, other):
     length = min(len(base), len(other))
+    compared = [field for field in FIELDS if field != "rng_a"]
     print(f"  rows: {len(base)} and {len(other)}")
     first = {}
     for index in range(length):
-        for field in FIELDS:
+        for field in compared:
             if field not in first and base[index][field] != other[index][field]:
                 first[field] = index
     if not first:
@@ -46,7 +50,7 @@ def compare(base, other):
         return
     for field, index in sorted(first.items(), key=lambda item: item[1]):
         print(f"  {field}: first differs at frame {index}: {base[index][field]} vs {other[index][field]}")
-    frames = sum(any(base[i][f] != other[i][f] for f in FIELDS) for i in range(length))
+    frames = sum(any(base[i][f] != other[i][f] for f in compared) for i in range(length))
     print(f"  frames with any difference: {frames} of {length}")
 
 

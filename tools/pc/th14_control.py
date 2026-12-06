@@ -85,7 +85,7 @@ MODE_NORMAL = 0
 MODE_AI = 1
 
 SPEEDS = {"normal": 0, "draw": 1, "no-draw": 2}
-SKIPS = {"sound": 0x1}
+SKIPS = {"sound": 0x1, "setup": 0x2, "anm": 0x4}
 
 # From the title screen to Lunatic Reimu A. Rank select starts on Normal.
 START_LUNATIC_REIMU_A = (

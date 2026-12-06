@@ -50,6 +50,7 @@
 #define PLAYER_STATE 0x684
 #define ADDR_PLAYER_HIT 0x44F7A0
 #define ADDR_SOUND_PLAY 0x46EB30
+#define ADDR_ANM_UPDATE 0x47E5E0
 #define BULLET_MANAGER_COUNT 0x5C
 
 // The main loop's three frame functions, and the calls to them.
@@ -566,6 +567,15 @@ static void apply_skips(void)
         patch_bytes(ADDR_SOUND_PLAY, RET_4, sizeof(RET_4));
         log_line("skip: sound effects");
     }
+    if (wanted & SKIP_ANM_UPDATE) {
+        // mov eax, 1 / ret. Returning 1 tells the update chain to carry on.
+        static const BYTE RETURN_1[] = {0xB8, 0x01, 0x00, 0x00, 0x00, 0xC3};
+        patch_bytes(ADDR_ANM_UPDATE, RETURN_1, sizeof(RETURN_1));
+        log_line("skip: animation update");
+    }
+    if (wanted & SKIP_RENDER_SETUP) {
+        log_line("skip: render setup");
+    }
     g_skips_applied |= wanted;
 }
 
@@ -603,10 +613,12 @@ static int __fastcall fast_frame(void *window)
     void **device = *(void ***)ADDR_D3D_DEVICE_PTR;
     void **vtable = *(void ***)device;
 
-    ((ThisCall)ADDR_ANM_FLUSH)(READ_PTR(ADDR_ANM_MANAGER_PTR));
-    *(DWORD *)ADDR_RENDER_STATE_PTR = ADDR_RENDER_STATE;
-    ((SetupRenderState)ADDR_SETUP_RENDER_STATE)((void *)ADDR_RENDER_STATE);
-    ((DeviceSetViewport)vtable[D3D_SET_VIEWPORT / 4])(device, READ_PTR(ADDR_RENDER_STATE_PTR) + 0xE0);
+    if (g_shared->speed == SPEED_DRAW || !(g_shared->skip & SKIP_RENDER_SETUP)) {
+        ((ThisCall)ADDR_ANM_FLUSH)(READ_PTR(ADDR_ANM_MANAGER_PTR));
+        *(DWORD *)ADDR_RENDER_STATE_PTR = ADDR_RENDER_STATE;
+        ((SetupRenderState)ADDR_SETUP_RENDER_STATE)((void *)ADDR_RENDER_STATE);
+        ((DeviceSetViewport)vtable[D3D_SET_VIEWPORT / 4])(device, READ_PTR(ADDR_RENDER_STATE_PTR) + 0xE0);
+    }
     *(DWORD *)ADDR_RENDER_MODE = 2;
 
     int result = ((RunUpdates)ADDR_RUN_UPDATES)(READ_PTR(ADDR_UPDATE_CHAIN_PTR));
