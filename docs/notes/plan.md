@@ -1,6 +1,6 @@
 # Plan
 
-Rough, and expected to change.
+Rough, and expected to change. The bars and numbers below are proposals, to be revised once we have measurements.
 
 ## Goal
 
@@ -12,31 +12,169 @@ Rough, and expected to change.
 - **Train on the real game from the start, with no simulator.** A simulator score can keep rising while real performance stays flat, and even small errors in a copy of the engine can be exploited by the policy.
 - Read state from game memory, not from pixels.
 - Evaluate on the real game, and rank checkpoints by those results.
-- Measure before optimizing. Start with Python stepping the game, and only move the rollout into C if measurements show Python is the bottleneck.
+- Measure before optimizing. Start simple, and only add complexity when a measurement calls for it.
 - A simulator only comes back if measured real-game speed turns out to be the blocker, and then only for cheap early training.
+- The Mac holds the code. The PC runs it. Claude must be able to read everything that happens, as files.
+- Before writing code for a new step, discuss the plan and agree on it.
 
-## Phases
+## Overview
 
 | Phase | What we build | Done when | Status |
 |---|---|---|---|
 | 0. Connection | SSH, desktop helper, notes site | The Mac can launch, screenshot and close the game | Done |
-| 1. Map the game | Ghidra dump. Find input, main loop, frame limiter, rendering, reset, and player, bullet, laser, enemy and item data | A script reads live values that match what's on screen | Next |
-| 2. Hook | A 32-bit DLL that controls inputs, frame stepping, speed and resets | Inputs move the player correctly, multiple copies run for an hour without crashing, and frames per second is measured | |
-| 3. Environment | Python interface, observations, rewards, and logs Claude can read | A random policy plays thousands of episodes with no crashes or bad data | |
-| 4. First learning test | PPO and a separate evaluation game | A policy clearly beats a random one and one that stands still on a short Lunatic segment, across several seeds | |
-| 5. Climb the game | Stage 1, then each later stage, starting from the last good policy | Each stage clears reliably, then a full one-credit clear | |
+| 1. Map the game | Addresses and data layouts | Main values match the live game | Nearly done: lasers and items left |
+| 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | Next |
+| 3. Environment | Python interface, observations, rewards, logs | A random policy plays thousands of episodes with no crashes or bad data | |
+| 4. First learning test | PPO and an evaluation game | A policy clearly beats simple baselines, across several seeds | |
+| 5. Climb the game | Stage by stage training | Each stage clears reliably, then a full one-credit clear | |
 
 Phases 2 and 4 are the main checkpoints. If speed is too low in phase 2, fix that before building more. If nothing learns in phase 4, find out why before going further.
 
+## Phase 1: finish the map
+
+- **Demo check:** log title screen demo runs, and compare with screenshots, to check lasers and the corrected items.
+- **If the demos don't cover enough,** use the hook's cheats in phase 2 to reach those parts directly.
+- **Done when:** line lasers and items match screenshots.
+- **Can wait until needed:** curved laser points, item type meanings, boss phases, and the enemy hitbox for player shots.
+
+## Phase 2: the hook
+
+A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop to review after any surprise.
+
+| Step | What it adds | Test |
+|---|---|---|
+| 2.1 Launch and inject | A launcher that starts the game suspended, bypasses the single instance check, and loads the DLL. The DLL writes a log file | The game runs normally, and the log shows the DLL loaded |
+| 2.2 Control channel | A way for Python to send commands and get replies | Python can read a value through the DLL, and the game keeps running |
+| 2.3 Inputs | Replace the input function at `0x401cd0`, so the DLL decides the keys | Scripted inputs start a Lunatic Reimu A game from the title screen, and move the player as expected |
+| 2.4 Test cheats | Set lives and bombs, hold the invincibility timer, jump to a chosen stage, restart | Each one is seen working in the log. **Only for testing, never in training or evaluation runs** |
+| 2.5 State from inside | Read state in the DLL, once per frame, instead of 10 times per second | Matches the external logger, and misses no frames |
+| 2.6 Frame stepping | Python asks for one frame, and the game runs exactly one | Frame count matches requests over a long run |
+| 2.7 Speed | Remove the frame limit, stop rendering, and silence audio | **Measure frames per second** with and without drawing |
+| 2.8 Restarts | Restart through mode 10, and then look for anything faster | **Measure restart time**. Restart thousands of times without a crash or a memory leak |
+| 2.9 Many copies | Run several games at once | **Measure total frames per second** at different copy counts, then run for an hour unattended |
+| 2.10 Repeatability | Same random seed and same inputs | Check that two runs match exactly, frame by frame |
+
+**How we'll know the speed is good enough:** a rough guess is that training needs hundreds of millions of frames per stage.
+
+| Total frames per second | 200 million frames takes |
+|---|---|
+| 5,000 | About 11 hours |
+| 20,000 | About 3 hours |
+| 60,000 | About 1 hour |
+
+**Proposed bar:** at least 20,000 frames per second across all copies. These numbers include the AI's own time, so the true figure comes from phase 4.
+
+**Other checks in this phase:**
+
+- Does a locked PC stop the game?
+- Does rendering need a visible window at all?
+- Does anything depend on real time instead of frames? Audio and loading might.
+
+**Decided:**
+
+- Build the DLL on the PC with Visual Studio 2022, which is already installed. Building on the Mac can come later if it's worth it.
+- Keep dependencies out of the hook where possible, and write small patches ourselves.
+
+## Phase 3: the environment
+
+A standard reset and step interface in Python.
+
+**Observations**, a first design to test and revise:
+
+- **Player:** position, focus state, invincibility, and state.
+- **Resources:** lives, bombs, and power.
+- **Bullets:** the nearest N, with position, velocity and radius. N is to be decided from measurements.
+- **Lasers:** position, angle, length and width, in a fixed-size list. Curved lasers come when a stage needs them.
+- **Enemies and boss:** position, HP, spell card state.
+- **Items:** the nearest few.
+
+**Actions:** 8 directions or stay, with focus on or off. Shooting is held all the time. Bombs are a question for later, as listed below.
+
+**Rewards**, a first design:
+
+- Damage dealt, as a main part of the reward and not a small bonus.
+- A penalty for dying.
+- A smaller reward for surviving.
+- Stage progress.
+
+**Episodes:**
+
+- Starts at the beginning of a chosen stage. Starting later needs a way to save and restore game state, which we should only build if replaying a stage wastes too much time.
+- Ends on losing a life or on clearing the segment. To decide: whether to continue through deaths.
+
+**Tests before moving on:**
+
+- Random policy for thousands of episodes, with no crashes.
+- Check observations against screenshots.
+- Check that nothing is NaN or out of range.
+- Don't assume normalizing observations helps. Test it.
+
+## Phase 4: first learning test
+
+- **Algorithm:** PPO in PyTorch, on the PC's GPU.
+- **Segment:** the first section of Stage 1 on Lunatic.
+- **Baselines to beat:** random, standing still, and a simple hand-written dodger.
+- **Measures that should move before clears happen:** survival time, damage dealt, and how far it gets.
+- **Evaluation:** a separate game, with no exploration, on checkpoints saved regularly.
+- **Done when:** clearly better than the baselines, across several seeds, without cheats.
+- **If it doesn't learn:** check the observations, rewards and speed first, before changing the design.
+
+## Phase 5: climb the game
+
+Each step starts from the last good policy.
+
+| Step | Segment | Bar |
+|---|---|---|
+| 1 | Stage 1, first section | Beats the baselines |
+| 2 | All of Stage 1, including the midboss and boss | Clears 90% of runs, and defeats the boss rather than timing out |
+| 3 | Stage 2 | Same |
+| 4 to 7 | Stages 3 to 6 | Same |
+| 8 | Full run, one credit | Clears with no continues, with no cheats, on an unmodified difficulty |
+
+Some questions will come up along the way:
+
+- Curved lasers, when they first matter.
+- Using bombs well, and managing lives.
+- Collecting items, because power affects damage.
+
+## Running and monitoring
+
+- **Every run gets a folder** in `runs/`, with its settings, commit, status, logs, metrics and checkpoints.
+- **Claude can read all of it** over SSH, including status, logs, metrics and screenshots.
+- **Charts:** TensorBoard, reached from the Mac through an SSH tunnel.
+- **Evaluation videos:** a short rendered clip of the latest checkpoint, once training works, to see how it's failing.
+- **Crash recovery:** a watchdog restarts crashed games, and training resumes from its last checkpoint.
+- **Results that matter** get copied back to the Mac.
+- **Everything goes in the notes:** every run gets a log entry, with what changed, why, and what happened.
+
+## PC setup still needed
+
+| Item | When |
+|---|---|
+| Python environment with GPU PyTorch | Before phase 4, or phase 3 if we need it |
+| Defender exclusion for the game and repo | If Defender flags the injector |
+| `cdb` debugger | At the first hook crash we can't explain |
+| Stop the PC sleeping | Before long runs |
+| Watch disk space (83 GB free on C:) | Before long runs |
+
 ## Things to avoid
 
-- Adding shooting as a small bonus on top of survival. The policy can learn to survive and ignore it, so damage has to be a main part of the reward.
-- Spending training time replaying segments that are already solved. Start episodes as close as possible to the part being trained.
-- Assuming normalized observations or other settings are safe without testing on the real game.
+- Adding shooting as a small bonus on top of survival. The policy can learn to survive and ignore it.
+- Spending training time replaying segments that are already solved.
+- Leaving cheats on in a run that's being measured.
+- Trusting numbers from a run that hasn't been checked against the real game.
 
 ## Risks
 
-- **Speed:** expected to be fast, but **unknown** until measured in phase 2. The CPU has 12 cores, which probably limits how many copies can run.
-- **Learning on Lunatic only:** there is no easier difficulty to show early progress, so phase 4 needs measures that move before clears happen, such as survival time and damage dealt.
-- **Lasers and items:** these may matter from the first stages, so the observation design should plan for them from the start. **Unknown** until phase 1.
+- **Speed:** **unknown** until step 2.7. It's the biggest factor in how long this project takes.
+- **Restart time:** a restart reloads data, so it could be slow. **Unknown** until step 2.8. Frequent deaths on Lunatic would make this matter a lot.
+- **Learning on Lunatic only:** there's no easier difficulty to show early progress, so phase 4 relies on survival and damage.
+- **Hook stability:** many hours of running at high speed may expose crashes that normal play never hits.
+- **Repeatability:** if runs can't be repeated exactly, debugging gets harder, though training can still work.
 - **Real-game training is unproven here:** phase 4 exists to test this before building on it.
+
+## Open questions
+
+- Should bombs be something the AI decides from the start, or added later?
+- Does an episode end at the first death, or continue through deaths?
+- Is it useful to record human play to help training along?
