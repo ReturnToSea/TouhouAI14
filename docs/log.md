@@ -4,6 +4,49 @@ Newest first.
 
 ## 2026-12-06
 
+### Optimization round 1
+
+Used a sampling profiler in the hook, then tested each change with a traced benchmark: the same 200,000 frames, seed and inputs, covering all six stages. Items and lasers are now in the trace.
+
+**Profile, on real gameplay, before any changes:** sound effects 17%, item update 12%, animation roughly 20% or more.
+
+**Sound is the only change kept so far:** about 20% faster, measured alone, from 21.9 s to 18.3 s, and gameplay matched.
+
+**Run alone, measuring speed:**
+
+| Change | Time | Gameplay |
+|---|---|---|
+| Sound off | 18.3 s | Same |
+| Sound and graphics setup off | 18.3 s | Same. No gain, so not worth keeping |
+
+**Run in parallel, 10 copies at once with sound off, so times are slower than above:**
+
+| Change | Time | Gameplay |
+|---|---|---|
+| Baseline, 2 runs | 20.8 s, 21.4 s | Same as each other |
+| Score popups off | 21.5 s | Same, no gain |
+| Stage background off | 21.5 s | Same, no gain |
+| Effects off | 21.5 s | Same, no gain |
+| Screen effects off | 21.4 s | Same, no gain |
+| HUD off | 5.0 s | **Broken.** Stuck on Stage 1, averaging 5 bullets, so this isn't a real speedup |
+| Animation every 8 frames | 91.2 s | **Different from frame 2,460,** and much slower |
+| Animation every 4 frames | Not finished in 120 s | Much slower. No trace |
+| Animation every 2 frames | Not finished in 120 s | Much slower. No trace |
+| Animation off entirely, run earlier | About 2 frames per second | Crawled on Stage 2. No trace |
+
+**What this shows:**
+
+- **Animation updates stay on at full rate.** Running them less often is much slower, probably because finished animations pile up (**assumed**), and it also changes gameplay: the gameplay random numbers and enemies diverged in the every-8 run.
+- **The HUD update can't be removed.** Stage progress stopped without it. **Cause unknown.**
+- The other visual systems cost so little that they aren't worth removing.
+
+**Other things learned:**
+
+- `0x4db510` (`rng_b`) drives gameplay. `0x4db508` (`rng_a`) differs between otherwise identical runs, because it advances during loading, and everything else stayed identical.
+- The game is repeatable across all six stages. Two baseline runs matched on all 200,000 frames, for everything compared. Those runs use an invincible player and one input pattern.
+- Traces have to count the game's own frames, because the game spins through empty frames during loads, and how many depends on timing.
+- The item update isn't safe to skip using the game's active-item count, because that count doesn't cover all items.
+
 ### Restart speed and accuracy
 
 **Restarts, through mode 10:**

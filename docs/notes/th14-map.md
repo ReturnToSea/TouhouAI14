@@ -98,8 +98,8 @@ Setting `0x4f58a8`, the start stage, might let training start at any stage. **No
 | `0x4f5870` | Bombs. Starts at 3, refills to 3 after a death | Live |
 | `0x4f5874` | Bomb pieces | Live: rises one at a time, resets for a new run |
 | `0x4f58a4` | Stage. 1 during the Stage 1 run | Live for 1 |
-| `0x4db508` | Random number state. Each step is `(x ^ 0x9630) - 0x6553` | Read for the formula. Live: the value changes |
-| `0x4db510` | Second random number state, same formula | Read |
+| `0x4db508` | Random number state that doesn't affect the gameplay compared. It advances during loading. Each step is `(x ^ 0x9630) - 0x6553` | Live |
+| `0x4db510` | **Gameplay random number state,** same formula | Live |
 
 The title screen plays demo runs, with real game values in these addresses. The log showed stages 3 and 4, another character, 9 lives and full power before the player started. **Inferred** from the values. Training shouldn't reach the title screen, so demos shouldn't come up there, but they could affect logs taken around the menus.
 
