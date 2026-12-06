@@ -5,6 +5,8 @@ Has to run in the same session as the game, so start it with the desktop helper.
     python th14_control.py --pid PID ping
     python th14_control.py --pid PID run "wait 240; tap z; wait 60; hold up 30; normal"
     python th14_control.py --pid PID speedtest --speed no-draw --seconds 30 --out FILE
+    python th14_control.py --pid PID restarts --speed no-draw --count 100 --out FILE
+    python th14_control.py --pid PID trace --speed no-draw --frames 7200
 
 Script commands, separated by semicolons:
 
@@ -27,7 +29,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 2
+SHARED_VERSION = 3
 FIELDS = [
     "magic",
     "version",
@@ -45,8 +47,31 @@ FIELDS = [
     "lives",
     "player_state",
     "bullets",
+    "power",
+    "score",
+    "bombs",
+    "game_mode",
+    "restart",
+    "restart_done",
+    "trace_frames",
+    "trace_seed_a",
+    "trace_seed_b",
+    "trace_count",
+    "trace_done",
 ]
-SIGNED_FIELDS = {"difficulty", "character", "shot", "stage", "lives", "player_state", "bullets"}
+SIGNED_FIELDS = {
+    "difficulty",
+    "character",
+    "shot",
+    "stage",
+    "lives",
+    "player_state",
+    "bullets",
+    "power",
+    "score",
+    "bombs",
+    "game_mode",
+}
 FIELD_FORMAT = "<I"
 BLOCK_SIZE = len(FIELDS) * struct.calcsize(FIELD_FORMAT)
 
@@ -78,6 +103,43 @@ kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 kernel32.OpenFileMappingW.argtypes = [wt.DWORD, wt.BOOL, wt.LPCWSTR]
 kernel32.OpenFileMappingW.restype = wt.HANDLE
 kernel32.CloseHandle.argtypes = [wt.HANDLE]
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+
+
+class ProcessMemoryCounters(ctypes.Structure):
+    _fields_ = [
+        ("cb", wt.DWORD),
+        ("PageFaultCount", wt.DWORD),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+    ]
+
+
+kernel32.K32GetProcessMemoryInfo.argtypes = [
+    wt.HANDLE,
+    ctypes.POINTER(ProcessMemoryCounters),
+    wt.DWORD,
+]
+kernel32.K32GetProcessMemoryInfo.restype = wt.BOOL
+
+
+def memory_mb(pid):
+    """The game's private memory, for spotting a leak across restarts."""
+    handle = kernel32.OpenProcess(0x1000, False, pid)
+    if not handle:
+        return None
+    counters = ProcessMemoryCounters()
+    counters.cb = ctypes.sizeof(counters)
+    ok = kernel32.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+    kernel32.CloseHandle(handle)
+    return round(counters.PagefileUsage / (1024 * 1024), 1) if ok else None
 
 
 class Hook:
@@ -217,6 +279,90 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at):
     print("done", flush=True)
 
 
+def start_game(hook):
+    """Goes from the title screen into Lunatic Reimu A, with the player invincible."""
+    hook.set("invincible", 1)
+    run_script(hook, START_LUNATIC_REIMU_A)
+    started = {f: hook.get(f) for f in ("difficulty", "character", "shot", "stage", "player_state")}
+    print(f"started: {started}", flush=True)
+    if (started["difficulty"], started["character"], started["shot"]) != (3, 0, 0):
+        raise RuntimeError(f"Not Lunatic Reimu A: {started}")
+
+
+def request_restart(hook):
+    hook.set("restart", hook.get("restart") + 1)
+
+
+def wait_for_restart(hook, timeout=60):
+    """Waits for the old game to go, then for the new player to be ready."""
+    deadline = time.perf_counter() + timeout
+    seen_reset = False
+    while time.perf_counter() < deadline:
+        state = hook.get("player_state")
+        if state == -1:
+            seen_reset = True
+        elif seen_reset and state == 1:
+            return True
+        time.sleep(0.001)
+    return False
+
+
+def restarts(hook, pid, speed, count, keys, out_path):
+    """Measures how long restarts take, and whether the game state resets and memory grows."""
+    start_game(hook)
+    hook.set("input", parse_keys(keys))
+    hook.set("speed", SPEEDS[speed])
+    with open(out_path, "w", encoding="utf-8") as out:
+        for number in range(count):
+            # Plays briefly first, so each restart has a live game to tear down.
+            before_frame = hook.get("frame")
+            time.sleep(0.3)
+            played = hook.get("frame") - before_frame
+            frame, sent = hook.get("frame"), time.perf_counter()
+            request_restart(hook)
+            ok = wait_for_restart(hook)
+            row = {
+                "n": number,
+                "ok": ok,
+                "ms": round((time.perf_counter() - sent) * 1000, 1),
+                "frames": hook.get("frame") - frame,
+                "played_frames": played,
+                "stage": hook.get("stage"),
+                "lives": hook.get("lives"),
+                "bombs": hook.get("bombs"),
+                "power": hook.get("power"),
+                "score": hook.get("score"),
+                "memory_mb": memory_mb(pid),
+            }
+            out.write(json.dumps(row) + "\n")
+            out.flush()
+            if number % 10 == 0 or not ok:
+                print(row, flush=True)
+            if not ok:
+                raise TimeoutError(f"Restart {number} didn't finish")
+    hook.set("speed", SPEEDS["normal"])
+    print("done", flush=True)
+
+
+def trace(hook, speed, frames, seed_a, seed_b):
+    """Records a fixed run after a restart, for comparing against other runs."""
+    start_game(hook)
+    hook.set("speed", SPEEDS[speed])
+    hook.set("trace_seed_a", seed_a)
+    hook.set("trace_seed_b", seed_b)
+    hook.set("trace_frames", frames)
+    started = time.perf_counter()
+    request_restart(hook)
+    # Normal speed takes frames / 60 seconds, plus time for loading.
+    deadline = started + frames / 30 + 120
+    while not hook.get("trace_done"):
+        if time.perf_counter() > deadline:
+            raise TimeoutError(f"Trace stuck at {hook.get('trace_count')} of {frames}")
+        time.sleep(0.05)
+    hook.set("speed", SPEEDS["normal"])
+    print(f"trace done: {frames} frames in {time.perf_counter() - started:.1f} s", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pid", type=int, required=True)
@@ -230,11 +376,25 @@ def main():
     speed.add_argument("--keys", default="z")
     speed.add_argument("--out", required=True)
     speed.add_argument("--start-at", type=float, default=0, help="time.time() to speed up at")
+    restart = commands.add_parser("restarts")
+    restart.add_argument("--speed", choices=sorted(SPEEDS), required=True)
+    restart.add_argument("--count", type=int, default=100)
+    restart.add_argument("--keys", default="z")
+    restart.add_argument("--out", required=True)
+    traced = commands.add_parser("trace")
+    traced.add_argument("--speed", choices=sorted(SPEEDS), required=True)
+    traced.add_argument("--frames", type=int, default=7200)
+    traced.add_argument("--seed-a", type=int, default=12345)
+    traced.add_argument("--seed-b", type=int, default=54321)
     args = parser.parse_args()
 
     hook = Hook(args.pid)
     if args.command == "ping":
         ping(hook)
+    elif args.command == "restarts":
+        restarts(hook, args.pid, args.speed, args.count, args.keys, args.out)
+    elif args.command == "trace":
+        trace(hook, args.speed, args.frames, args.seed_a, args.seed_b)
     elif args.command == "speedtest":
         speedtest(hook, args.speed, args.seconds, args.keys, args.out, args.start_at)
     else:

@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 2
+#define SHARED_VERSION 3
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -32,6 +32,39 @@ typedef struct {
     volatile long lives;
     volatile long player_state; // -1 if there's no player
     volatile long bullets;      // -1 if there's no bullet manager
+    volatile long power;
+    volatile long score;
+    volatile long bombs;
+    volatile long game_mode;
+    // Python raises restart by one to ask for a restart. The hook sets restart_done to match.
+    volatile unsigned long restart;
+    volatile unsigned long restart_done;
+    // Trace: after the next restart, seed the random numbers, play a fixed set of inputs,
+    // and record trace_frames frames to a file next to the log.
+    volatile unsigned long trace_frames; // Python sets this before asking for the restart
+    volatile unsigned long trace_seed_a;
+    volatile unsigned long trace_seed_b;
+    volatile unsigned long trace_count;  // frames recorded so far
+    volatile unsigned long trace_done;   // 1 once the file is written
 } SharedBlock;
+
+// One frame of a trace. tools/pc/compare_traces.py has to match this.
+typedef struct {
+    unsigned long frame;
+    unsigned long input;
+    unsigned long rng_a;
+    unsigned long rng_b;
+    float player_x;
+    float player_y;
+    long player_state;
+    long score;
+    long power;
+    long lives;
+    long stage;
+    unsigned long bullet_count;
+    unsigned long bullet_hash;
+    unsigned long enemy_count;
+    unsigned long enemy_hash;
+} TraceRow;
 
 #endif

@@ -25,6 +25,26 @@
 #define ADDR_LIVES 0x4F5864
 #define ADDR_PLAYER_PTR 0x4DB67C
 #define ADDR_BULLET_MANAGER_PTR 0x4DB530
+#define ADDR_ENEMY_MANAGER_PTR 0x4DB544
+#define ADDR_SCORE 0x4F5830
+#define ADDR_POWER 0x4F5858
+#define ADDR_BOMBS 0x4F5870
+#define ADDR_GAME_MODE 0x4D9648
+#define ADDR_NEXT_MODE 0x4D964C
+#define ADDR_RNG_A 0x4DB508
+#define ADDR_RNG_B 0x4DB510
+#define GAME_MODE_PLAYING 7
+#define GAME_MODE_RESTART 10
+#define PLAYER_X 0x5E0
+#define PLAYER_Y 0x5E4
+#define BULLET_LIST 0x80
+#define BULLET_DATA 0xBC0
+#define BULLET_DATA_SIZE 24
+#define BULLET_STATE 0xC0E
+#define ENEMY_LIST 0xD0
+#define ENEMY_POSITION 0x1234
+#define ENEMY_HP 0x5164
+#define MAX_LIST_LENGTH 100000
 #define PLAYER_STATE 0x684
 #define ADDR_PLAYER_HIT 0x44F7A0
 #define BULLET_MANAGER_COUNT 0x5C
@@ -67,6 +87,12 @@ static SharedBlock *g_shared = NULL;
 static int g_mute_pending = 0;
 static int g_invincible_applied = 0;
 
+// Trace states.
+enum { TRACE_OFF, TRACE_WAIT_FOR_RESET, TRACE_WAIT_FOR_PLAYER, TRACE_RECORDING };
+static int g_trace_state = TRACE_OFF;
+static TraceRow *g_trace_rows = NULL;
+static char g_trace_path[MAX_PATH] = "";
+
 static void log_line(const char *format, ...)
 {
     if (g_log == INVALID_HANDLE_VALUE) {
@@ -93,6 +119,7 @@ static void open_log(void)
     if (GetEnvironmentVariableA("TOUHOU_HOOK_LOG", path, MAX_PATH)) {
         g_log = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        _snprintf(g_trace_path, sizeof(g_trace_path) - 1, "%s.trace", path);
     }
 }
 
@@ -261,6 +288,138 @@ static void make_player_hit_do_nothing(void)
     }
 }
 
+static unsigned long hash_bytes(unsigned long hash, const void *data, size_t size)
+{
+    const BYTE *bytes = (const BYTE *)data;
+    for (size_t i = 0; i < size; i++) {
+        hash = (hash ^ bytes[i]) * 16777619u;
+    }
+    return hash;
+}
+
+// Hashes the position, velocity and state of every active bullet.
+static void hash_bullets(TraceRow *row)
+{
+    unsigned long hash = 2166136261u, count = 0;
+    BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
+    BYTE *node = manager ? READ_PTR(manager + BULLET_LIST) : NULL;
+    while (node && count < MAX_LIST_LENGTH) {
+        BYTE *bullet = READ_PTR(node);
+        if (bullet) {
+            hash = hash_bytes(hash, bullet + BULLET_DATA, BULLET_DATA_SIZE);
+            hash = hash_bytes(hash, bullet + BULLET_STATE, 2);
+        }
+        count++;
+        node = READ_PTR(node + 4);
+    }
+    row->bullet_count = count;
+    row->bullet_hash = hash;
+}
+
+// Hashes the position and HP of every enemy.
+static void hash_enemies(TraceRow *row)
+{
+    unsigned long hash = 2166136261u, count = 0;
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    BYTE *node = manager ? READ_PTR(manager + ENEMY_LIST) : NULL;
+    while (node && count < MAX_LIST_LENGTH) {
+        BYTE *enemy = READ_PTR(node);
+        if (enemy) {
+            hash = hash_bytes(hash, enemy + ENEMY_POSITION, 8);
+            hash = hash_bytes(hash, enemy + ENEMY_HP, 4);
+        }
+        count++;
+        node = READ_PTR(node + 4);
+    }
+    row->enemy_count = count;
+    row->enemy_hash = hash;
+}
+
+// The same inputs every run, as a function of the trace frame: shooting, with a new direction
+// every 30 frames, chosen by a small fixed generator.
+static unsigned long trace_input(unsigned long frame)
+{
+    static const unsigned long DIRECTIONS[] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
+    unsigned long step = frame / 30;
+    unsigned long mixed = (step * 2654435761u) >> 16;
+    return 0x1 | DIRECTIONS[mixed % (sizeof(DIRECTIONS) / sizeof(DIRECTIONS[0]))];
+}
+
+static void finish_trace(void)
+{
+    HANDLE file = CreateFileA(g_trace_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    if (file != INVALID_HANDLE_VALUE) {
+        WriteFile(file, g_trace_rows, g_shared->trace_count * (DWORD)sizeof(TraceRow), &written, NULL);
+        CloseHandle(file);
+    }
+    log_line("trace written: %lu frames, %lu bytes, %s", g_shared->trace_count, written, g_trace_path);
+    g_trace_state = TRACE_OFF;
+    g_shared->trace_done = 1;
+}
+
+// Called once per frame. Returns 1 while the trace is deciding the input.
+static int update_trace(unsigned long *input)
+{
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+
+    if (g_trace_state == TRACE_WAIT_FOR_RESET && !player) {
+        g_trace_state = TRACE_WAIT_FOR_PLAYER;
+    }
+    if (g_trace_state == TRACE_WAIT_FOR_PLAYER && player) {
+        *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)g_shared->trace_seed_a;
+        *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_shared->trace_seed_b;
+        g_shared->trace_count = 0;
+        g_trace_state = TRACE_RECORDING;
+        log_line("trace started at frame %lu", g_shared->frame);
+    }
+    if (g_trace_state != TRACE_RECORDING) {
+        return 0;
+    }
+
+    unsigned long index = g_shared->trace_count;
+    TraceRow *row = &g_trace_rows[index];
+    row->frame = index;
+    row->input = trace_input(index);
+    row->rng_a = *(volatile unsigned short *)ADDR_RNG_A;
+    row->rng_b = *(volatile unsigned short *)ADDR_RNG_B;
+    row->player_x = player ? *(float *)(player + PLAYER_X) : 0.0f;
+    row->player_y = player ? *(float *)(player + PLAYER_Y) : 0.0f;
+    row->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
+    row->score = READ_INT(ADDR_SCORE);
+    row->power = READ_INT(ADDR_POWER);
+    row->lives = READ_INT(ADDR_LIVES);
+    row->stage = READ_INT(ADDR_STAGE);
+    hash_bullets(row);
+    hash_enemies(row);
+
+    *input = row->input;
+    g_shared->trace_count = index + 1;
+    if (g_shared->trace_count >= g_shared->trace_frames) {
+        finish_trace();
+    }
+    return 1;
+}
+
+static void handle_restart(void)
+{
+    if (g_shared->restart == g_shared->restart_done || READ_INT(ADDR_GAME_MODE) != GAME_MODE_PLAYING) {
+        return;
+    }
+    g_shared->restart_done = g_shared->restart;
+    if (g_shared->trace_frames && !g_trace_rows) {
+        g_trace_rows = (TraceRow *)VirtualAlloc(NULL, g_shared->trace_frames * sizeof(TraceRow),
+                                                MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (g_trace_rows) {
+            g_trace_state = TRACE_WAIT_FOR_RESET;
+        } else {
+            log_line("no memory for the trace");
+        }
+    }
+    *(volatile LONG *)ADDR_NEXT_MODE = GAME_MODE_RESTART;
+}
+
 static void publish_state(void)
 {
     g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
@@ -278,6 +437,10 @@ static void publish_state(void)
 
     BYTE *bullets = READ_PTR(ADDR_BULLET_MANAGER_PTR);
     g_shared->bullets = bullets ? READ_INT(bullets + BULLET_MANAGER_COUNT) : -1;
+    g_shared->power = READ_INT(ADDR_POWER);
+    g_shared->score = READ_INT(ADDR_SCORE);
+    g_shared->bombs = READ_INT(ADDR_BOMBS);
+    g_shared->game_mode = READ_INT(ADDR_GAME_MODE);
 }
 
 // One frame with no time checks. Mirrors the game's frame function at 0x46a360, leaving out
@@ -337,6 +500,7 @@ static void __cdecl hook_input(void)
     g_shared->frame++;
     g_shared->pong = g_shared->ping;
     publish_state();
+    handle_restart();
 
     if (g_mute_pending) {
         g_mute_pending = 0;
@@ -351,7 +515,9 @@ static void __cdecl hook_input(void)
     // The same steps as the end of the game's input function, without reading any devices.
     unsigned long *current = (unsigned long *)ADDR_INPUT_CURRENT;
     *(unsigned long *)ADDR_INPUT_PREVIOUS = *current;
-    *current = g_shared->input;
+    unsigned long input = g_shared->input;
+    update_trace(&input);
+    *current = input;
     ((InputUpdate)ADDR_INPUT_UPDATE)(current);
 }
 
