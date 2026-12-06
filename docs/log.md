@@ -4,6 +4,48 @@ Newest first.
 
 ## 2026-12-06
 
+### AI speed test
+
+Added a small network to the hook, in C with AVX2. It decides on every real game frame: it builds inputs from live game data, runs separate action and value networks, picks a move with its own random numbers, and stores the step for learning. Its weights are random. Sound effects are off, and the player is invincible.
+
+**Correction: earlier speed totals were too high.** The speed test used to count every update, including the empty frames the game spins through during loading. The 150,000 and 210,000 totals in earlier entries are inflated. This test counts only frames where the game really advanced. The 200,000-frame benchmarks counted real frames, so they weren't affected.
+
+**One copy:**
+
+| Network | Real frames/s | Compared with no AI |
+|---|---|---|
+| None | 14,244 | |
+| 64 units | 12,999 | -9% |
+| 128 units | 11,898 | -16% |
+| 256 units | 9,431 | -34% |
+| 512 units | 6,909 | -51% |
+| 256 units and 24 by 24 grid | 8,750 | -39% |
+
+**12 copies:**
+
+| Network | Total real frames/s | Per copy | Compared with no AI |
+|---|---|---|---|
+| None | 123,563 | 10,574 | |
+| 64 units | 122,130 | 9,811 | -1% |
+| 128 units | 103,707 | 8,516 | -16% |
+| 256 units | 79,340 | 6,468 | -36% |
+
+**What this shows:**
+
+- **At this network size, the game is still the bigger cost.** Running decisions in the hook is cheap, and the earlier worry that the AI would be the main limit didn't hold for small networks.
+- **At 128 units, 200 million frames would take about 32 minutes,** before the costs below.
+- Size starts to cost more than the game somewhere above 256 units.
+- The 64-unit gain looks unusually small with 12 copies, so that figure may be noisy.
+
+**Not included yet:**
+
+- Learning on the GPU, and pausing for it.
+- Copying data to and from the GPU.
+- Rewards, and look-ahead values, which may cost a lot.
+- Restarts.
+
+**Other limits:** the network plays randomly, so the screens it faces won't match a skilled player's. Slower runs also covered fewer stages in the same time, and stages vary in cost, so the comparison between sizes is approximate.
+
 ### Decision: starting network
 
 Start with a plain network with two hidden layers of 128 units, for practice. Move up to 256 if it doesn't look good. No grid at first.

@@ -25,7 +25,7 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 |---|---|---|---|
 | 0. Connection | SSH, desktop helper, notes site | The Mac can launch, screenshot and close the game | Done |
 | 1. Map the game | Addresses and data layouts | Main values match the live game | Done |
-| 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | In progress: inputs done, first speed measured at about 150,000 frames/s with 12 copies, before any AI |
+| 2. Hook | Injected DLL: inputs, speed, restarts, cheats for testing, many copies | Runs unattended at a measured speed, without crashing | In progress: inputs, speed and restarts measured. Long unattended runs still to do |
 | 3. Environment | Python interface, observations, rewards, logs | A random policy plays thousands of episodes with no crashes or bad data | |
 | 4. First learning test | PPO and an evaluation game | A policy clearly beats simple baselines, across several seeds | |
 | 5. Climb the game | Stage by stage training | Each stage clears reliably, then a full one-credit clear | |
@@ -63,7 +63,7 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 | 20,000 | About 3 hours |
 | 60,000 | About 1 hour |
 
-**Target:** as fast as we can get. 20,000 is only a floor. **Current measurement: about 210,000 frames per second with 12 copies and sound effects off, with no AI included.** See the [log](../log.md). The true training speed comes from phase 4.
+**Target:** as fast as we can get. 20,000 is only a floor. **Current measurement, counting real game frames with 12 copies and sound effects off: about 124,000 per second with no AI, and about 104,000 with the 128-unit network deciding every frame.** See the [log](../log.md). Learning and some inputs aren't included yet, so the true training speed comes from phase 4.
 
 **Copies:** 12 for now. Going past that adds little, and the AI needs CPU too.
 
