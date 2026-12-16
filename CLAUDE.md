@@ -17,7 +17,7 @@ An AI that plays Touhou 14. The goal is a Lunatic one-credit clear with no bombs
 - Runs must keep going even if this terminal session or Claude Code itself restarts, and must save logs, metrics and status to files Claude can read.
 
 ## Where to look
-- Plan and current status: `docs/notes/plan.md`. Latest work: `docs/log.md`.
+- Version checklist toward the next release: `PLAN.md`. Full reasoning, decisions and risks: `docs/notes/plan.md`. Latest work: `docs/log.md`.
 - Hook and tools: `docs/notes/hook.md`. Game addresses: `docs/notes/th14-map.md`.
 
 ## Notes site
