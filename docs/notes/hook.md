@@ -108,6 +108,7 @@ All of these go through the same shared memory block.
 | **Profiler** | Samples the main thread about 500 times a second, and writes where it was running to a file |
 | **Optimizations** | Switched on with the `skip` field. Only sound effects are worth using |
 | **Test network** | `native/ai.c`. Builds inputs, runs action and value networks, picks a move and stores the step. Its weights are random |
+| **Heap measurement** | The game's `HeapAlloc`, `HeapFree` and `HeapReAlloc` imports are always replaced with pass-through wrappers that keep live and peak bytes per heap. With `heap_stats` set, a trace also writes `hook.log.heap` (one `HeapRow` per frame) and `hook.log.heapcallers` (allocations by stage, size and return addresses). Stubs count texture loads, file opens and reads, and new threads. Verified not to change gameplay with a full-game trace |
 
 ## Tools
 
@@ -115,11 +116,12 @@ All of these go through the same shared memory block.
 |---|---|
 | `tools/pc/desktop` | Runs and manages jobs on the PC's desktop, and builds the hook |
 | `tools/pc/hook_run.sh` | Launches one muted hooked copy and runs a control command against it |
-| `tools/pc/th14_control.py` | Talks to the hook. Commands: `ping`, `run`, `speedtest`, `restarts`, `trace`, `profile` |
+| `tools/pc/th14_control.py` | Talks to the hook. Commands: `ping`, `run`, `speedtest`, `restarts`, `trace` (add `--heap` to measure the heap), `profile` |
 | `tools/pc/speedtest.sh` | Speed test with several copies that speed up together |
 | `tools/pc/bench.sh`, `tools/pc/bench_parallel.sh` | Traced benchmarks, one at a time or many at once |
 | `tools/pc/compare_traces.py` | Compares traces frame by frame. Ignores `rng_a`, which doesn't affect gameplay |
 | `tools/pc/profile_report.py` | Summarizes a profile, using the Ghidra function list |
+| `tools/pc/heap_report.py` | Summarizes a heap measurement: size by stage, outside activity, and which game functions allocate during play |
 | `tools/pc/read_state.py` | Read-only logger, for checking the memory map against the live game |
 
 ## Things to remember when testing

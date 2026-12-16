@@ -211,6 +211,24 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **State:** at item `+0xbf0`. 0 means empty. **Read.**
 - **Position** at `+0xbac`, `+0xbb0`, **velocity** at `+0xbb8`, `+0xbbc`, and **type** at `+0xbf4`. **Live for position:** matched a screenshot, with up to 148 items at once. **Velocity looks right, type meanings are inferred:** 1 and 2 are probably power and point items.
 
+## Heap
+
+- **The game uses one heap for all its dynamic memory.** Every allocation goes through the statically linked C runtime (`_malloc` at `0x485540`, `free` at `0x4854fe`, `_realloc` at `0x494e68`; `FUN_004854af` is `operator new`) to kernel32's `HeapAlloc`, `HeapFree` and `HeapReAlloc`, through the import table. No `VirtualAlloc` is imported. **Live:** a full-game measurement saw calls on exactly one heap.
+- **Size:** 62 to 82 MB live during play, 97.2 MB peak since launch. **Live.**
+- **Allocated and freed during play,** by function and size. **Live** for the function and size. What each object is comes from earlier notes where it says so, and is otherwise inferred:
+
+| Function | Size | What |
+|---|---|---|
+| `0x421ef0` | `0x530c` | Enemy. **Read** |
+| `0x4844d0` | `0x11c4`, plus `0x10` | Script context, probably |
+| `0x43a750`, `0x43c500` | `0x1a78`, `0x14f0` | Lasers, by type. **Read** |
+| `0x43a0d0`, `0x4401d0` | `0x3c`, `0xf00`, `0x1a40` | Laser parts, probably |
+| `0x47fcb0` | `0x5cc` | Animation object, probably |
+| `0x466eb0` | `0x1b001` | Unknown |
+| `0x4564e0`, `0x407900` | `0x18b4`, `0x193c` | Unknown |
+
+- **Textures, file opens and new threads only at stage starts,** in the first 6 frames. **Live** for what goes through imports. D3D device calls and DirectSound aren't seen this way.
+
 ## Still to find
 
 - Testing restarts, which is planned for phase 2.

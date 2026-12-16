@@ -4,6 +4,38 @@ Newest first.
 
 ## 2026-12-16
 
+### Measured the game's heap through a full-game run
+
+Added a heap measurement to the hook before building the whole-heap snapshot region. The hook now replaces the game's `HeapAlloc`, `HeapFree` and `HeapReAlloc` imports with wrappers that pass every call through unchanged and keep live and peak byte counts for each heap. When a trace runs with `--heap`, it also records per-frame counts and totals allocations by (stage, size, game caller). Small assembly stubs count calls to the D3DX texture imports, `CreateFileA/W`, `ReadFile` and `CreateThread`, then jump on to the real function. Details are in [Hook design](notes/hook.md).
+
+**Run:** the existing invincible full-game trace, 220,000 frames, no-draw speed, the same settings as the earlier full-game probe. **Verified to leave gameplay unchanged:** `compare_traces.py` found both heap runs identical to the earlier probe across all 220,000 frames. Speed was 24.9 s and 26.3 s, against 26.1 s before.
+
+**Results, measured:**
+
+- **The game uses exactly one heap.** No calls on any other heap, and no `VirtualAlloc` import, so this one heap is all of the game's dynamic memory.
+- **Heap size:** 62 to 82 MB live during play, by stage:
+
+    | Stage | Live during play | Allocations | Per frame, mean | Most in one frame |
+    |---|---|---|---|---|
+    | 1 | 61.7 to 62.2 MB | 861 | 0.04 | 26 |
+    | 2 | 61.8 to 65.2 MB | 7,092 | 0.24 | 117 |
+    | 3 | 63.7 to 67.8 MB | 2,160 | 0.06 | 110 |
+    | 4 | 67.2 to 82.3 MB | 18,369 | 0.41 | 4,754 |
+    | 5 | 67.8 to 71.3 MB | 1,221 | 0.03 | 112 |
+    | 6 | 68.2 to 74.5 MB | 1,575 | 0.04 | 132 |
+
+    The peak since launch is 97.2 MB, reached before play starts, during startup or the first load.
+- **Allocation is rare during play,** so a custom allocator's speed won't matter. The one burst, in Stage 4, is mostly 0x5cc blocks from `FUN_0047fcb0` (animation objects, inferred) and laser parts (`FUN_0043a0d0` and `FUN_004401d0`, 0x3c, 0xf00 and 0x1a40 bytes).
+- **Created and freed in every stage:** enemies (`FUN_00421ef0`, 0x530c), a 0x11c4 + 0x10 pair from `FUN_004844d0` (script contexts, inferred from the size and where it's called), lasers (`FUN_0043a750` and `FUN_0043c500`, 0x1a78), and 0x1b001-byte blocks from `FUN_00466eb0`, purpose unknown. The by-address snapshot plan would have had to handle every one of these.
+- **Outside activity happens only at stage starts:** 26 to 38 texture loads, 2 file opens, 11 to 14 reads and 1 new thread (the loading thread) in each stage's first 6 frames. **Within a stage, none of these happen** except one `ReadFile` every few thousand frames on an already-open file, with no matching open. Probably the music streaming from `thbgm.dat` (**assumed**, not checked).
+
+**What this means for the snapshot design:** a snapshot taken and restored within one stage never spans a texture load or a new thread, at least for what the import table can see. **Not visible to this measurement:** textures created through the D3D device itself (COM calls, not imports) and DirectSound buffers. Region size can come from the measured 97 MB peak. The amount actually written per episode, which sets restore speed, hasn't been measured yet.
+
+**Other notes:**
+
+- The first heap run recorded no callers, because the hook is built with `/O2`, which leaves out frame pointers, so Windows' stack walk stopped inside the hook. Frame pointers are now kept on in just the heap code.
+- One launch failed to reach Lunatic: the menu script started 2 seconds after launch and the difficulty screen's two "down" taps were missed (it ended on difficulty 1). Starting 8 seconds after launch worked, as in the earlier runs. Menu timing is still fragile, and a watchdog or menu check will need to handle it.
+
 ### Found the by-address snapshot plan broken, and replaced it with a whole-heap region
 
 Before writing the snapshot/restore code, checked the one assumption it rested on: that writing a snapshotted object's bytes back to its old address is safe because the hook runs before the game frees anything each frame. That holds within one frame, but an episode lasts thousands.

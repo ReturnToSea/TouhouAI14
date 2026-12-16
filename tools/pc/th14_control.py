@@ -6,7 +6,7 @@ Has to run in the same session as the game, so start it with the desktop helper.
     python th14_control.py --pid PID run "wait 240; tap z; wait 60; hold up 30; normal"
     python th14_control.py --pid PID speedtest --speed no-draw --seconds 30 --out FILE
     python th14_control.py --pid PID restarts --speed no-draw --count 100 --out FILE
-    python th14_control.py --pid PID trace --speed no-draw --frames 7200
+    python th14_control.py --pid PID trace --speed no-draw --frames 7200 [--heap]
     python th14_control.py --pid PID profile --speed no-draw --seconds 20
 
 Script commands, separated by semicolons:
@@ -30,7 +30,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 9
+SHARED_VERSION = 10
 FIELDS = [
     "magic",
     "version",
@@ -69,6 +69,7 @@ FIELDS = [
     "ai_hidden",
     "ai_grid",
     "ai_decisions",
+    "heap_stats",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -373,8 +374,12 @@ def restarts(hook, pid, speed, count, keys, out_path):
     print("done", flush=True)
 
 
-def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout):
-    """Records a fixed run after a restart, for comparing against other runs."""
+def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout, heap=False):
+    """Records a fixed run after a restart, for comparing against other runs.
+
+    With heap, also records heap use and outside activity per frame, next to the trace.
+    """
+    hook.set("heap_stats", 1 if heap else 0)
     hook.set("anm_every", anm_every)
     start_game(hook, skip)
     hook.set("speed", SPEEDS[speed])
@@ -449,6 +454,7 @@ def main():
     traced.add_argument("--skip", default="")
     traced.add_argument("--anm-every", type=int, default=0)
     traced.add_argument("--timeout", type=float, default=0)
+    traced.add_argument("--heap", action="store_true", help="also measure heap use")
     args = parser.parse_args()
 
     hook = Hook(args.pid)
@@ -460,7 +466,8 @@ def main():
         profile(hook, args.speed, args.seconds, args.keys, args.skip)
     elif args.command == "trace":
         trace(
-            hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip, args.anm_every, args.timeout
+            hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip, args.anm_every, args.timeout,
+            args.heap,
         )
     elif args.command == "speedtest":
         speedtest(

@@ -130,6 +130,8 @@ static unsigned long g_restart_ask_frame = 0;
 static HANDLE g_main_thread = NULL;
 static int g_profile_started = 0;
 static char g_profile_path[MAX_PATH] = "";
+static char g_heap_path[MAX_PATH] = "";
+static char g_callers_path[MAX_PATH] = "";
 
 static void log_line(const char *format, ...)
 {
@@ -159,6 +161,8 @@ static void open_log(void)
                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         _snprintf(g_trace_path, sizeof(g_trace_path) - 1, "%s.trace", path);
         _snprintf(g_profile_path, sizeof(g_profile_path) - 1, "%s.profile", path);
+        _snprintf(g_heap_path, sizeof(g_heap_path) - 1, "%s.heap", path);
+        _snprintf(g_callers_path, sizeof(g_callers_path) - 1, "%s.heapcallers", path);
     }
 }
 
@@ -227,7 +231,9 @@ static HANDLE WINAPI hook_create_mutex(LPSECURITY_ATTRIBUTES attributes, BOOL ow
     return mutex;
 }
 
-static int patch_import(const char *dll_name, const char *function_name, void *replacement)
+// Replaces one of the game's imports. If original isn't NULL, it gets the function replaced.
+static int patch_import(const char *dll_name, const char *function_name, void *replacement,
+                        void **original)
 {
     BYTE *base = (BYTE *)GetModuleHandleA(NULL);
     IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
@@ -250,6 +256,9 @@ static int patch_import(const char *dll_name, const char *function_name, void *r
                 if (!VirtualProtect(&slots->u1.Function, sizeof(void *), PAGE_READWRITE, &old)) {
                     return 0;
                 }
+                if (original) {
+                    *original = (void *)slots->u1.Function;
+                }
                 slots->u1.Function = (DWORD)replacement;
                 VirtualProtect(&slots->u1.Function, sizeof(void *), old, &old);
                 return 1;
@@ -257,6 +266,315 @@ static int patch_import(const char *dll_name, const char *function_name, void *r
         }
     }
     return 0;
+}
+
+// ---- Heap measurement. See docs/notes/hook.md. ----
+//
+// Every allocation the game makes ends in HeapAlloc, HeapFree or HeapReAlloc, through its
+// import table. These wrappers pass each call straight through, and keep live and peak byte
+// counts for each heap the game uses. While a trace records with heap_stats set, they also
+// count per frame, and total up allocations by (stage, size, return addresses).
+
+// Frame pointers stay on in this part, so the stack can be walked back into the game.
+#pragma optimize("y", off)
+
+#define HEAP_TRACKED 8
+#define CALLER_DEPTH 8
+#define CALLER_SLOTS 16384
+
+typedef struct {
+    long stage;
+    unsigned long size;
+    unsigned long count;
+    DWORD callers[CALLER_DEPTH];
+} CallerEntry;
+
+static CRITICAL_SECTION g_heap_lock;
+static HANDLE g_heaps[HEAP_TRACKED];
+static volatile LONG g_heap_count = 0;
+static volatile LONG g_heap_live[HEAP_TRACKED];
+static volatile LONG g_heap_peak[HEAP_TRACKED];
+static volatile LONG g_heap_untracked = 0; // calls on heaps past HEAP_TRACKED
+static volatile LONG g_live_total = 0;
+static volatile LONG g_peak_total = 0;
+// Reset for each recorded frame.
+static volatile LONG g_frame_allocs = 0;
+static volatile LONG g_frame_frees = 0;
+static volatile LONG g_frame_alloc_bytes = 0;
+static volatile LONG g_frame_free_bytes = 0;
+// Running totals since the game started.
+static volatile LONG g_textures = 0;
+static volatile LONG g_file_opens = 0;
+static volatile LONG g_file_reads = 0;
+static volatile LONG g_threads = 0;
+static volatile int g_heap_recording = 0;
+static HeapRow *g_heap_rows = NULL;
+static CallerEntry *g_callers = NULL;
+static unsigned long g_callers_used = 0;
+static unsigned long g_callers_dropped = 0;
+static LONG g_last_textures, g_last_file_opens, g_last_file_reads, g_last_threads;
+
+static void raise_peak(volatile LONG *peak, LONG value)
+{
+    LONG seen = *peak;
+    while (value > seen) {
+        LONG previous = InterlockedCompareExchange(peak, value, seen);
+        if (previous == seen) {
+            break;
+        }
+        seen = previous;
+    }
+}
+
+// Returns the heap's slot, adding it the first time it's seen, or -1 if there's no room.
+static int heap_slot(HANDLE heap)
+{
+    LONG count = g_heap_count;
+    for (LONG i = 0; i < count; i++) {
+        if (g_heaps[i] == heap) {
+            return (int)i;
+        }
+    }
+    int slot = -1;
+    EnterCriticalSection(&g_heap_lock);
+    for (LONG i = 0; i < g_heap_count; i++) {
+        if (g_heaps[i] == heap) {
+            slot = (int)i;
+        }
+    }
+    if (slot < 0 && g_heap_count < HEAP_TRACKED) {
+        slot = (int)g_heap_count;
+        g_heaps[slot] = heap;
+        MemoryBarrier();
+        g_heap_count = slot + 1;
+    }
+    LeaveCriticalSection(&g_heap_lock);
+    return slot;
+}
+
+static void note_caller(SIZE_T size)
+{
+    DWORD callers[CALLER_DEPTH] = {0};
+    // Starts at this function. The report skips addresses outside the game's code.
+    RtlCaptureStackBackTrace(0, CALLER_DEPTH, (void **)callers, NULL);
+    long stage = *(volatile LONG *)ADDR_STAGE;
+    unsigned long hash = 2166136261u;
+    hash = (hash ^ (unsigned long)stage) * 16777619u;
+    hash = (hash ^ (unsigned long)size) * 16777619u;
+    for (int i = 0; i < CALLER_DEPTH; i++) {
+        hash = (hash ^ callers[i]) * 16777619u;
+    }
+    EnterCriticalSection(&g_heap_lock);
+    for (unsigned long probe = 0; probe < CALLER_SLOTS; probe++) {
+        CallerEntry *entry = &g_callers[(hash + probe) % CALLER_SLOTS];
+        if (entry->count == 0) {
+            entry->stage = stage;
+            entry->size = (unsigned long)size;
+            memcpy(entry->callers, callers, sizeof(callers));
+            entry->count = 1;
+            g_callers_used++;
+            break;
+        }
+        if (entry->stage == stage && entry->size == size &&
+            memcmp(entry->callers, callers, sizeof(callers)) == 0) {
+            entry->count++;
+            break;
+        }
+        if (probe == CALLER_SLOTS - 1) {
+            g_callers_dropped++;
+        }
+    }
+    LeaveCriticalSection(&g_heap_lock);
+}
+
+static void note_alloc(HANDLE heap, SIZE_T size)
+{
+    int slot = heap_slot(heap);
+    if (slot < 0) {
+        InterlockedIncrement(&g_heap_untracked);
+        return;
+    }
+    raise_peak(&g_heap_peak[slot], InterlockedExchangeAdd(&g_heap_live[slot], (LONG)size) + (LONG)size);
+    raise_peak(&g_peak_total, InterlockedExchangeAdd(&g_live_total, (LONG)size) + (LONG)size);
+    if (g_heap_recording) {
+        InterlockedIncrement(&g_frame_allocs);
+        InterlockedExchangeAdd(&g_frame_alloc_bytes, (LONG)size);
+        note_caller(size);
+    }
+}
+
+static void note_free(HANDLE heap, SIZE_T size)
+{
+    int slot = heap_slot(heap);
+    if (slot < 0) {
+        InterlockedIncrement(&g_heap_untracked);
+        return;
+    }
+    InterlockedExchangeAdd(&g_heap_live[slot], -(LONG)size);
+    InterlockedExchangeAdd(&g_live_total, -(LONG)size);
+    if (g_heap_recording) {
+        InterlockedIncrement(&g_frame_frees);
+        InterlockedExchangeAdd(&g_frame_free_bytes, (LONG)size);
+    }
+}
+
+static LPVOID WINAPI hook_heap_alloc(HANDLE heap, DWORD flags, SIZE_T size)
+{
+    LPVOID block = HeapAlloc(heap, flags, size);
+    if (block) {
+        note_alloc(heap, size);
+    }
+    return block;
+}
+
+static BOOL WINAPI hook_heap_free(HANDLE heap, DWORD flags, LPVOID block)
+{
+    SIZE_T size = block ? HeapSize(heap, 0, block) : (SIZE_T)-1;
+    BOOL ok = HeapFree(heap, flags, block);
+    if (ok && block && size != (SIZE_T)-1) {
+        note_free(heap, size);
+    }
+    return ok;
+}
+
+// Counted as one free and one allocation, whether or not the block moves.
+static LPVOID WINAPI hook_heap_realloc(HANDLE heap, DWORD flags, LPVOID block, SIZE_T size)
+{
+    SIZE_T old_size = block ? HeapSize(heap, 0, block) : (SIZE_T)-1;
+    LPVOID moved = HeapReAlloc(heap, flags, block, size);
+    if (moved) {
+        if (old_size != (SIZE_T)-1) {
+            note_free(heap, old_size);
+        }
+        note_alloc(heap, size);
+    }
+    return moved;
+}
+
+// Counts calls to an import, then jumps to the real function, so no argument list is needed.
+#define COUNTED_IMPORT(name, counter)                                          \
+    static void *g_real_##name = NULL;                                         \
+    static __declspec(naked) void counted_##name(void)                         \
+    {                                                                          \
+        __asm lock inc dword ptr [counter] __asm jmp dword ptr [g_real_##name] \
+    }
+
+#pragma optimize("", on)
+
+COUNTED_IMPORT(D3DXCreateTextureFromFileInMemoryEx, g_textures)
+COUNTED_IMPORT(D3DXCreateTexture, g_textures)
+COUNTED_IMPORT(D3DXLoadSurfaceFromFileInMemory, g_textures)
+COUNTED_IMPORT(CreateFileA, g_file_opens)
+COUNTED_IMPORT(CreateFileW, g_file_opens)
+COUNTED_IMPORT(ReadFile, g_file_reads)
+COUNTED_IMPORT(CreateThread, g_threads)
+
+static void patch_heap_imports(void)
+{
+    InitializeCriticalSection(&g_heap_lock);
+    int heap_ok = patch_import("KERNEL32.dll", "HeapAlloc", hook_heap_alloc, NULL) &&
+                  patch_import("KERNEL32.dll", "HeapFree", hook_heap_free, NULL) &&
+                  patch_import("KERNEL32.dll", "HeapReAlloc", hook_heap_realloc, NULL);
+    log_line(heap_ok ? "heap imports replaced" : "heap imports NOT all found");
+
+#define PATCH_COUNTED(dll, name) \
+    if (!patch_import(dll, #name, counted_##name, &g_real_##name)) log_line("import not found: %s", #name)
+    PATCH_COUNTED("d3dx9_43.dll", D3DXCreateTextureFromFileInMemoryEx);
+    PATCH_COUNTED("d3dx9_43.dll", D3DXCreateTexture);
+    PATCH_COUNTED("d3dx9_43.dll", D3DXLoadSurfaceFromFileInMemory);
+    PATCH_COUNTED("KERNEL32.dll", CreateFileA);
+    PATCH_COUNTED("KERNEL32.dll", CreateFileW);
+    PATCH_COUNTED("KERNEL32.dll", ReadFile);
+    PATCH_COUNTED("KERNEL32.dll", CreateThread);
+#undef PATCH_COUNTED
+}
+
+// Called on the main thread when a trace starts recording.
+static void start_heap_recording(void)
+{
+    if (!g_heap_rows || !g_callers) {
+        return;
+    }
+    InterlockedExchange(&g_frame_allocs, 0);
+    InterlockedExchange(&g_frame_frees, 0);
+    InterlockedExchange(&g_frame_alloc_bytes, 0);
+    InterlockedExchange(&g_frame_free_bytes, 0);
+    g_last_textures = g_textures;
+    g_last_file_opens = g_file_opens;
+    g_last_file_reads = g_file_reads;
+    g_last_threads = g_threads;
+    g_heap_recording = 1;
+    log_line("heap recording started: live %ld bytes, peak %ld", g_live_total, g_peak_total);
+}
+
+// Called once per recorded trace frame, with the trace's row index.
+static void record_heap_row(unsigned long index, unsigned long game_frame, long stage)
+{
+    if (!g_heap_recording) {
+        return;
+    }
+    HeapRow *row = &g_heap_rows[index];
+    row->game_frame = game_frame;
+    row->stage = stage;
+    row->allocs = (unsigned long)InterlockedExchange(&g_frame_allocs, 0);
+    row->frees = (unsigned long)InterlockedExchange(&g_frame_frees, 0);
+    row->alloc_bytes = (unsigned long)InterlockedExchange(&g_frame_alloc_bytes, 0);
+    row->free_bytes = (unsigned long)InterlockedExchange(&g_frame_free_bytes, 0);
+    row->live_bytes = (unsigned long)g_live_total;
+    row->peak_bytes = (unsigned long)g_peak_total;
+    LONG textures = g_textures, opens = g_file_opens, reads = g_file_reads, threads = g_threads;
+    row->textures = (unsigned long)(textures - g_last_textures);
+    row->file_opens = (unsigned long)(opens - g_last_file_opens);
+    row->file_reads = (unsigned long)(reads - g_last_file_reads);
+    row->threads = (unsigned long)(threads - g_last_threads);
+    g_last_textures = textures;
+    g_last_file_opens = opens;
+    g_last_file_reads = reads;
+    g_last_threads = threads;
+}
+
+static void finish_heap_recording(unsigned long rows)
+{
+    if (!g_heap_recording) {
+        return;
+    }
+    g_heap_recording = 0;
+    for (LONG i = 0; i < g_heap_count; i++) {
+        log_line("heap %ld (%p): live %ld bytes, peak %ld", i, g_heaps[i], g_heap_live[i], g_heap_peak[i]);
+    }
+    log_line("heaps total: live %ld bytes, peak %ld; calls on untracked heaps %ld", g_live_total,
+             g_peak_total, g_heap_untracked);
+
+    HANDLE file = CreateFileA(g_heap_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD written = 0;
+    if (file != INVALID_HANDLE_VALUE) {
+        WriteFile(file, g_heap_rows, rows * (DWORD)sizeof(HeapRow), &written, NULL);
+        CloseHandle(file);
+    }
+    log_line("heap rows written: %lu frames, %lu bytes, %s", rows, written, g_heap_path);
+
+    // One line per entry: stage size count caller0 ... callerN, addresses in hex.
+    file = CreateFileA(g_callers_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file != INVALID_HANDLE_VALUE) {
+        EnterCriticalSection(&g_heap_lock);
+        for (unsigned long i = 0; i < CALLER_SLOTS; i++) {
+            const CallerEntry *entry = &g_callers[i];
+            if (!entry->count) {
+                continue;
+            }
+            char line[256];
+            int length = _snprintf(line, sizeof(line) - 1, "%ld %lu %lu", entry->stage, entry->size, entry->count);
+            for (int j = 0; j < CALLER_DEPTH; j++) {
+                length += _snprintf(line + length, sizeof(line) - 1 - length, " %08lx", entry->callers[j]);
+            }
+            line[length++] = '\n';
+            WriteFile(file, line, (DWORD)length, &written, NULL);
+        }
+        LeaveCriticalSection(&g_heap_lock);
+        CloseHandle(file);
+    }
+    log_line("heap callers written: %lu entries, %lu dropped, %s", g_callers_used, g_callers_dropped,
+             g_callers_path);
 }
 
 // Decides on frames where the game advanced, not on the empty frames during loading.
@@ -453,6 +771,7 @@ static void finish_trace(void)
         CloseHandle(file);
     }
     log_line("trace written: %lu frames, %lu bytes, %s", g_shared->trace_count, written, g_trace_path);
+    finish_heap_recording(g_shared->trace_count);
     g_trace_state = TRACE_OFF;
     g_shared->trace_done = 1;
 }
@@ -473,6 +792,7 @@ static int update_trace(unsigned long *input)
         g_shared->trace_count = 0;
         g_trace_state = TRACE_RECORDING;
         log_line("trace started at frame %lu", g_shared->frame);
+        start_heap_recording();
     }
     if (g_trace_state != TRACE_RECORDING) {
         return 0;
@@ -508,6 +828,7 @@ static int update_trace(unsigned long *input)
     }
     row->item_count = g_trace_item_count;
     row->item_hash = g_trace_item_hash;
+    record_heap_row(index, row->game_frame, row->stage);
 
     *input = row->input;
     g_trace_last_input = row->input;
@@ -631,6 +952,15 @@ static void handle_restart(void)
             g_trace_ask_frame = g_shared->frame;
         } else {
             log_line("no memory for the trace");
+        }
+        if (g_trace_rows && g_shared->heap_stats && !g_heap_rows) {
+            g_heap_rows = (HeapRow *)VirtualAlloc(NULL, g_shared->trace_frames * sizeof(HeapRow),
+                                                  MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            g_callers = (CallerEntry *)VirtualAlloc(NULL, CALLER_SLOTS * sizeof(CallerEntry),
+                                                    MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+            if (!g_heap_rows || !g_callers) {
+                log_line("no memory for heap recording");
+            }
         }
     }
     *(volatile LONG *)ADDR_NEXT_MODE = GAME_MODE_RESTART;
@@ -884,8 +1214,9 @@ static void install(void)
         return;
     }
     log_line("game checks passed");
+    patch_heap_imports();
 
-    if (patch_import("KERNEL32.dll", "CreateMutexA", hook_create_mutex)) {
+    if (patch_import("KERNEL32.dll", "CreateMutexA", hook_create_mutex, NULL)) {
         log_line("CreateMutexA import replaced");
     } else {
         log_line("CreateMutexA import NOT found, so only one copy can run");

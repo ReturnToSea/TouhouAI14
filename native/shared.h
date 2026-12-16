@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 9
+#define SHARED_VERSION 10
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -70,6 +70,9 @@ typedef struct {
     volatile unsigned long ai_hidden;
     volatile unsigned long ai_grid;
     volatile unsigned long ai_decisions; // set by the hook
+    // Set by Python before asking for a trace. The trace then also records heap use and
+    // outside activity each frame, plus which game code allocates. A measurement only.
+    volatile unsigned long heap_stats;
 } SharedBlock;
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.
@@ -102,5 +105,22 @@ typedef struct {
     unsigned long item_count;
     unsigned long item_hash;
 } TraceRow;
+
+// One frame of heap measurement, recorded alongside a trace. tools/pc/heap_report.py has to
+// match this. Counts are for this frame only, except live_bytes and peak_bytes.
+typedef struct {
+    unsigned long game_frame;
+    long stage;
+    unsigned long allocs; // HeapAlloc, and HeapReAlloc to a new block, from the game
+    unsigned long frees;
+    unsigned long alloc_bytes;
+    unsigned long free_bytes;
+    unsigned long live_bytes; // all the game's heaps together
+    unsigned long peak_bytes; // highest live_bytes since the game started
+    unsigned long textures;   // D3DX texture and surface loads
+    unsigned long file_opens; // CreateFileA and CreateFileW
+    unsigned long file_reads; // ReadFile
+    unsigned long threads;    // CreateThread
+} HeapRow;
 
 #endif
