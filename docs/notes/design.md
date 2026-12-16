@@ -63,6 +63,20 @@ Lives aren't an input, since every episode ends at the first death. The bomb cou
 | Power increase | small: full power worth about 10 seconds of survival | the same |
 | Section clear | none: the episode is cut off, and the network's own value estimate stands in for the rest | a bonus for beating the boss, which really ends the stage |
 
+**Starting sizes, agreed 2026-12-16** from the step 1 measurements (scripted player, see the log):
+
+| Part | Enemy sections (1, 3) | Midboss (2) | Boss (4) |
+|---|---|---|---|
+| Damage | damage / 100: about 65-100 per section | about 160 | about 450 |
+| Survival | 0.01 per frame, about 24 per section | — | — |
+| Phase beaten | — | 5, plus up to 10 for the share of the time limit left | the same |
+| Spell card survived to its timeout | — | 3 | the same |
+| Death | -34 (15 s at this section's measured damage rate, 3.8 a frame) | -100 (15 s at about 11 a frame) | -100 |
+| Power | 0.02 per unit (power 100 to 400): full power worth 6, Stage 1 gives about 2-3.5 | the same | the same |
+| Beating the boss | — | — | +20 |
+
+Resulting shares: damage about 80% of the reward in the enemy sections and 85-90% in the boss fights; survival about 20% in the enemy sections; bonuses about 10% in the boss fights; power 1-4%. All starting values, to tune from the death, damage and clear-rate curves.
+
 **Why the boss sections differ:** the damage needed to beat a boss is the same however fast it's done (about 43,000 for the Stage 1 boss), so a per-frame survival reward there would pay the AI to deal damage slowly and finish each phase just before its time runs out. The enemy sections run on the stage's own clock, so they can't be stretched. The bonuses keep the order: beat a phase fast > beat it slowly > survive a spell card's timeout > die. A non-spell that times out isn't paid, since it means the AI didn't deal enough damage.
 
 **Why death is enough to keep it alive in boss fights:** death ends the episode, so it costs the penalty plus every reward the AI would have earned within the time it looks ahead. A penalty too small invites trading lives for damage; too large, and early training can settle on hiding and letting phases time out. So it starts at 10-20 seconds of damage, and the damage and survival curves decide whether it moves.
