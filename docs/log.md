@@ -4,6 +4,16 @@ Newest first.
 
 ## 2026-12-16
 
+### Installed PyTorch, and checked the hook's network matches it
+
+- **Python environment:** `.venv` inside the project, gitignored. PyTorch 2.14.1 with CUDA 13.0 (this GPU generation needs CUDA 12.8 or newer). It sees the RTX 5070 Ti with 16 GB, and a test calculation on it worked. Nothing was installed system-wide.
+- **Activation: tanh, with ReLU as a setting on both sides** (decided). A large study of PPO choices (*What Matters in On-Policy Reinforcement Learning?*, 2021) found tanh somewhat better than ReLU for small networks reading lists of numbers, though on physics control tasks, not games, and by a modest margin. Tanh vs ReLU can join the later comparison round.
+- **The network moved to `native/net.c`,** shared by the hook and a test program (`native/build/net_test.exe`) built with the same flags (`/arch:AVX2 /fp:fast`), so the test checks the code that runs in the game. `tools/train/net.py` has the same networks in PyTorch, and writes weights in the block layout defined in `native/net.h`, which is also the layout the shared memory will use.
+- **Verified:** `tools/train/check_net.py` ran 5 cases (both activations, PyTorch's starting weights and larger ones, normal and large inputs, half the inputs zeroed like empty bullet slots), 20,000 input vectors each, against PyTorch on the CPU and on the GPU. In every case the sampled action and the most likely action were the same for all vectors. The largest output difference was 0.000017 on outputs as large as 39, and the largest log-probability difference 0.000014, which changes PPO's probability ratio by 0.0014%, against its 20% clip. Bit-for-bit equality isn't expected: the additions happen in a different order on each side.
+- **Not tested yet:** inputs recorded from the real game. The input vector is being redesigned, so that check comes when the new inputs are built.
+- **The C library's `tanhf` halved the speed:** 61,370 frames/s with 12 copies, `nosound` and the 128-unit network, against 119,220 with the old stand-in. The hook now uses tanh as a rational function (the coefficients the Eigen library uses), measured at most 0.0000004 from true tanh across all inputs, in a separate loop the compiler can do 8 at a time. **Speed back to 119,658 frames/s,** and the C/PyTorch check gave the same results as with `tanhf`.
+- **A job runner race,** seen once: one control job's runner started twice, and the second marked the job failed with "file already exists", while the first finished normally and wrote its results. To look into before a watchdog relies on job status.
+
 ### Agreed the environment and training design
 
 Written up in [`docs/notes/design.md`](notes/design.md): what the AI sees, rewards, episodes and starts, how data and weights move, evaluation. Decisions made in discussion:

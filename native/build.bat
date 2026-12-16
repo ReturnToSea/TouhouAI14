@@ -18,10 +18,14 @@ set FLAGS=/nologo /W4 /O2 /MT /Fobuild\ /Fdbuild\
 cl %FLAGS% launch.c /Febuild\launch.exe /link kernel32.lib
 if errorlevel 1 exit /b 1
 
-cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c
+rem The networks get the same flags in the hook and in net_test, so the test checks the same code.
+cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c net.c
 if errorlevel 1 exit /b 1
 
-cl %FLAGS% /LD hook.c region.c build\ai.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
+cl %FLAGS% /LD hook.c region.c build\ai.obj build\net.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
+if errorlevel 1 exit /b 1
+
+cl %FLAGS% net_test.c build\net.obj /Febuild\net_test.exe
 if errorlevel 1 exit /b 1
 
 echo build ok

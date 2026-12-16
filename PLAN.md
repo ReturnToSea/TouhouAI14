@@ -28,6 +28,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] Restart speed measured: about 36 ms at full speed, correct game state every time
 - [x] 12-copy speed measured: about 124,000 real frames/s with no AI, about 104,000 with the 128-unit test network deciding every frame
 - [ ] **Copy freezing at startup** — one of 20 copies froze at frame 195 once, cause unknown. Launch 12 copies repeatedly and read the log of any that freeze
+- [ ] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog
 - [ ] **Watchdog** — detect a crashed or frozen copy by its frame counter, and restart it
 - [ ] **Memory leak check** — memory rose about 3 MB over 200 restarts. Run many thousands and track it over time
 - [ ] **One-hour unattended run** — 12 copies, with restarts, no one at the PC
@@ -35,10 +36,10 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 ### Training infrastructure
 
-- [ ] **Python + PyTorch with GPU support** — not installed yet (confirmed 2026-12-16, checked 3.12/3.11/3.9)
+- [x] **Python + PyTorch with GPU support** (2026-12-16): `.venv` in the project (gitignored), PyTorch 2.14.1 with CUDA 13.0, sees the RTX 5070 Ti
 - [ ] **Shared memory layout** for weights going out to each game copy, and training data coming back
 - [ ] **The hook's own random number generator** for picking actions — must not touch the game's RNG, or it changes gameplay
-- [ ] **Network in C verified to match PyTorch exactly** — same input gives the same output, tested directly. The test network's placeholder activation needs replacing first
+- [x] **Network in C matches PyTorch** (2026-12-16, `tools/train/check_net.py`): 5 cases × 20,000 inputs, against PyTorch on CPU and GPU. The same sampled and most likely action every time; output differences at most 0.00002 on outputs up to 39 (float rounding). tanh, with ReLU as a setting on both sides. The C library's `tanhf` halved the 12-copy frame rate (61,370 frames/s), so the hook uses a rational tanh accurate to 4e-7: 119,658 frames/s, the same as the old stand-in
 - [x] A stand-in test network already runs in the hook (`native/ai.c`), in C with AVX2, with random weights, on every real game frame
 
 ### Environment (phase 3)

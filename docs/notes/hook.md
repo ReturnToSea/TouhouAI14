@@ -130,6 +130,9 @@ All of these go through the same shared memory block.
 | `tools/pc/compare_traces.py` | Compares traces frame by frame. Ignores `rng_a`, which doesn't affect gameplay |
 | `tools/pc/profile_report.py` | Summarizes a profile, using the Ghidra function list |
 | `tools/pc/heap_report.py` | Summarizes a heap measurement: size by stage, outside activity, and which game functions allocate during play |
+| `tools/pc/speedtest.ps1`, `tools/pc/speed_report.py` | Multi-copy speed test: launches N muted copies, takes each to Stage 1, speeds them up together, then summarizes real frames per second over the seconds when every copy was playing |
+| `native/net.c`, `native/net_test.exe` | The policy and value networks, shared by the hook and a test program built with the same flags. The test program runs them on inputs from a file |
+| `tools/train/net.py`, `tools/train/check_net.py` | The same networks in PyTorch, the weight block writer (layout in `native/net.h`), and the check that C and PyTorch agree. Run with `.venv\Scripts\python` |
 | `tools/pc/check_snapshot.py` | Checks a snapshot test trace: every replay against the first pass, and the run as played against a trace without snapshots |
 | `tools/pc/read_state.py` | Read-only logger, for checking the memory map against the live game |
 

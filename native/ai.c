@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "ai.h"
+#include "net.h"
 
 // Game addresses, for th14.exe v1.00b. See docs/notes/th14-map.md.
 #define ADDR_PLAYER_PTR 0x4DB67C
@@ -72,13 +73,6 @@
 #define READ_FLOAT(address) (*(volatile float *)(address))
 #define READ_PTR(address) (*(BYTE *volatile *)(address))
 
-typedef struct {
-    int inputs, hidden, outputs;
-    float *weights_1, *bias_1; // inputs -> hidden
-    float *weights_2, *bias_2; // hidden -> hidden
-    float *weights_3, *bias_3; // hidden -> outputs
-} Network;
-
 // One stored step, for learning later. Followed by the inputs.
 typedef struct {
     int action;
@@ -94,7 +88,7 @@ static unsigned long g_rollout_index = 0;
 static int g_inputs = 0;
 static int g_use_grid = 0;
 static unsigned int g_random_state = 0x9E3779B9u;
-static float *g_hidden_a = NULL, *g_hidden_b = NULL;
+static float *g_scratch = NULL;
 static float g_item_inputs[ITEMS_KEPT * ITEM_FEATURES];
 static unsigned long g_item_counter = 0;
 
@@ -126,19 +120,10 @@ static void fill_weights(float *weights, size_t count, float scale)
     }
 }
 
+// Random weights, until training sends real ones.
 static int network_create(Network *net, int inputs, int hidden, int outputs)
 {
-    net->inputs = inputs;
-    net->hidden = hidden;
-    net->outputs = outputs;
-    net->weights_1 = aligned_floats((size_t)inputs * hidden);
-    net->bias_1 = aligned_floats(hidden);
-    net->weights_2 = aligned_floats((size_t)hidden * hidden);
-    net->bias_2 = aligned_floats(hidden);
-    net->weights_3 = aligned_floats((size_t)hidden * outputs);
-    net->bias_3 = aligned_floats(outputs);
-    if (!net->weights_1 || !net->bias_1 || !net->weights_2 || !net->bias_2 || !net->weights_3 ||
-        !net->bias_3) {
+    if (!net_create(net, inputs, hidden, outputs, NET_ACTIVATION_TANH)) {
         return 0;
     }
     fill_weights(net->weights_1, (size_t)inputs * hidden, 1.0f / sqrtf((float)inputs));
@@ -150,36 +135,6 @@ static int network_create(Network *net, int inputs, int hidden, int outputs)
     return 1;
 }
 
-static void dense_tanh(const float *weights, const float *bias, const float *in, int in_count,
-                       float *out, int out_count)
-{
-    for (int o = 0; o < out_count; o++) {
-        const float *row = weights + (size_t)o * in_count;
-        float sum = bias[o];
-        for (int i = 0; i < in_count; i++) {
-            sum += row[i] * in[i];
-        }
-        // A cheap, smooth stand-in for tanh, with the same shape and the same kind of cost
-        // as the fast approximation a real version would use.
-        float clipped = sum > 3.0f ? 3.0f : (sum < -3.0f ? -3.0f : sum);
-        out[o] = clipped * (27.0f + clipped * clipped) / (27.0f + 9.0f * clipped * clipped);
-    }
-}
-
-static void network_run(const Network *net, const float *inputs, float *outputs)
-{
-    dense_tanh(net->weights_1, net->bias_1, inputs, net->inputs, g_hidden_a, net->hidden);
-    dense_tanh(net->weights_2, net->bias_2, g_hidden_a, net->hidden, g_hidden_b, net->hidden);
-    for (int o = 0; o < net->outputs; o++) {
-        const float *row = net->weights_3 + (size_t)o * net->hidden;
-        float sum = net->bias_3[o];
-        for (int i = 0; i < net->hidden; i++) {
-            sum += row[i] * g_hidden_b[i];
-        }
-        outputs[o] = sum;
-    }
-}
-
 int ai_init(int hidden, int use_grid)
 {
     g_use_grid = use_grid;
@@ -188,13 +143,12 @@ int ai_init(int hidden, int use_grid)
         !network_create(&g_critic, g_inputs, hidden, 1)) {
         return 0;
     }
-    g_hidden_a = aligned_floats(hidden);
-    g_hidden_b = aligned_floats(hidden);
+    g_scratch = aligned_floats(2 * (size_t)hidden);
     g_step_size = sizeof(StepHeader) + (size_t)g_inputs * sizeof(float);
     g_rollout = (BYTE *)VirtualAlloc(NULL, g_step_size * ROLLOUT_STEPS, MEM_COMMIT | MEM_RESERVE,
                                      PAGE_READWRITE);
     memset(g_item_inputs, 0, sizeof(g_item_inputs));
-    return g_hidden_a && g_hidden_b && g_rollout;
+    return g_scratch && g_rollout;
 }
 
 // Keeps the count closest entries at the front of the arrays, using a partial quickselect.
@@ -361,34 +315,6 @@ static void build_inputs(float *inputs)
     memcpy(cursor, g_item_inputs, sizeof(g_item_inputs));
 }
 
-// Samples an action from the outputs, and returns the log of its probability.
-static int sample_action(const float *logits, float *log_probability)
-{
-    float best = logits[0];
-    for (int i = 1; i < ACTIONS; i++) {
-        if (logits[i] > best) {
-            best = logits[i];
-        }
-    }
-    float probabilities[ACTIONS];
-    float total = 0.0f;
-    for (int i = 0; i < ACTIONS; i++) {
-        probabilities[i] = expf(logits[i] - best);
-        total += probabilities[i];
-    }
-    float pick = random_unit() * total;
-    int action = ACTIONS - 1;
-    for (int i = 0; i < ACTIONS; i++) {
-        pick -= probabilities[i];
-        if (pick <= 0.0f) {
-            action = i;
-            break;
-        }
-    }
-    *log_probability = logf(probabilities[action] / total);
-    return action;
-}
-
 unsigned long ai_step(void)
 {
     static const unsigned long DIRECTIONS[9] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
@@ -399,9 +325,9 @@ unsigned long ai_step(void)
     float logits[ACTIONS];
 
     build_inputs(inputs);
-    network_run(&g_actor, inputs, logits);
-    network_run(&g_critic, inputs, &header->value);
-    header->action = sample_action(logits, &header->log_probability);
+    net_run(&g_actor, inputs, logits, g_scratch);
+    net_run(&g_critic, inputs, &header->value, g_scratch);
+    header->action = net_sample(logits, ACTIONS, random_unit(), &header->log_probability);
     header->reward = 0.0f;
 
     g_rollout_index = (g_rollout_index + 1) % ROLLOUT_STEPS;
