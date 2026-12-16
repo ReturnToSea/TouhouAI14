@@ -1,12 +1,21 @@
-// The network that decides each game frame. See ai.c.
+// The network that decides, inside the game. See ai.c.
 
 #ifndef AI_H
 #define AI_H
 
-// Returns 0 if there isn't enough memory. hidden is the size of each hidden layer.
-int ai_init(int hidden, int use_grid);
+#include "observe.h"
 
-// Builds inputs from game memory, runs the networks, stores the step, and returns the keys.
-unsigned long ai_step(void);
+// Returns 0 if there isn't enough memory. hidden is the size of each hidden layer; bullets and
+// flags (OBS_*) choose what the AI sees.
+int ai_init(int hidden, int bullets, unsigned flags);
+
+// Builds what the AI sees, runs the networks, stores the step, and returns the keys to press.
+unsigned long ai_step(int section, long section_frames);
+
+int ai_input_count(void);
+const ObsLayout *ai_layout(void);
+
+// The inputs of the latest step, and the positions they were built from.
+const float *ai_last_inputs(ObsInfo *info);
 
 #endif

@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 12
+#define SHARED_VERSION 13
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -95,7 +95,29 @@ typedef struct {
     volatile unsigned long snap_test_len;
     volatile unsigned long snap_test_repeats;
     volatile unsigned long snap_test_alternate; // 1: every other restore copies everything
+    // What the AI sees. Set by Python before the AI starts; 0 gives the agreed baseline.
+    volatile unsigned long ai_bullets; // bullets in the list, 0 for the default 64
+    volatile unsigned long ai_flags;   // OBS_* bits, see observe.h
+    // The section being played (0 to 3). The hook notes the game frame it changed at.
+    volatile unsigned long ai_section;
+    // Debug dump: when the game frame reaches ai_dump_frame, the hook writes the AI's inputs to a
+    // file next to the log, sets ai_dump_done to that frame, and holds the game there until
+    // Python changes ai_dump_frame (to the next frame to dump, or 0).
+    volatile unsigned long ai_dump_frame;
+    volatile unsigned long ai_dump_done;
 } SharedBlock;
+
+// Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.
+typedef struct {
+    unsigned long magic; // "TOBS"
+    unsigned long version;
+    long game_frame;
+    unsigned long total, bullet_count, flags;
+    float player_x, player_y, player_radius;
+    long player, section, bullets, summary, lookahead, lasers, enemies, boss, items, grid;
+} InputsDumpHeader;
+#define INPUTS_DUMP_MAGIC 0x53424F54ul
+#define INPUTS_DUMP_VERSION 1
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.
 typedef struct {

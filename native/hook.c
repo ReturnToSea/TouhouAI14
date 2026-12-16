@@ -164,6 +164,7 @@ static int g_profile_started = 0;
 static char g_profile_path[MAX_PATH] = "";
 static char g_heap_path[MAX_PATH] = "";
 static char g_callers_path[MAX_PATH] = "";
+static char g_log_path[MAX_PATH] = "";
 
 static void log_line(const char *format, ...)
 {
@@ -195,6 +196,7 @@ static void open_log(void)
         _snprintf(g_profile_path, sizeof(g_profile_path) - 1, "%s.profile", path);
         _snprintf(g_heap_path, sizeof(g_heap_path) - 1, "%s.heap", path);
         _snprintf(g_callers_path, sizeof(g_callers_path) - 1, "%s.heapcallers", path);
+        _snprintf(g_log_path, sizeof(g_log_path) - 1, "%s", path);
     }
 }
 
@@ -675,16 +677,48 @@ static void finish_heap_recording(unsigned long rows)
              g_callers_path);
 }
 
+// Writes the AI's latest inputs to <log>.inputs-<frame>, for checking against a screenshot.
+static void dump_inputs(long game_frame)
+{
+    ObsInfo info;
+    const float *inputs = ai_last_inputs(&info);
+    const ObsLayout *l = ai_layout();
+    if (!inputs || !g_log_path[0]) {
+        return;
+    }
+    InputsDumpHeader h = {INPUTS_DUMP_MAGIC, INPUTS_DUMP_VERSION, info.game_frame, (unsigned long)l->total,
+                          (unsigned long)l->bullet_count, g_shared->ai_flags | (g_shared->ai_grid ? OBS_GRID : 0),
+                          info.player_x, info.player_y, info.player_radius,
+                          l->player, l->section, l->bullets, l->summary, l->lookahead, l->lasers,
+                          l->enemies, l->boss, l->items, l->grid};
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path) - 1, "%s.inputs-%ld", g_log_path, game_frame);
+    path[sizeof(path) - 1] = 0;
+    HANDLE file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
+        log_line("inputs dump: could not create %s", path);
+        return;
+    }
+    DWORD written;
+    WriteFile(file, &h, sizeof(h), &written, NULL);
+    WriteFile(file, inputs, (DWORD)(l->total * sizeof(float)), &written, NULL);
+    CloseHandle(file);
+}
+
 // Decides on frames where the game advanced, not on the empty frames during loading.
 static void update_ai(unsigned long *input)
 {
+    static unsigned long section = 0xFFFFFFFF;
+    static long section_start = 0;
     if (!g_shared->ai_hidden || g_ai_state < 0) {
         return;
     }
     if (g_ai_state == 0) {
-        if (ai_init((int)g_shared->ai_hidden, (int)g_shared->ai_grid)) {
+        unsigned flags = g_shared->ai_flags | (g_shared->ai_grid ? OBS_GRID : 0);
+        if (ai_init((int)g_shared->ai_hidden, (int)g_shared->ai_bullets, flags)) {
             g_ai_state = 1;
-            log_line("AI started: hidden %lu, grid %lu", g_shared->ai_hidden, g_shared->ai_grid);
+            log_line("AI started: hidden %lu, bullets %lu, flags %#x, %d inputs", g_shared->ai_hidden,
+                     g_shared->ai_bullets, flags, ai_input_count());
         } else {
             g_ai_state = -1;
             log_line("AI failed to start");
@@ -695,8 +729,21 @@ static void update_ai(unsigned long *input)
     long game_frame = game_object ? *(volatile LONG *)(game_object + 0x14) : -1;
     if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
         g_ai_last_game_frame = game_frame;
-        g_ai_last_input = ai_step();
+        if (g_shared->ai_section != section) {
+            section = g_shared->ai_section;
+            section_start = game_frame;
+        }
+        g_ai_last_input = ai_step((int)section, game_frame - section_start);
         g_shared->ai_decisions++;
+        unsigned long dump_at = g_shared->ai_dump_frame;
+        if (dump_at && game_frame >= (long)dump_at && g_shared->ai_dump_done != dump_at) {
+            dump_inputs(game_frame);
+            g_shared->ai_dump_done = dump_at;
+            // Holds the game on this frame, so a screenshot shows what the inputs describe.
+            while (g_shared->ai_dump_frame == dump_at) {
+                Sleep(5);
+            }
+        }
     }
     *input = g_ai_last_input;
 }

@@ -31,7 +31,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 12
+SHARED_VERSION = 13
 FIELDS = [
     "magic",
     "version",
@@ -85,6 +85,11 @@ FIELDS = [
     "snap_test_len",
     "snap_test_repeats",
     "snap_test_alternate",
+    "ai_bullets",
+    "ai_flags",
+    "ai_section",
+    "ai_dump_frame",
+    "ai_dump_done",
 ]
 SIGNED_FIELDS = {
     "difficulty",

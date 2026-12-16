@@ -45,7 +45,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 ### Environment (phase 3)
 
 - [x] **Environment and training design agreed** (2026-12-16): [`docs/notes/design.md`](docs/notes/design.md). Decisions every 2 frames; bullets as look-ahead from every bullet + the 64 most threatening + a count of every bullet, all built as settings; an invincible scripted setup pass for section snapshots (fallback for later: set power to a realistic range per section); synchronous updates. The baseline only in v1.0.0; the comparison round of input choices comes in a later version, sized from v1.0.0's learning curves
-- [ ] Observations in C: player (position, focus, invincibility, state), resources (lives, power — bomb count logged only, not used), the nearest ~64 bullets (position, velocity, radius — count to be tuned), lasers (fixed-size list), enemies/boss (position, HP, spell state), nearest items
+- [x] **Observations in C** (2026-12-16, `native/observe.c`): 589 inputs, checked against screenshots and look-ahead recomputed in Python. Lasers, section inputs and boss inputs during a fight still to check
 - [ ] Actions: 8 directions plus stay, focus on/off. Shooting always held. No bomb action exists at all
 - [ ] Rewards: damage dealt (a main component, not a small bonus), a death penalty, a smaller survival reward, stage progress
 - [ ] Episode logic: start at the chosen section with a varied start (see "Starting points" below), end at the first death or on clearing the segment

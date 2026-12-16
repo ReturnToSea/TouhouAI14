@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-16
 
+### Built what the AI sees, checked against screenshots
+
+`native/observe.c` builds the agreed input vector, 589 numbers with the defaults: player (6), section (5), the 64 most threatening bullets (6 each), a count of every bullet by direction and distance band (24), look-ahead (18), the 8 nearest lasers (7 each), the 16 nearest enemies (4 each), the boss (8), and the 8 nearest items (3 each). Bullet count, look-ahead, the summary, ranking by distance and the old density grid are settings (`ai_bullets`, `ai_flags`), so the planned comparison round needs no new code. `ai.c` now only decides; the shared block is at version 13.
+
+**How it was checked:** `tools/pc/check_inputs.py` plays Stage 1 in drawing mode with the AI deciding (random weights, player invincible) and, at chosen frames, has the hook write its inputs to a file and hold the game while a screenshot is taken. `tools/pc/draw_inputs.py` draws the numbers back onto the screenshot. Six frames per run, across the opening enemies, the midboss, the second stretch and the boss's arrival.
+
+- **Verified by eye:** bullets in the list sit on bullet sprites (rings slightly smaller, since hitboxes are smaller than sprites), enemy boxes on every fairy, the boss box on the midboss and on the boss as it arrives, item boxes on items. The boss's "time left" (0.80) matched the game's own timer (19.36 of 24 s).
+- **Movement limits verified:** holding each direction stops the player at x -184 and 184, y 32 and 432, the limits look-ahead assumes.
+- **Look-ahead verified by recomputing it in Python** from the listed bullets: identical in 10 of 12 frames. In the other 2, the hook found a hit from a bullet outside the list of 64, which is expected, since the hook checks every bullet.
+- **A ranking bug, found and fixed through the drawings:** ranking bullets by the time of their closest approach put distant bullets moving away ahead of nearer ones coming in. With the player in a corner, the list missed the wave heading at it. Bullets are now ranked by effective distance: the closest a bullet comes over the next 60 frames, counting each frame of waiting as 4.5 units, the distance the player could move in it. After the fix the list held the front of the wave.
+- **Not checked yet:** lasers (none appeared in Stage 1 in these runs), the section inputs (the episode logic that sets them isn't built), and boss phase inputs during a fight (the random player can't get through the dialogue, since it holds Z).
+
 ### Measured what the inputs and rewards need: speeds, damage, power
 
 `tools/pc/measure_play.py` plays Stage 1 at normal speed with the player invincible (setup only), first holding each of the 16 moves briefly, then playing the stage with a scripted player, recording memory every game frame. Two runs: **track** (moves under the boss, or under the nearest enemy) and **stay** (holds one spot near the bottom middle). Summarized by `tools/pc/measure_report.py`. One run each.

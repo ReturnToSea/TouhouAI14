@@ -1,0 +1,44 @@
+// Builds what the AI sees, from game memory. See docs/notes/design.md, section 2.
+
+#ifndef OBSERVE_H
+#define OBSERVE_H
+
+// Settings that change what's built. Zero values give the agreed baseline.
+#define OBS_NO_LOOKAHEAD 0x1    // look-ahead values all left at 1 (no hit seen)
+#define OBS_NO_SUMMARY 0x2      // the count of every bullet left at 0
+#define OBS_RANK_BY_DISTANCE 0x4 // pick the nearest bullets instead of the most threatening
+#define OBS_GRID 0x8            // add the old 24 x 24 bullet density grid at the end
+
+#define OBS_DEFAULT_BULLETS 64
+#define OBS_MAX_BULLETS 128
+#define OBS_LASERS 8
+#define OBS_ENEMIES 16
+#define OBS_ITEMS 8
+#define OBS_LOOKAHEAD_FRAMES 30
+
+// Where each group starts in the vector, in floats, and how many entries it has.
+typedef struct {
+    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, grid, total;
+    int bullet_count;
+} ObsLayout;
+
+// What the hook knows that isn't in game memory.
+typedef struct {
+    int section;          // 0 to 3
+    long section_frames;  // game frames since the section started
+    int focused;          // the AI's last action had focus on
+} ObsContext;
+
+// Read back alongside a dump, for checking the vector against a screenshot.
+typedef struct {
+    float player_x, player_y, player_radius;
+    long game_frame;
+} ObsInfo;
+
+void observe_layout(int bullets, unsigned flags, ObsLayout *layout);
+
+// Fills `out` (layout->total floats).
+void observe_build(const ObsLayout *layout, unsigned flags, const ObsContext *context, float *out,
+                   ObsInfo *info);
+
+#endif
