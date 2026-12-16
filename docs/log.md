@@ -35,6 +35,10 @@ Newest first.
 - **Damage is divided by 5 while the player is dying or respawning** (player state 0 or 2). **Read**, not seen live (the player was invincible).
 - Damage is also divided by 30 when two spell-card flags are both set (`0x4db534 +0x7c` bits 1 and `0x20`). **Read**; what turns on bit `0x20` isn't mapped.
 
+### Decision: Stage 1 in four sections, all in v1.0.0
+
+After the correction above, Stage 1 is split the way the stage itself is laid out: opening enemies, midboss, second stretch of enemies, boss. All four are in v1.0.0. Sections 1, 2 and 4 end on the boss pointer (enemy manager `+0x5c`) turning on or off, which comes straight from memory. Section 3 ends at a fixed frame before the dialogue, since there's no known dialogue flag. Every section after the first starts from its own snapshots. Reasons: the parts need different skills and rewards, practice goes to the hard parts instead of replaying easy ones, and most stages are likely laid out the same way (not checked beyond Stage 1). Table in `PLAN.md`.
+
 ### 12-copy speed with the new allocator
 
 Rerun of the 12-copy speed test (15 seconds, invincible player, no drawing, sound effects skipped), now with the region allocator, through a new PowerShell version of the test (`tools/pc/speedtest.ps1`, summarized by `tools/pc/speed_report.py`). One run each, so noise is unknown.

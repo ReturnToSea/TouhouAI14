@@ -8,9 +8,20 @@ Marks: `[x]` done, `[ ]` not started, `[~]` partly done.
 
 ## v1.0.0 — ready to run the first training session
 
-**What this version is:** PPO, hybrid setup (the GPU learns; each game copy decides and collects its own data in the hook, on the CPU), a 128-unit network, training on Stage 1's first two sections — the normal enemy corridor, then the midboss fight — Lunatic Reimu A. **Done when:** training clearly beats the baselines (random, standing still, a simple hand-written dodger) across several seeds, with no cheats. The session itself happens after v1.0.0, not as part of it.
+**What this version is:** PPO, hybrid setup (the GPU learns; each game copy decides and collects its own data in the hook, on the CPU), a 128-unit network, training on **all of Stage 1, in four sections: the opening enemies, the midboss, the second stretch of enemies, and the boss**, Lunatic Reimu A. **Done when:** training clearly beats the baselines (random, standing still, a simple hand-written dodger) in every section, across several seeds, with no cheats. The session itself happens after v1.0.0, not as part of it.
 
-**Scope change, 2026-12-16:** v1.0.0 now includes the midboss fight, not just the stage corridor before it — boss training is wanted from the start, not deferred. This pulled in-process memory snapshot/restore forward from a deferred "hardest, most useful" item into a hard requirement, since starting the midboss section means starting *after* its dialogue, which section 1's simple restart-and-warm-up approach can't do.
+**Scope change, 2026-12-16:** v1.0.0 includes boss fights from the start, not deferred. This made in-process memory snapshot/restore a hard requirement, since sections that start mid-stage (after the midboss, after the boss dialogue) can't be reached by a restart alone.
+
+**Sections, decided 2026-12-16** (after finding that the "midboss" the plan meant was the stage boss): Stage 1 splits into the same shape as the stages themselves.
+
+| Section | Game frames (one probe run) | Starts from | Ends (clear) |
+|---|---|---|---|
+| 1. Opening enemies | 0 to about 2,400 | a restart, with varied start | the boss pointer (enemy manager `+0x5c`) becomes nonzero: the midboss arrived |
+| 2. Midboss | about 2,490 to 3,865 | snapshots as the midboss arrives | the boss pointer returns to 0. Beaten and timed out are told apart by the timeout flag |
+| 3. Second stretch of enemies | midboss leaves to the dialogue (about 5,700 to 6,350) | snapshots just after the midboss leaves | a set frame before the dialogue, since the dialogue has no known flag yet |
+| 4. Boss | after the dialogue to the stage clear (about 9,900 to 19,000) | snapshots after the dialogue | the boss's last phase ends and the pointer returns to 0 |
+
+Every section also ends at the first death. Reasons: enemy waves and boss patterns need different skills and rewards; each section gets practice in proportion to its difficulty instead of replaying the easy parts first; and the boss pointer gives exact boundaries from memory. Downsides accepted: four boundaries to build and evaluate, and sections 3 and 4 starting at times that depend on play, which the snapshots handle.
 
 ### Reliability and unattended running
 
@@ -38,7 +49,7 @@ Marks: `[x]` done, `[ ]` not started, `[~]` partly done.
 - [ ] Rewards: damage dealt (a main component, not a small bonus), a death penalty, a smaller survival reward, stage progress
 - [ ] Episode logic: start at the chosen section with a varied start (see "Starting points" below), end at the first death or on clearing the segment
 - [x] **Boss phases mapped against real memory** (2026-12-16, a probe during a trace): one enemy for the whole fight, pointed to by enemy manager `+0x5c`; each life bar is a non-spell plus a spell card, split by an HP threshold in a phase table at enemy `+0x525c`; a phase also ends when its timer reaches its limit, which sets a flag (`0x1000000` at `+0x5244`) so timeouts can be told apart from clears; **spell cards take exactly 1/7 of the damage** (measured ratio 7.0), so a reward based on HP lost needs correcting, or should use damage dealt instead. Details in the log and `docs/notes/th14-map.md`
-- [ ] **Which fight is "section 2" — needs a decision.** The real Stage 1 midboss is at game frames 2,490 to 3,865, inside section 1, with no dialogue. The dialogue that section 2 starts after comes before the **stage boss** (two life bars, four phases), so the plan's "midboss" section is actually the boss fight
+- [x] **Sections decided:** four for Stage 1 (see "Sections" above). The dialogue the old section 2 started after comes before the stage boss, not the midboss
 - [ ] A phase cleared by damage (not by time) hasn't been seen yet; the probe's random player timed out every phase. Check that the threshold path behaves as read before relying on it
 - [ ] Tested with a random policy for thousands of episodes: no crashes, observations checked against screenshots, nothing NaN or out of range
 
@@ -56,9 +67,9 @@ Marks: `[x]` done, `[ ]` not started, `[~]` partly done.
 - [ ] Speed measured with the real inputs in place: look-ahead values, then rewards and learning, added to the current ~104,000 frames/s baseline
 - [ ] Enemy hitbox for player shots found — only needed if damage or look-ahead inputs depend on it
 - [x] **Boss identification, phases and spell-card timing** — see the boss phases item above
-- [ ] Other laser types (infinite, beam, curved) and item type meanings checked — not confirmed either way yet for what appears in sections 1-2; check during trace coverage
+- [ ] Other laser types (infinite, beam, curved) and item type meanings checked — not confirmed either way yet for what appears in Stage 1; check during trace coverage
 
-**Section boundary, resolved 2026-12-16:** there's a dialogue scene before Stage 1's midboss (confirmed visually with a screenshot — portraits and a text box, not just a quiet patch of gameplay). How long it takes to get through it depends on input (tapping vs. holding), so the section cutoff has to land safely *before* it starts, not try to include or skip past it. Two traces with different input patterns both entered the frozen dialogue window by game_frame ~5700–6350, so **the first section ends at a fixed game-frame count safely before that, with margin** — candidate around game_frame 5000, to be set precisely when the episode-end logic is actually built. This keeps the first section as pure, deterministic enemy-dodging content.
+**Dialogue boundary, 2026-12-16:** there's a dialogue scene before Stage 1's **boss** (first written as the midboss: see the log's correction), confirmed with a screenshot. How long it takes depends on input, so section 3 ends at a fixed game frame safely before it starts. Two traces with different inputs both entered the dialogue by game frames ~5,700-6,350, and the probe run's boss appeared at 6,195, so the cutoff needs to be somewhat before 5,700, to be set when the episode-end logic is built.
 
 ### Starting points: in-process memory snapshot/restore
 
@@ -98,16 +109,16 @@ Decided 2026-12-16, after checking the earlier Touhou 7 project (`github.com/Ret
     3. **Snapshot data lives in private hook memory** (`VirtualAlloc`), not the named shared-memory block. Python only triggers take/restore through the existing command-field pattern (same idiom as restart and trace), never reads snapshot bytes directly.
 - [ ] Whether the same boss object persists across all of its own spell cards/phases, or gets destroyed and recreated between them — assumed persistent (matches how HP-bar-per-phase is described, and is the more natural implementation), not yet confirmed
 - [ ] **Multiple snapshots per start point, for variety** — during a one-time setup pass per section, play through a short window (candidate: 5-10 seconds) with some varied movement, and save several snapshots along the way. Each episode picks one at random, giving both position and stage-timing variety from one mechanism. Exact window length and snapshot count still to tune
-- [ ] Section 1's start (stage opening) and section 2's start (right after the midboss dialogue) both get their own set of snapshots, taken this way
+- [ ] Each section's start gets its own set of snapshots, taken this way: the midboss's arrival, the moment it leaves, and right after the boss dialogue (section 1 starts from a restart)
 - [x] The default start (a fresh launch, or a mode-10 restart) still goes to the start of Stage 1 — used once per process, to set up section 1's snapshots in the first place
 - Stage-jump address (`0x4f58a8`) — no longer the plan for starting mid-stage sections; memory snapshot covers that instead. Keep in mind only if some other use for it comes up (e.g. quickly testing a specific later stage)
-- **Considered and rejected for v1.0.0:** replaying from true frame 0 every episode, with invincibility on during the replay and off once AI control begins. Measured cost is only ~0.6s/episode at this depth (first trace: 14,400 frames in 1.3s), so it would work fine for sections 1-2 specifically — but it doesn't generalize, since replay cost grows with how deep a section starts. Building the real snapshot mechanism now, while the stakes of getting it wrong are low, is worth it over building a throwaway shortcut.
+- **Considered and rejected for v1.0.0:** replaying from true frame 0 every episode, with invincibility on during the replay and off once AI control begins. Measured cost is only ~0.6s/episode at this depth (first trace: 14,400 frames in 1.3s), so it would work fine for Stage 1 specifically — but it doesn't generalize, since replay cost grows with how deep a section starts. Building the real snapshot mechanism now, while the stakes of getting it wrong are low, is worth it over building a throwaway shortcut.
 
 ## Not part of v1.0.0
 
 Deferred on purpose, from the plan:
 
 - 256-unit network test, and danger grids after it
-- Section training beyond the midboss — the stage boss, and Stages 2-6 entirely
+- Stages 2-6
 - The no-death ideal goal
 - Anything in "If it doesn't learn" — only relevant once v1.0.0 has actually run
