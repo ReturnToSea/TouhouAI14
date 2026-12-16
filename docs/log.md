@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-16
 
+### v1.0.0 now includes the midboss, and will use in-process memory snapshots
+
+Decided to train the midboss fight as part of v1.0.0, not defer it — "section 2," after the Stage 1 corridor covered in "section 1". Starting section 2 means starting right after its dialogue (see below), which the simple restart-and-warm-up approach used for section 1 can't do on its own.
+
+**Checked the earlier Touhou 7 project** (`github.com/ReturnToSea/touhouAI`) for precedent. Its default episode reset isn't an engine restart at all: it `memcpy`s a frozen snapshot of the entire game state — RNG included — back over the live one, bit-perfect and instant. A separate, rarer "hard reset" (engine-level stage reload, fresh RNG, ~0.2 s) exists alongside it. Decided to copy this two-tier design for TH14.
+
+**Checked directly whether this is feasible here, since the two games' engines could differ.** Read the player/bullet/enemy/laser/item manager pointers (`native/ai.c`'s `ADDR_*` constants) in a live hooked game: identical across 6,000 frames of real play within one process. After a mode-10 restart, every pointer except the enemy manager's had moved to a new heap address. **Conclusion, matching the earlier project's split exactly:** a snapshot is only valid for the exact process it was taken from, and only for as long as that process never calls an engine restart afterward. The practical shape this gives: one long-lived game process per training "slot" (already true — 12 parallel copies) that, once set up, never restarts again; resets go through memory overwrite instead.
+
+**Also surfaced, not yet solved:** Touhou bosses have multiple HP bars, one per spell card/phase, that refill between cards. A naive "HP reaches 0 means the fight is over" check would end section 2's episode after the first card, not the whole midboss fight. There's also a specific risk carried over from the earlier Touhou 7 project: some boss phases there took roughly 1/10th the effective damage of others, for reasons not fully understood at the time. Both need verifying against TH14's actual memory before the section-2 clear condition and reward can be built correctly — added to `PLAN.md`.
+
+**What's not yet known, and is the next task:** the exact memory region(s) a complete snapshot needs to cover (player struct, bullet/enemy/laser/item pools, RNG, score/stage/supervisor state), so a restore doesn't miss or corrupt part of the game state.
+
 ### Found Stage 1's pre-midboss dialogue, and set the first section's boundary
 
 While agreeing the training design for `PLAN.md`'s v1.0.0, training on "the first section of Stage 1" raised a question: does the section's end depend on input, since Touhou games usually have a dialogue before a midboss, and how fast a dialogue gets dismissed depends on how it's pressed through?
