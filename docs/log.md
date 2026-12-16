@@ -4,6 +4,17 @@ Newest first.
 
 ## 2026-12-16
 
+### Agreed the environment and training design
+
+Written up in [`docs/notes/design.md`](notes/design.md): what the AI sees, rewards, episodes and starts, how data and weights move, evaluation. Decisions made in discussion:
+
+- **The AI decides every 2 frames.** A death is easier to trace back to the moves that caused it, and the network costs half as much per frame.
+- **Bullets are seen three ways:** look-ahead values computed from every bullet, the 64 most threatening bullets (ranked by how soon each comes closest), and a count of every bullet by direction and distance. Seeing every bullet as its own input was rejected: about 12,000 inputs, mostly zeros, and harder to learn from. Note: the network runs on the CPU in every copy, so input size costs frames per second, not just GPU time.
+- **Section snapshots come from an invincible scripted setup pass,** with invincibility off for every step the AI trains on. Fallback, if snapshots from the AI's own play don't work out later: set power to a realistic range per section.
+- **Synchronous updates first:** copies pause while the GPU learns. Switch if the idle time turns out large.
+- **Baseline only in v1.0.0.** A round comparing input choices (look-ahead, danger grid, decision rate, bullet count, and others) was considered, and moved to a later version: how long a run needs before learning shows isn't known (an hour or more is plausible), so about 30 runs could take days. v1.0.0's runs record learning curves to size it, and the choices are built as settings so it needs no new code.
+- **Damage reward from the enemy manager's per-frame counters** (`+0x24` and `+0x28`), which the game zeroes at the start of each enemy update and adds every hit to (**read** from `FUN_00422970` and `FUN_004238b0`, not yet checked live). They count damage before the spell-card 1/7 reduction.
+
 ### Correction: the Stage 1 "midboss" in the plan is the stage boss, and the boss fight is now mapped
 
 **Correction.** The dialogue found earlier (from about game frame 5,700 to 6,350 onward) is the one before Stage 1's **boss**, not before the midboss. The real midboss appears at **game frame 2,490 and leaves at 3,865**, with no dialogue, inside what the plan calls section 1 (frames 0 to about 5,000). So:

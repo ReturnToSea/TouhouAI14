@@ -1,0 +1,127 @@
+# Environment and training design (v1.0.0)
+
+**Status: agreed 2026-12-16.** Nothing here is built yet. Choices marked **Decided** were agreed in discussion; numbers such as reward sizes and buffer lengths are starting values, to tune once training runs.
+
+## What's already decided
+
+- PPO, in PyTorch on the GPU. Each game copy runs the network itself, in C inside the hook, and collects its own training data. New weights go out to the copies after each update.
+- One network for all sections, two hidden layers of 128 units, with separate action and value networks (the layout already speed-tested).
+- Actions: 8 directions or stay, focus on or off: 18 actions. Shooting is always held. There is no bomb action.
+- Stage 1 Lunatic Reimu A, in four sections (opening enemies, midboss, second stretch of enemies, boss). Every episode ends at the first death.
+- Damage is a main part of the reward, not a small bonus. No recordings of human play.
+- No cheats during training episodes or evaluation. Invincibility is only for setup passes, never while the AI's steps are recorded.
+
+## 1. When the AI decides
+
+**Decided: every 2 frames, with the action held for both.** The alternatives considered:
+
+- Every frame: the most precise dodging, and it's what the speed test measured (119,000 frames/s with 12 copies and `nosound`). But the AI has to connect a death to moves made 30 to 60 decisions earlier.
+- Every 2 frames (chosen): half as many decisions per second of play, so deaths are connected to moves half as many decisions back, and the network costs half as much per frame. The player moves only a few units a frame (exact speeds not measured yet), so holding an action for 2 frames should lose little precision. Deciding every 2 frames is common in this kind of training.
+- Either way it's one setting in the hook, so it can be changed later. Proposed discount: 0.99 per decision.
+
+## 2. What the AI sees
+
+All positions relative to the player, scaled to about -1 to 1. One input vector, about 600 numbers, built in C each decision.
+
+| Group | Contents | Size |
+|---|---|---|
+| Player | position in the play area, focus, invincibility frames left, state, power | about 8 |
+| Section | which of the 4 sections, one-hot; frames since the section started | 5 |
+| Bullets | the 64 most threatening: position, velocity, hitbox radius, and a present/absent flag; ranked by how soon each comes closest to the player, empty slots zeroed | 64 × 6 |
+| Bullet summary | every bullet, counted by direction (8) and distance band (3) | 24 |
+| Lasers | the nearest 8: position, angle, length, width, and a present flag | 8 × 6 |
+| Enemies | the nearest 16: position, HP as a fraction of max, and a present flag | 16 × 4 |
+| Boss | present, position, HP left in this phase as a fraction, phase time left, spell card or not, invulnerable or not | 7 |
+| Items | the nearest 8: position and a present flag | 8 × 3 |
+| Look-ahead | see below | 18 |
+
+**Decided: bullets are seen three ways, together the baseline.**
+
+- **Look-ahead values, from every bullet:** for each of the 18 actions, how many frames (up to about 30) the player could keep making that move before touching a bullet, if every bullet kept going straight. Expected to help learning the most, because they hand the network the answer to "which moves are safe" instead of making it work that out from deaths. Weakness: curving or accelerating bullets make them wrong, which is why the raw list stays too. The cost hasn't been measured; it gets measured once built.
+- **The 64 most threatening bullets,** for exact positions: threading tight gaps, and correcting where look-ahead is wrong. Ranking by threat instead of distance costs nothing extra, and keeps fast bullets that are still far away.
+- **A count of every bullet** by direction and distance band, so a dense wall past the 64th bullet isn't invisible. Expected to matter least; cheap insurance.
+
+**Why not every bullet as its own input:** a plain network needs a fixed number of inputs, and the game has room for 2,001 bullets (818 seen at once in Stage 1), so it would mean about 12,000 inputs, mostly zeros. The network would also have to learn the same rule separately for every slot. Running a small network on each bullet and pooling the results sees every bullet properly, but costs CPU per bullet on every decision; it stays an upgrade if the AI plateaus because it can't see enough.
+
+**Where the cost lands:** the network runs on the CPU, inside every game copy, for every decision; the GPU only learns. So more inputs cost frames per second as well as training time. Measured so far, inputs are cheap: adding a 576-cell grid to the 406-input test network slowed one copy by about 5 more percentage points (-34% to -39%, at 256 units).
+
+Look-ahead, the summary and the bullet count are all built as settings, so the comparison round planned for after v1.0.0 needs no new code.
+
+Lives aren't an input, since every episode ends at the first death. The bomb count is logged to confirm no bombs are used, but isn't an input.
+
+## 3. Rewards
+
+Per decision, added together:
+
+| Part | Value | Why |
+|---|---|---|
+| Damage dealt | (damage this decision) / 100 | The main signal for shooting. Read from the enemy manager's per-frame damage counters, `+0x24` plus `+0x28`, which the game zeroes at the start of each enemy update and adds every hit to (**read**, not yet checked live). It counts damage before the spell-card 1/7 reduction, so spell cards aren't undervalued. Damage beyond an enemy's remaining HP counts at a quarter, which stops overkill from being farmed. While the player is dying or respawning the game divides damage by 5, but episodes end at the death anyway |
+| Survival | +0.01 per frame | Small, steady pay for staying alive |
+| Death | -5 | Ends the episode. Worth about 500 frames of survival |
+| Boss phase cleared by damage | +2 | A clear by damage, not timeout, told apart by the timeout flag (`0x1000000`) |
+| Section cleared | +5 | Survived to the end of the section |
+
+All the values are starting points. Proposed: watch the share each part contributes during the first runs, and adjust if one swamps the others. The PPO code will also scale rewards by their running spread, a common choice, so only the ratios between parts matter at first.
+
+**Not rewarded:** score, graze and item pickups. Score mixes in things that don't matter for a clear. Power is valued indirectly, since more power means more damage.
+
+## 4. Episodes and sections
+
+| Section | Ends (clear) | Time limit |
+|---|---|---|
+| 1. Opening enemies | boss pointer becomes nonzero | none needed |
+| 2. Midboss | boss pointer back to 0 | none needed; the midboss leaves after its time limit |
+| 3. Second stretch | a set frame before the dialogue | none needed |
+| 4. Boss | boss pointer back to 0 after the last phase | none needed; every phase has a time limit |
+
+Every section also ends at the first death (player state 4). The game itself guarantees each section ends, so no extra time limits are needed.
+
+**Starts:**
+
+- **Section 1:** a restart, then a short warm-up of 0 to 60 frames of random safe movement, as the plan says. The warm-up isn't recorded.
+- **Sections 2 to 4:** each from its own snapshots. **Decided: an invincible scripted setup pass.** At the start of each run, each copy plays Stage 1 once with invincibility on and simple scripted movement (varied by seed), and saves 4 snapshots per section start, a few seconds apart. Invincibility is switched off before any recorded step. Downside: the AI starts each later section with whatever power the scripted pass collected, not what it would have itself. Later, snapshots can be taken from the AI's own runs instead, as the plan says. **If that doesn't work out, the fallback is setting power to a realistic range for each section** before saving, a memory edit to the start state only (decided 2026-12-16).
+- **Variety:** the game's random number state is reseeded from the hook's own random numbers after each restore, so the same snapshot doesn't replay the same bullets. The game does the same thing at a stage start, but this still needs checking with a trace before relying on it.
+- **Snapshot slots:** 16 per copy, of which 12 are used (4 per section for sections 2 to 4).
+
+**Which section a copy plays:** switching to a different snapshot costs a full 20-25 ms copy, while restoring the same one again costs about 1.5 ms. So each copy stays on one section for a block of about 50 episodes before switching, picking a random snapshot within its section each episode (only the pages that differ get copied, so this stays cheap; to measure). To start with, every section gets an equal share of copies. Later, weight toward the sections with the lowest clear rate.
+
+## 5. Moving data between the hook and Python
+
+- **Each copy writes its steps to its own shared-memory buffer:** input vector, action, the action's probability, the value estimate, reward, and whether the episode ended. About 2.5 KB per step.
+- **Decided: synchronous updates first.** Each copy collects a fixed number of steps (about 4,096), then pauses between frames until new weights arrive. Python waits for all 12 copies, runs the PPO update on the GPU (about 50,000 steps per update), writes the new weights and a version number to shared memory, and every copy picks them up and continues. Simple and exactly on-policy. Downside: the copies sit idle during each GPU update. If that turns out to be large, switch to letting copies keep playing on the previous weights, which PPO's clipping tolerates for one update.
+- **Weights:** one shared block, about 100 KB for a 128-unit network, with a version number written last, so a copy never reads half-written weights.
+- **Action sampling** uses the hook's own random numbers, never the game's.
+- **Python 3.12 with GPU PyTorch,** in a virtual environment inside the project folder. Not installed yet.
+
+## 6. What every run records
+
+Survival time, damage dealt and clear rate per section, over the whole run, plus how long each GPU update takes and how long the copies wait for it. The first runs set how long a training run needs before learning shows, which sizes the comparison round below.
+
+## 7. Evaluation
+
+- A separate game copy, playing the most likely action (no exploration), on checkpoints saved regularly.
+- Section 1 from a true stage start with no warm-up, as the real run will be. Sections 2 to 4 from evaluation snapshots that are never used in training.
+- Measured per section: clear rate, frames survived, damage dealt, deaths. The same tests run on the three baselines (random, standing still, a simple hand-written dodger).
+- Done when the AI clearly beats all three baselines in every section, across several seeds.
+
+## 8. Order of building
+
+1. Install Python and PyTorch; check the C network matches PyTorch exactly.
+2. Inputs and rewards in C. Check the damage counters live and the input vector against screenshots.
+3. Section boundaries, setup passes and per-section snapshots; reseeding checked with a trace.
+4. Shared-memory step buffers and weights; a random policy for thousands of episodes with no crashes and nothing out of range.
+5. PPO in Python; the baselines; evaluation.
+6. A short training run on section 1 alone, then all four.
+
+## After v1.0.0: a comparison round
+
+**Decided:** v1.0.0 trains the baseline only. Without knowing how long a run needs before learning shows (an hour or more is plausible), a round of about 30 runs could take days, and comparing variants only helps once the baseline learns at all. Planned for a later version, sized from v1.0.0's learning curves:
+
+- One baseline and one change at a time, at least 3 seeds each, on section 1, with the top few also on the boss section. Then combine the winners and check them together.
+- Candidates: look-ahead off, danger grid added, deciding every 1, 2 or 4 frames, 32, 64 or 128 bullets, ranking by threat or distance, summary off, 128 or 256 units, input scaling on or off.
+
+**Risk accepted:** if the baseline doesn't learn, there's no comparison to say which part is at fault. The plan's rule covers it: check the inputs, rewards and speed first.
+
+## Not in v1.0.0
+
+Danger grids, bigger networks, playing on after a death, taking snapshots from the AI's own runs, and the comparison round above.
