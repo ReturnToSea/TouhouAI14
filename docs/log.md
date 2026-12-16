@@ -4,6 +4,16 @@ Newest first.
 
 ## 2026-12-16
 
+### Found Stage 1's pre-midboss dialogue, and set the first section's boundary
+
+While agreeing the training design for `PLAN.md`'s v1.0.0, training on "the first section of Stage 1" raised a question: does the section's end depend on input, since Touhou games usually have a dialogue before a midboss, and how fast a dialogue gets dismissed depends on how it's pressed through?
+
+**Checked with a trace, then confirmed visually.** A 14,400-frame trace (`tools/pc/th14_control.py trace`) of early Stage 1 showed a stretch of about 4,289 frames (game_frame 5,717 to 10,005) where score stayed completely flat, bullets stayed at 0, and `enemy_count` stayed at a constant 3 — a strong signal of a non-gameplay state, since normal play never looks like that. A second run, with completely different input (a fixed direction held instead of the trace's cycling shoot-and-turn pattern), landed inside the same kind of frozen window by game_frame 6,354. Screenshotting that frame **confirmed it directly:** a dialogue scene, with character portraits and a text box ("あなたは！").
+
+**What this means for training:** the dialogue's length is input-dependent (as expected — how it gets dismissed affects how long it takes), but its *trigger point* looks close to input-independent, since two different input patterns both entered it around the same game-frame count. So **the first section ends at a fixed game-frame count set safely before the dialogue starts**, not at or after it — sidesteps the input-dependent timing question entirely, rather than solving it. Candidate cutoff: around game_frame 5,000, to be set precisely when episode-end logic is actually built. This also means boss identification and spell-card timing aren't needed for v1.0.0 — the first section never reaches the midboss at all.
+
+**Not confirmed:** whether the dialogue's trigger is purely time-scripted or conditional on something else (e.g. clearing a wave of enemies), and there's no known memory flag for "a conversation is active" — nobody had looked at this part of the game before. Noted as still-unmapped in `docs/notes/th14-map.md`.
+
 ### Dropped the Mac/PC split
 
 The project moved from a Mac (code, git, Claude) plus PC (game, hook, training) split, connected over SSH, to coding directly on the PC. The split existed because SSH lands in session 0, which has no desktop, so the game had to be launched through a scheduled-task helper instead.

@@ -214,3 +214,4 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - Which enemy is the boss, and boss phases.
 - Item type meanings.
 - TH14's own systems, such as item cancels.
+- **A conversation/dialogue state.** There's a scripted dialogue scene before Stage 1's midboss (portraits and a text box). Nothing in `game_mode` (`0x4d9648`, see "Restarting a run") seems to flag it — it stayed undocumented because nobody had looked at this part of the game before. **Live:** confirmed with a screenshot during a traced run. Not otherwise mapped: no known flag for "a conversation is active," and whether its *trigger* is purely time-scripted or conditional on something else isn't confirmed, only its rough frame range (see the [log](../log.md)).

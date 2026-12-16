@@ -51,10 +51,10 @@ Marks: `[x]` done, `[ ]` not started, `[~]` partly done.
 - [ ] Normal speed compared against full speed across all six stages (only Stage 1 checked so far)
 - [ ] Speed measured with the real inputs in place: look-ahead values, then rewards and learning, added to the current ~104,000 frames/s baseline
 - [ ] Enemy hitbox for player shots found — only needed if damage or look-ahead inputs depend on it
-- [ ] Boss identification, phases and spell-card timing found — **only blocking if the first section of Stage 1 reaches a midboss or boss**
-- [ ] Other laser types (infinite, beam, curved) and item type meanings checked — **only blocking if they appear in the first section of Stage 1**
+- [ ] Boss identification, phases and spell-card timing found — not needed for v1.0.0, now that the section ends before the midboss (see below)
+- [ ] Other laser types (infinite, beam, curved) and item type meanings checked — not confirmed either way yet for what appears before the cutoff; check during trace coverage
 
-**Open question, not yet resolved:** exactly where "the first section of Stage 1" ends isn't defined. That decides whether the two items above actually block v1.0.0, or can wait for a later version.
+**Section boundary, resolved 2026-12-16:** there's a dialogue scene before Stage 1's midboss (confirmed visually with a screenshot — portraits and a text box, not just a quiet patch of gameplay). How long it takes to get through it depends on input (tapping vs. holding), so the section cutoff has to land safely *before* it starts, not try to include or skip past it. Two traces with different input patterns both entered the frozen dialogue window by game_frame ~5700–6350, so **the first section ends at a fixed game-frame count safely before that, with margin** — candidate around game_frame 5000, to be set precisely when the episode-end logic is actually built. This keeps the first section as pure, deterministic enemy-dodging content.
 
 ### Starting points
 
