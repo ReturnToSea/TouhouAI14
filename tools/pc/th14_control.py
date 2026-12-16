@@ -118,6 +118,7 @@ SKIPS = {
 }
 
 # From the title screen to Lunatic Reimu A. Rank select starts on Normal.
+MENU_READY_FRAME = 300
 START_LUNATIC_REIMU_A = (
     "wait 240; tap z; wait 90; tap down; wait 20; tap down; wait 30; tap z; wait 120;"
     "tap z; wait 90; tap z; wait 240"
@@ -330,6 +331,11 @@ def start_game(hook, skip=""):
     """Goes from the title screen into Lunatic Reimu A, with the player invincible."""
     hook.set("invincible", 1)
     hook.set("skip", parse_skips(skip))
+    # The title menu ignores keys for a while after launch. Starting the script at frame ~32 made the
+    # first Z miss, so the Down presses moved the title cursor to Extra Start. Every run that worked
+    # started at frame 165 or later.
+    while hook.get("frame") < MENU_READY_FRAME:
+        time.sleep(0.05)
     run_script(hook, START_LUNATIC_REIMU_A)
     started = {f: hook.get(f) for f in ("difficulty", "character", "shot", "stage", "player_state")}
     print(f"started: {started}", flush=True)

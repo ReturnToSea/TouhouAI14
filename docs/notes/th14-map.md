@@ -190,7 +190,17 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **`+0x130c`:** radius used for contact with the player, probably. **Inferred.**
 - **`+0x5150` to `+0x515c`:** a box, but it isn't the normal hitbox. It was 0 by 0 for most enemies, and sizes like 280 by 64 for others. **Purpose unknown.**
 - **Hitbox for player shots: unknown.**
-- **Boss:** the manager holds a table of enemy IDs at `+0x5c`, probably used to find bosses. **Inferred.**
+- **Boss:** the enemy manager's `+0x5c` points to the boss enemy, and is 0 when there's no boss. One enemy for the whole fight. **Live:** set when Stage 1's midboss and boss appeared, cleared when they left. The game also uses it for the boss's position. Other slots after it were 0 in Stage 1; `+0xa0` onward are other manager fields, not bosses.
+- **Boss phases** (enemy offsets; **read** from `FUN_004238b0`, `FUN_00421480`, `FUN_0042bf70`, and **live** unless marked):
+  - `+0x525c`: up to 8 phase ends, 16 bytes each: HP threshold, time limit in frames, and two script pointers; -1 when unused. When HP falls to the threshold, HP is set to exactly it and the entry becomes -1.
+  - `+0x14b0`: phase timer, reset at each phase. At the time limit the phase ends as if the threshold had been reached.
+  - `+0x5244` flag `0x1000000`: set when a phase ended on time, cleared when one ends by HP. **Read**; set after every timeout seen.
+  - `+0x5244` flag `0x200000`: set on a frame the enemy took damage.
+  - `+0x517c` bit 1: spell-card damage mode. Damage goes into a pool at `+0x5170`, and HP is set from the pool divided by 7, so **spell cards take 1/7 of the damage** (measured 7.0).
+  - `+0x5178`: running total of damage taken, including damage that didn't reduce HP.
+  - `+0x51e0`: invulnerability countdown at the start of a phase. While above 0, damage doesn't reduce HP.
+  - `+0x51c0`: damage queued for the next frame. `+0x5224`: a damage multiplier, 1.0 in all phases seen.
+  - Damage is divided by 5 while the player state is 0 or 2 (respawning or dying). **Read.**
 - **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Live:** the flags changed during boss fights and frames counted up, reaching 1,346. The bonus can go negative after a failed card.
 - **The spell-card object is one 192-byte (`0xc0`) allocation, made once and reused for every card** — its flags and bonus just toggle in place, the object itself is never recreated per card. **Read from the decompiled constructor.** Not yet confirmed: whether the same holds for a boss enemy's own HP-bar-per-phase across its spell cards, i.e. whether it's one persistent enemy-list entry for the whole fight or gets recreated between cards.
 
@@ -251,7 +261,6 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - Infinite, beam and curve lasers, which haven't appeared in any log yet.
 - Curved laser points.
 - The enemy hitbox for player shots.
-- Which enemy is the boss, and boss phases.
 - Item type meanings.
 - TH14's own systems, such as item cancels.
 - **A conversation/dialogue state.** There's a scripted dialogue scene before Stage 1's midboss (portraits and a text box). Nothing in `game_mode` (`0x4d9648`, see "Restarting a run") seems to flag it — it stayed undocumented because nobody had looked at this part of the game before. **Live:** confirmed with a screenshot during a traced run. Not otherwise mapped: no known flag for "a conversation is active," and whether its *trigger* is purely time-scripted or conditional on something else isn't confirmed, only its rough frame range (see the [log](../log.md)).

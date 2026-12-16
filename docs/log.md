@@ -4,6 +4,53 @@ Newest first.
 
 ## 2026-12-16
 
+### Correction: the Stage 1 "midboss" in the plan is the stage boss, and the boss fight is now mapped
+
+**Correction.** The dialogue found earlier (from about game frame 5,700 to 6,350 onward) is the one before Stage 1's **boss**, not before the midboss. The real midboss appears at **game frame 2,490 and leaves at 3,865**, with no dialogue, inside what the plan calls section 1 (frames 0 to about 5,000). So:
+
+- "Section 2, the midboss fight, right after its dialogue" in `PLAN.md` is actually the Stage 1 boss fight.
+- The snapshot test described in the previous entry as "at the Stage 1 midboss, frame 10,500" ran during the **boss's first non-spell phase**. The results stand; only the label was wrong. The commit message for that work repeats the wrong label.
+- Section 1 already contains the real midboss.
+
+**How this was found:** a probe read the enemy manager's boss slot from outside the game, every few milliseconds, during a 16,000-frame trace (the same seeded input as the snapshot tests; trace frame N is game frame N+1). The probe kept running after the trace ended, until the stage was cleared.
+
+**What the probe saw in Stage 1 (random input, invincible player):**
+
+| Game frames | What | Max HP | Phase ends at HP | Time limit | How it ended |
+|---|---|---|---|---|---|
+| 2,490 to 3,865 | Midboss | 8,300 | 1,300 | 1,440 frames | Time ran out, then it left (HP still about 6,800) |
+| 6,195 to 9,927 | Boss arrives, dialogue | 40 | none | none | Dialogue ended. No damage counted |
+| 9,927 to 12,043 | Boss non-spell 1 | 11,300 | 1,500 | 2,100 | Time ran out |
+| 12,043 to 14,429 | Boss spell card 1 | (the last 1,500) | 0 | 2,400 | Time ran out |
+| 14,429 to 16,527 | Boss non-spell 2 | 11,400 | 1,900 | 2,100 | Time ran out |
+| 16,528 to 18,928 | Boss spell card 2 | (the last 1,900) | 0 | 2,400 | Time ran out, then Stage 2 started |
+
+**How boss phases work** (read from `FUN_004238b0`, `FUN_00421480` and `FUN_0042bf70`, and checked live):
+
+- **One enemy for the whole fight,** at the same address throughout; the enemy manager's `+0x5c` points to it, and is 0 when there's no boss. **Live.**
+- **Each life bar holds a non-spell and a spell card.** A table of up to 8 phase ends at enemy `+0x525c` (16 bytes each: HP threshold, time limit, script to run, script to run) says where the current phase ends. When HP falls to the threshold, the game sets HP to exactly the threshold and starts the next phase. **Live.**
+- **Phases also end on time,** when the phase timer (enemy `+0x14b0`) reaches the limit. The game sets HP to the threshold, as if it had been reached, and sets flag `0x1000000` at enemy `+0x5244`, so **a timeout can be told apart from a real clear.** **Read**, and the flag was set after each timeout in the probe. Every phase in this run ended on time, so **a real clear hasn't been seen yet.**
+- **Spell cards take 1/7 of the damage.** In spell-card mode (enemy `+0x517c` bit 1) damage goes into a pool, and HP is set from the pool divided by 7. **Live:** 3,738 damage removed 534 HP during spell card 1 (ratio 7.0), while the non-spells and the midboss lost exactly 1 HP per point of damage (ratios 0.99 to 1.0). A reward based on HP lost would value a spell card's damage at 1/7; a reward based on damage dealt wouldn't.
+- **No damage while the boss is invulnerable:** for the first 60 to 120 frames of a phase, enemy `+0x51e0` counts down, and damage is added to the running total (`+0x5178`) but not taken off HP. **Live.**
+- **Damage is divided by 5 while the player is dying or respawning** (player state 0 or 2). **Read**, not seen live (the player was invincible).
+- Damage is also divided by 30 when two spell-card flags are both set (`0x4db534 +0x7c` bits 1 and `0x20`). **Read**; what turns on bit `0x20` isn't mapped.
+
+### 12-copy speed with the new allocator
+
+Rerun of the 12-copy speed test (15 seconds, invincible player, no drawing, sound effects skipped), now with the region allocator, through a new PowerShell version of the test (`tools/pc/speedtest.ps1`, summarized by `tools/pc/speed_report.py`). One run each, so noise is unknown.
+
+| | Total real frames/s (median) | Per copy | Before (2026-12-06) |
+|---|---|---|---|
+| No AI, sound on | 136,080 | 11,034 | 123,563 |
+| No AI, `nosound` | 138,401 | 11,538 | |
+| 128-unit AI, sound on | 109,031 | 8,742 | 103,707 |
+| 128-unit AI, `nosound` | 119,220 | 8,982 | |
+
+- **The region allocator didn't slow anything down;** both comparable figures came out 5-10% higher than before, possibly noise.
+- **`nosound` helps much less with 12 copies** than with one (2% with no AI, 9% with AI, against 20% for one copy). With 12 copies the CPU is shared, so a saving in one place matters less. Training will use it anyway, since snapshots need it.
+- **All 48 launches started normally;** none froze, against 1 of 20 in the earlier 20-copy test. That doesn't rule out the freeze, since the cause is still unknown.
+- **The first attempt failed in every copy:** the menu script picked Extra instead of Lunatic. The new script starts the menu script about 30 frames after launch, before the title menu accepts keys, so the first Z was missed and the Down presses moved the title cursor to Extra Start. Every earlier run that worked had started at frame 165 or later. `start_game` now waits until frame 300. Earlier runs weren't affected.
+
 ### Built the heap region and snapshot/restore, verified exact at the midboss
 
 **What was built:**
