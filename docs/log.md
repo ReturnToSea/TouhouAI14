@@ -19,6 +19,11 @@ The project moved from a Mac (code, git, Claude) plus PC (game, hook, training) 
 - Copied the game files into this repo's `game/` folder (gitignored), from the clean backup at `Desktop\Touhou Ai\TouhouAI14(backup)`. **Verified** by checksum: `th14.exe` and `th14.dat` match the values recorded in [TH14 reverse engineering](notes/th14-re.md).
 - Dropped `temp/SESSION_NOTES.md`, which held the now-unneeded Mac-to-PC SSH connection details.
 
+**Checked both open points from testing, same day:**
+
+- **The quoting fix holds for realistic arguments.** Tried the exact three-quoted-path pattern the hook launcher uses (game exe, DLL, log path), called directly with `&` and a single-quoted `-ArgLine`. The job's log showed all three paths intact. **Verified.**
+- **A job survives this session restarting, not just one command ending.** Compared process ancestry: this Claude Code session's chain runs `powershell.exe -> claude.exe -> ... -> Code.exe -> GitHubDesktop.exe`, while a started job's runner chain is `powershell.exe -> svchost.exe -> services.exe -> wininit.exe`, the Task Scheduler service tree. The job is never a descendant of the session that started it, so closing Claude Code, VS Code, or this terminal can't touch it. **Verified** by comparing both chains with `Get-CimInstance Win32_Process`, for a running test job.
+
 ## 2026-12-06
 
 ### Decision: when to add danger grids
