@@ -181,7 +181,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 - **List:** starts at manager `+0xd0`. Each node holds the enemy at `+0` and the next node at `+4`. **Live:** reached 16 enemies.
 - **Size:** `0x530c` bytes each. **Read.**
-- **Individually allocated, one call per enemy** (`FUN_004854af(0x530c)`), not a fixed pool like bullets or items — each one is a separate allocation made as it spawns, and freed when it dies or leaves. **Read from the decompiled spawn code.** Matters for memory snapshot/restore: unlike the bullet pool, an enemy's address isn't guaranteed to stay valid once it's gone, only for as long as it's still alive. See [the plan](../../PLAN.md).
+- **Individually allocated, one call per enemy** (`FUN_004854af(0x530c)`), not a fixed pool like bullets or items — each one is a separate allocation made as it spawns, and freed when it dies or leaves. **Read from the decompiled spawn code.** The free happens in the enemy manager's per-frame update, `FUN_00422970`, through entry `+0x14` of `EnemyInf::vftable` (`0x421850`, which ends in `free`). **Read.** Matters for memory snapshot/restore: unlike the bullet pool, an enemy's address isn't guaranteed to stay valid once it's gone, only for as long as it's still alive. See [the plan](../../PLAN.md).
 - **`+0x5244`:** flags. **Read.**
 - **`+0x5164`, `+0x5168`:** HP and max HP. **Live:** bosses had max HP such as 8,300, 11,300 and 11,400, and most normal enemies had 10 to 800.
 - **`+0x1234`, `+0x1238`:** position. **Live:** lined up with the boss in screenshots, and it's what the enemy contact code uses.
@@ -197,7 +197,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 ## Lasers
 
 - **List:** starts at manager `+0x18`. Each laser holds the next one at `+0x8`, and has a vtable, because there are several laser types. **Read.**
-- **The laser manager itself is a 1,536-byte (`0x600`) singleton**, same pattern as the other managers. **Read from the decompiled constructor.** Whether individual lasers are pooled like bullets or individually allocated like enemies is still unchecked — none have appeared in sections 1-2 so far, so it's not blocking yet.
+- **The laser manager itself is a 1,536-byte (`0x600`) singleton**, same pattern as the other managers. **Read from the decompiled constructor.** Individual lasers are allocated one at a time, like enemies: `0x43a750` allocates `0x14d0`, `0x14f0`, `0x1a78` or `0x1ee4` bytes depending on type, and `0x43a570` deletes them through their function table. **Read.**
 - **Types:** line, infinite, beam and curve. They're created by `0x43a750` from a type number, starting with 0 as line. There can be up to 256 at once. **Read.**
 - **Vtables:** line `0x4be434`, then `0x4be3cc`, `0x4be364` and `0x4be2fc` for the other three. **Read.**
 - **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. **Live:** matched a screenshot, and width was always 14. Other types probably share these, but none has appeared yet.

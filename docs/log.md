@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-16
 
+### Found the by-address snapshot plan broken, and replaced it with a whole-heap region
+
+Before writing the snapshot/restore code, checked the one assumption it rested on: that writing a snapshotted object's bytes back to its old address is safe because the hook runs before the game frees anything each frame. That holds within one frame, but an episode lasts thousands.
+
+**Verified in the decompiled code that enemies are freed mid-episode.** The enemy manager's per-frame update, `FUN_00422970`, walks the enemy list (manager `+0xd0`) and deletes any enemy flagged as killed (`+0x5244` bit `0x2000000`) or whose script has finished (`FUN_00424710` returns nonzero). It deletes through entry `+0x14` of the enemy's function table (`EnemyInf::vftable`). Reading that table from the exe gives `0x421850`, which runs the destructor and then `free(this)`. So a snapshotted enemy that dies or leaves the screen is returned to the heap, and a new object can take its address. Writing the old bytes back would corrupt that object and leave the enemy list pointing at freed memory.
+
+**It would also have missed other objects.** Listing every allocation call in the decompiled code (about 130 sites) found that lasers are allocated one at a time too (`0x43a750`: `0x14d0`, `0x14f0`, `0x1a78` or `0x1ee4` bytes by type, deleted in `0x43a570`), now confirmed rather than assumed. There are also what look like script contexts (`0x11e0` at `0x484940`, `0x11c4` at `0x4844d0`), animation objects (`0x5cc`) and 34 sites allocating 0x28-byte list nodes in one function (`0x47a780`). The purpose of these is inferred from their sizes and neighbours, not confirmed.
+
+**Replacement, agreed: route every game allocation into one hook-owned region.** The game's allocator, `FUN_004854af`, is a thin wrapper over the statically linked C runtime's `_malloc` (`0x485540`), and every runtime path (`malloc`, `calloc`, `realloc`, `free`, the runtime's own allocations) ends in kernel32's `HeapAlloc`, `HeapFree`, `HeapReAlloc` and `HeapSize`. `th14.exe` imports all four, so the hook can replace them in the import table, like `CreateMutexA`. A snapshot is then the used part of the region plus the game's writable globals: `.data` at `0x4cf000`, `0x2fd6c` bytes, read from the exe's section table. A restore copies back only pages written since, using Windows write-watch. Restoring the region restores the allocator's own state too, so objects created after the snapshot vanish with nothing to free by hand.
+
+**Not yet known, so measuring first:** how big the game's heap gets (which sets snapshot size and RAM use across 12 copies), and whether anything outside the game's memory changes mid-stage. Textures (`D3DXCreateTextureFromFileInMemoryEx`, `D3DXCreateTexture`), file reads and thread creation are all imported, so they can be counted the same way. DirectSound buffers are created through COM interfaces, not imports, so a measurement through the import table can't see them.
+
 ### Measured real max object counts with a full-game trace, instead of guessing
 
 While sizing the snapshot/restore buffers, first guesses (1,024 bullets, 32 enemies, 256 items, lasers assumed irrelevant) turned out to be well under the real numbers — caught before they were built into any code, not after.
