@@ -2,21 +2,21 @@
 
 ## How it works
 
-- **Mac:** source code, git history, Claude Code, static reverse engineering, quick tests, and copies of results.
-- **PC:** runs the game, hook, live debugging and GPU training. It holds a clone of the repo that only pulls and runs, and code is never edited there.
-- **Workflow:** commit and push on the Mac, pull on the PC, run on the PC, read the results from the Mac.
-- **Training loop:** stays entirely on the PC. The Mac sends commands and reads results, and is never part of the per-frame loop, because a network round trip on every game step would be far too slow.
+- **One PC:** source code, git history, Claude Code, static reverse engineering, running the game, the hook, and GPU training all happen on the same machine.
+- Claude Code runs directly in the logged-in desktop session, so there's no remote-session workaround needed to launch the game or take screenshots.
+
+**History:** this project started split across a Mac (code, git, Claude) and this PC (running the game), connected over SSH, because SSH lands in a session with no desktop and the game needs one. That split was dropped on 2026-12-16 in favor of coding on the PC directly. See the [log](../log.md).
 
 ## Hardware
 
-| | Mac | PC |
-|---|---|---|
-| Model | MacBook Pro, Apple M3 | Windows 10 desktop |
-| CPU | 8 cores (4 performance, 4 efficiency) | Ryzen 9 3900XT, 12 cores |
-| GPU | 10-core integrated | RTX 5070 Ti, 16 GB |
-| Memory | 8 GB shared | 32 GB |
+| | PC |
+|---|---|
+| Model | Windows 10 desktop |
+| CPU | Ryzen 9 3900XT, 12 cores |
+| GPU | RTX 5070 Ti, 16 GB |
+| Memory | 32 GB |
 
-## PC software status (2026-12-06)
+## Software status (2026-12-06, not rechecked since)
 
 | Item | Status |
 |---|---|
@@ -31,49 +31,36 @@
 
 ## Desktop helper
 
-Runs programs on the PC's desktop from the Mac, and returns straight away so they keep running without SSH.
+`tools/pc/desktop.ps1` runs a game or tool as its own tracked job, so it keeps going and keeps logging even if the terminal that started it, or Claude Code itself, restarts. Each job gets a folder in `runs/NAME/` holding `job.json` (command and commit), `status.json`, and `stdout.log`/`stderr.log`.
+
+Run from a PowerShell session, in the repo folder, using the call operator and single-quoted arguments (see [Hook design](hook.md#how-to-use-it) for why):
 
 ```
-tools/pc/desktop sync
-tools/pc/desktop build
-tools/pc/desktop start --job NAME --exe PATH [--args "ARGS"] [--cwd PATH]
-tools/pc/desktop status --job NAME
-tools/pc/desktop logs --job NAME [--tail N]
-tools/pc/desktop stop --job NAME
-tools/pc/desktop screenshot --job NAME
-tools/pc/desktop list
-tools/pc/desktop uninstall
+& tools\pc\desktop.ps1 -Action start -Job NAME -Exe PATH [-ArgLine 'ARGS'] [-Cwd PATH]
+& tools\pc\desktop.ps1 -Action status -Job NAME
+& tools\pc\desktop.ps1 -Action logs -Job NAME [-Tail N]
+& tools\pc\desktop.ps1 -Action stop -Job NAME
+& tools\pc\desktop.ps1 -Action screenshot -Job NAME
+& tools\pc\desktop.ps1 -Action list
+& tools\pc\desktop.ps1 -Action uninstall
 ```
 
-- It uses one scheduled task, `TouhouAI14_desktop`, not elevated. `uninstall` removes it. It's replaced at each start, and running jobs keep going.
-- Each job has a folder, `runs/NAME/`, with `job.json` (command and commit), `status.json`, and `stdout.log` and `stderr.log`.
+- Internally it still starts the job through a scheduled task (`TouhouAI14_desktop`), which is what decouples the job from the launching session. `uninstall` removes that task; running jobs keep going.
 - Job states are `queued`, `starting`, `running`, `exited`, `stopped`, `failed` and `lost`. `lost` means the job and its runner both disappeared without recording a result.
 - Screenshots capture only the job's window. If `PrintWindow` gives a blank image, it copies from the screen, but only when that window is in front, so nothing else can end up in the image.
-- A hidden PowerShell window may flash briefly when a job starts. **Assumed**, not checked at the PC.
+- **Verified directly, without the game:** start, status, logs and list all work when run this way, with no SSH and no second machine involved.
 
-## Known limits of SSH
+## Known limits
 
-- SSH on Windows runs in session 0, which has no desktop. **Verified**, see the [log](../log.md).
-- The game needs a desktop session, so it has to be launched through a helper that runs in the logged-in session. A scheduled task can do this.
-- Someone has to be logged in on the PC for the game to launch. Rebooting means logging in again.
+- Someone has to be logged in on the PC for the game to launch.
 - Interactive debuggers are awkward. The plan is scripted `cdb` runs that write to a log. **Not tested yet.**
-- Claude can only check on things during an open session. Runs must keep going and log to files on their own.
+- Runs must keep going and log to files on their own, since Claude only checks on things during an open session.
 
-## Options rejected
-
-| Option | Why not |
-|---|---|
-| Remote Desktop | Made for a person looking at a screen, not for Claude reading logs. Connecting or disconnecting can disrupt a running D3D game. Requires Windows Pro on the PC |
-| Training on the Mac with Wine or a VM | 8 GB of shared memory is too little for many game copies, the game's x86 code would be translated, and the compatibility layer could change game behavior. Not benchmarked |
-| Coding directly on the PC | Would have removed the helper, but the goal is to work from the Mac. Still the fallback if the helper proves unreliable |
-| Website as the main interface | Claude needs logs and files it can read directly. A dashboard can be added later on top of those |
-| Separate Windows account to limit access | Claude would have the same access if it ran on the PC anyway, and switching accounts could get in the way of running the game |
-| Sharing the PC's GPU with a program on the Mac | Too slow, for the same reason as the training loop above |
-
-## Folder layout on the PC
+## Folder layout
 
 | Folder | Purpose |
 |---|---|
-| `Documents\GitHub\TouhouAI14` | Clone of this repo |
+| `Documents\GitHub\TouhouAI14` | This repo |
 | `Desktop\Touhou Ai\Touhou 14 - Double-Dealing Character` | Working copy of the game, can be modified |
 | `Desktop\Touhou Ai\TouhouAI14(backup)` | Clean backup, never modified |
+| `game/` (in this repo, gitignored) | A local copy of the game files, kept for convenience alongside the Desktop copies |

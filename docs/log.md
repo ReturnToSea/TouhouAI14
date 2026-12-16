@@ -2,6 +2,23 @@
 
 Newest first.
 
+## 2026-12-16
+
+### Dropped the Mac/PC split
+
+The project moved from a Mac (code, git, Claude) plus PC (game, hook, training) split, connected over SSH, to coding directly on the PC. The split existed because SSH lands in session 0, which has no desktop, so the game had to be launched through a scheduled-task helper instead.
+
+**Verified:** a plain PowerShell session on this PC, with no SSH involved, is already in session 1, the logged-in desktop session (`[System.Diagnostics.Process]::GetCurrentProcess().SessionId` returned `1`). Launching `th14.exe` directly from it opened a real window (confirmed by its `MainWindowHandle` and title) with no helper needed.
+
+**What changed:**
+
+- Removed `tools/pc/desktop`, the Mac-side bash script that SSHed over to run `desktop.ps1`.
+- Kept `tools/pc/desktop.ps1`. It still starts jobs through a scheduled task, which is no longer about dodging SSH, but about a job surviving past the command that started it, or past this Claude Code session restarting. **Verified** by starting, checking the status and logs of, and listing a plain `cmd.exe` test job, called directly with `& tools\pc\desktop.ps1 ...` from this session.
+- **Found while testing:** calling `desktop.ps1` through a second `powershell.exe -File ...` (as the old Mac wrapper effectively did) re-parses arguments and mangles quotes in `-ArgLine`. Calling it directly with the `&` operator and a single-quoted `-ArgLine`, from an existing PowerShell session, doesn't have this problem. **Verified** with a job whose arguments included nested quotes and spaces.
+- Updated `CLAUDE.md`, `docs/notes/setup.md`, `docs/notes/plan.md`, `docs/notes/hook.md` and `docs/index.md` to describe a one-machine setup.
+- Copied the game files into this repo's `game/` folder (gitignored), from the clean backup at `Desktop\Touhou Ai\TouhouAI14(backup)`. **Verified** by checksum: `th14.exe` and `th14.dat` match the values recorded in [TH14 reverse engineering](notes/th14-re.md).
+- Dropped `temp/SESSION_NOTES.md`, which held the now-unneeded Mac-to-PC SSH connection details.
+
 ## 2026-12-06
 
 ### Decision: when to add danger grids

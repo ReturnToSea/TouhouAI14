@@ -16,7 +16,7 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 - Evaluate on the real game, and rank checkpoints by those results.
 - Measure before optimizing. Start simple, and only add complexity when a measurement calls for it.
 - A simulator only comes back if measured real-game speed turns out to be the blocker, and then only for cheap early training.
-- The Mac holds the code. The PC runs it. Claude must be able to read everything that happens, as files.
+- Everything runs on one PC. Claude must be able to read everything that happens, as files.
 - Before writing code for a new step, discuss the plan and agree on it.
 
 ## Overview

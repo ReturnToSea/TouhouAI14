@@ -4,12 +4,15 @@
 
 ## How to use it
 
+Run from a PowerShell session on the PC, in the repo folder:
+
 ```
-tools/pc/desktop sync
-tools/pc/desktop build
-tools/pc/desktop start --job NAME --exe <repo>\native\build\launch.exe --cwd <repo> --args "\"<game>\th14.exe\" \"<repo>\native\build\th14hook.dll\" \"<repo>\runs\NAME\hook.log\""
-tools/pc/desktop logs --job NAME
+native\build.bat
+& tools\pc\desktop.ps1 -Action start -Job NAME -Exe <repo>\native\build\launch.exe -Cwd <repo> -ArgLine '"<game>\th14.exe" "<repo>\native\build\th14hook.dll" "<repo>\runs\NAME\hook.log"'
+& tools\pc\desktop.ps1 -Action logs -Job NAME
 ```
+
+Use the call operator (`&`) and a single-quoted `-ArgLine`, not `powershell -File`: going through a second `powershell.exe` re-parses the arguments and mangles embedded quotes. **Verified** directly, without the game, by starting a job with quoted arguments and reading them back from its log.
 
 The launcher's output gives the game's process ID. Pass that to the control script, run through the helper:
 

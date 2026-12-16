@@ -1,7 +1,8 @@
-# Runs programs in the logged-in desktop session of the PC, from an SSH session.
-# SSH runs in session 0, which has no desktop, so jobs start through a scheduled task.
+# Runs a job as a tracked background task, so it survives past the command
+# that started it, or past this session restarting. Jobs start through a
+# scheduled task to get that independence.
 # Each job gets a folder in runs/ holding its settings, status and logs.
-# Normally used through tools/pc/desktop on the Mac.
+# Call with "&" and single-quoted arguments from a PowerShell session.
 # Keep this file ASCII: Windows PowerShell 5.1 misreads UTF-8 without a BOM.
 
 [CmdletBinding()]
@@ -214,7 +215,6 @@ function Invoke-Screenshot {
     $r = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
     $r | ConvertTo-Json
     if (-not $r.ok) { exit 1 }
-    # The Mac wrapper reads this line to copy the image back.
     "shot=$Job/shots/$name.png"
 }
 
