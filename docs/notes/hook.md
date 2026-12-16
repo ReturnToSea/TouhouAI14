@@ -12,6 +12,10 @@ native\build.bat
 & tools\pc\desktop.ps1 -Action logs -Job NAME
 ```
 
+After the log path, `-ArgLine` can add `mute` (silence this copy's audio) and `nosound` (no sound device, which snapshots need). Training copies use both. Neither affects anything outside that game process.
+
+Wait about 8 seconds after launching before running the menu script. One run that started it after 2 seconds missed the difficulty screen's inputs.
+
 Use the call operator (`&`) and a single-quoted `-ArgLine`, not `powershell -File`: going through a second `powershell.exe` re-parses the arguments and mangles embedded quotes. **Verified** directly, without the game, by starting a job with quoted arguments and reading them back from its log.
 
 The launcher's output gives the game's process ID. Pass that to the control script, run through the helper:
@@ -108,6 +112,10 @@ All of these go through the same shared memory block.
 | **Profiler** | Samples the main thread about 500 times a second, and writes where it was running to a file |
 | **Optimizations** | Switched on with the `skip` field. Only sound effects are worth using |
 | **Test network** | `native/ai.c`. Builds inputs, runs action and value networks, picks a move and stores the step. Its weights are random |
+| **Heap region** | `native/region.c`. All the game's heap memory comes from one 256 MB region the hook reserves at launch: the `HeapAlloc`, `HeapFree`, `HeapReAlloc` and `HeapSize` imports are replaced. Blocks have 16-byte headers, free neighbours merge, and the allocator's state sits at the start of the region. If the region fills up, the hook logs it and stops the game. Verified not to change gameplay with full-game traces |
+| **Snapshots** | 16 slots. A save copies the region up to its highest-ever use, plus `.data` (`0x4cf000`, `0x2fd6c` bytes). A restore copies `.data` back, except the game's 13 locks and their hold counts (`0x4f56d0` to `0x4f5814`), and the region pages Windows' write-watch says were written since, or the whole region when switching snapshots. Runs between frames, in the input hook, after the previous input is stored. **Needs `nosound`, and refuses without it.** Python triggers them with `snap_op`, `snap_slot` and `snap_request` (untested); a trace can test them with `--snap-at`, `--snap-len` and `--snap-repeats` |
+| **No sound device** | Launcher option `nosound`. `DirectSoundCreate8` (imported by ordinal 11) reports no driver, so the game never creates sound objects. The hook empties the game's sound command queue (`0x4f9f00`) each frame, under its lock (`0x4f57d8`), because stage loading waits for it to empty. Verified identical with a full-game trace, and 20% faster. Affects only that game process |
+| **Crash log** | A vectored exception handler logs access violations and similar exceptions: address and module, thread, registers, and game addresses on the stack |
 | **Heap measurement** | The game's `HeapAlloc`, `HeapFree` and `HeapReAlloc` imports are always replaced with pass-through wrappers that keep live and peak bytes per heap. With `heap_stats` set, a trace also writes `hook.log.heap` (one `HeapRow` per frame) and `hook.log.heapcallers` (allocations by stage, size and return addresses). Stubs count texture loads, file opens and reads, and new threads. Verified not to change gameplay with a full-game trace |
 
 ## Tools
@@ -122,6 +130,7 @@ All of these go through the same shared memory block.
 | `tools/pc/compare_traces.py` | Compares traces frame by frame. Ignores `rng_a`, which doesn't affect gameplay |
 | `tools/pc/profile_report.py` | Summarizes a profile, using the Ghidra function list |
 | `tools/pc/heap_report.py` | Summarizes a heap measurement: size by stage, outside activity, and which game functions allocate during play |
+| `tools/pc/check_snapshot.py` | Checks a snapshot test trace: every replay against the first pass, and the run as played against a trace without snapshots |
 | `tools/pc/read_state.py` | Read-only logger, for checking the memory map against the live game |
 
 ## Things to remember when testing

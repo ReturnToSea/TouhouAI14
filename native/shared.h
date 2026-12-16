@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 10
+#define SHARED_VERSION 12
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -23,6 +23,9 @@
 #define SKIP_STAGE 0x20       // no stage background update
 #define SKIP_EFFECTS 0x40     // no effects update
 #define SKIP_SCREEN 0x80      // no screen effect updates
+
+#define SNAP_TAKE 1
+#define SNAP_RESTORE 2
 
 typedef struct {
     volatile unsigned long magic;
@@ -73,6 +76,25 @@ typedef struct {
     // Set by Python before asking for a trace. The trace then also records heap use and
     // outside activity each frame, plus which game code allocates. A measurement only.
     volatile unsigned long heap_stats;
+    // Set by the hook each frame: the heap region's use, in bytes.
+    volatile unsigned long region_top;
+    volatile unsigned long region_touched;
+    // Snapshots. Python sets snap_op (SNAP_*) and snap_slot, then raises snap_request by one.
+    // The hook does it in AI mode, then sets the results and snap_done to match.
+    volatile unsigned long snap_op;
+    volatile unsigned long snap_slot;
+    volatile unsigned long snap_request;
+    volatile unsigned long snap_done;
+    volatile unsigned long snap_ok;
+    volatile unsigned long snap_pages;
+    volatile unsigned long snap_micros;
+    volatile unsigned long snap_full;
+    // Snapshot test during a trace: save at trace frame snap_test_at, then after snap_test_len
+    // frames restore and replay, snap_test_repeats times. Set by Python before the trace.
+    volatile unsigned long snap_test_at;
+    volatile unsigned long snap_test_len;
+    volatile unsigned long snap_test_repeats;
+    volatile unsigned long snap_test_alternate; // 1: every other restore copies everything
 } SharedBlock;
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.

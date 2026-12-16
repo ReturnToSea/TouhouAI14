@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "ai.h"
+#include "region.h"
 #include "shared.h"
 
 // Game addresses, for th14.exe v1.00b. See docs/notes/th14-map.md.
@@ -71,6 +72,27 @@
 #define TRACE_ITEM_INTERVAL 60
 #define BULLET_MANAGER_COUNT 0x5C
 
+// The game's writable globals, saved with the heap region. Its 13 locks (0x18 bytes each),
+// and the 13 bytes after them that count how deeply each is held, are left out of restores,
+// because the game's other threads may hold them. See docs/notes/hook.md.
+#define ADDR_DATA_START 0x4CF000
+#define DATA_SIZE 0x2FD6C
+#define ADDR_GAME_LOCKS 0x4F56D0
+#define GAME_LOCKS_SIZE (13 * 0x18 + 13)
+// DirectSoundCreate8, which the game imports from DSOUND.dll by ordinal.
+#define DSOUND_CREATE8_ORDINAL 11
+#define DSERR_NODRIVER ((HRESULT)0x88780078)
+// The game's sound command queue: 31 entries of 0x10c bytes, the first field of each being the
+// command, 0 for empty. Stage loading waits for it to empty, and with no sound device the game
+// never empties it, so the hook does, under the game's own lock for it.
+#define ADDR_SOUND_QUEUE 0x4F9F00
+#define SOUND_QUEUE_ENTRIES 31
+#define SOUND_QUEUE_ENTRY 0x10C
+#define ADDR_SOUND_QUEUE_LOCK 0x4F57D8
+#define ADDR_LOCKS_READY 0x4F5815
+#define REGION_RESERVE (256u * 1024 * 1024)
+#define SNAPSHOT_TEST_SLOT (SNAPSHOT_SLOTS - 1)
+
 // The main loop's three frame functions, and the calls to them.
 #define ADDR_FRAME_UNLIMITED 0x46A360
 #define ADDR_FRAME_VARIANT 0x46A950
@@ -107,6 +129,10 @@
 static HANDLE g_log = INVALID_HANDLE_VALUE;
 static SharedBlock *g_shared = NULL;
 static int g_mute_pending = 0;
+static int g_no_sound = 0;
+static unsigned long g_sound_drains = 0;
+static unsigned long g_sound_dropped = 0;
+static int snapshots_allowed(void);
 static int g_invincible_applied = 0;
 static unsigned long g_skips_applied = 0;
 static int g_anm_every_applied = 0;
@@ -126,6 +152,12 @@ static char g_trace_path[MAX_PATH] = "";
 static unsigned long g_trace_ask_frame = 0;
 static long g_trace_last_game_frame = -1;
 static unsigned long g_trace_last_input = 0;
+static unsigned long g_trace_index = 0; // the trace frame, which a snapshot test rewinds
+static unsigned long g_snap_test_pass = 0;
+static int g_snap_test_taken = 0;
+// The trace's cached item scan lives in the hook, not the game, so the test saves it too.
+static unsigned long g_snap_item_count = 0;
+static unsigned long g_snap_item_hash = 0;
 static unsigned long g_restart_ask_frame = 0;
 static HANDLE g_main_thread = NULL;
 static int g_profile_started = 0;
@@ -266,6 +298,47 @@ static int patch_import(const char *dll_name, const char *function_name, void *r
         }
     }
     return 0;
+}
+
+// The same, for an import by ordinal.
+static int patch_import_ordinal(const char *dll_name, WORD ordinal, void *replacement)
+{
+    BYTE *base = (BYTE *)GetModuleHandleA(NULL);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    IMAGE_DATA_DIRECTORY directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    IMAGE_IMPORT_DESCRIPTOR *import = (IMAGE_IMPORT_DESCRIPTOR *)(base + directory.VirtualAddress);
+    for (; import->Name; import++) {
+        if (_stricmp((char *)(base + import->Name), dll_name) != 0) {
+            continue;
+        }
+        IMAGE_THUNK_DATA *names = (IMAGE_THUNK_DATA *)(base + import->OriginalFirstThunk);
+        IMAGE_THUNK_DATA *slots = (IMAGE_THUNK_DATA *)(base + import->FirstThunk);
+        for (; names->u1.AddressOfData; names++, slots++) {
+            if (IMAGE_SNAP_BY_ORDINAL(names->u1.Ordinal) && IMAGE_ORDINAL(names->u1.Ordinal) == ordinal) {
+                DWORD old;
+                if (!VirtualProtect(&slots->u1.Function, sizeof(void *), PAGE_READWRITE, &old)) {
+                    return 0;
+                }
+                slots->u1.Function = (DWORD)replacement;
+                VirtualProtect(&slots->u1.Function, sizeof(void *), old, &old);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+// Stands in for DirectSoundCreate8 with the nosound option: says there's no sound driver, so
+// the game takes its own path for a PC without sound, and never creates a sound object.
+static HRESULT WINAPI hook_dsound_create8(const GUID *device, void **sound, void *outer)
+{
+    (void)device;
+    (void)outer;
+    if (sound) {
+        *sound = NULL;
+    }
+    log_line("DirectSoundCreate8 called: answered with no driver");
+    return DSERR_NODRIVER;
 }
 
 // ---- Heap measurement. See docs/notes/hook.md. ----
@@ -418,37 +491,51 @@ static void note_free(HANDLE heap, SIZE_T size)
     }
 }
 
+// Every game allocation comes from the region, which stops the game if it ever fills up.
+// Blocks from anywhere else, which shouldn't exist, are passed to Windows.
 static LPVOID WINAPI hook_heap_alloc(HANDLE heap, DWORD flags, SIZE_T size)
 {
-    LPVOID block = HeapAlloc(heap, flags, size);
-    if (block) {
-        note_alloc(heap, size);
-    }
+    LPVOID block = region_alloc(size, (flags & HEAP_ZERO_MEMORY) != 0);
+    note_alloc(heap, size);
     return block;
 }
 
 static BOOL WINAPI hook_heap_free(HANDLE heap, DWORD flags, LPVOID block)
 {
-    SIZE_T size = block ? HeapSize(heap, 0, block) : (SIZE_T)-1;
-    BOOL ok = HeapFree(heap, flags, block);
-    if (ok && block && size != (SIZE_T)-1) {
-        note_free(heap, size);
+    if (!block) {
+        return TRUE;
     }
-    return ok;
+    if (!region_owns(block)) {
+        return HeapFree(heap, flags, block);
+    }
+    SIZE_T size = region_size(block);
+    region_free(block);
+    note_free(heap, size);
+    return TRUE;
 }
 
 // Counted as one free and one allocation, whether or not the block moves.
 static LPVOID WINAPI hook_heap_realloc(HANDLE heap, DWORD flags, LPVOID block, SIZE_T size)
 {
-    SIZE_T old_size = block ? HeapSize(heap, 0, block) : (SIZE_T)-1;
-    LPVOID moved = HeapReAlloc(heap, flags, block, size);
+    if (!block || !region_owns(block)) {
+        return HeapReAlloc(heap, flags, block, size);
+    }
+    SIZE_T old_size = region_size(block);
+    LPVOID moved = region_realloc(block, size, (flags & HEAP_ZERO_MEMORY) != 0,
+                                  (flags & HEAP_REALLOC_IN_PLACE_ONLY) != 0);
     if (moved) {
-        if (old_size != (SIZE_T)-1) {
-            note_free(heap, old_size);
-        }
+        note_free(heap, old_size);
         note_alloc(heap, size);
     }
     return moved;
+}
+
+static SIZE_T WINAPI hook_heap_size(HANDLE heap, DWORD flags, LPCVOID block)
+{
+    if (block && region_owns(block)) {
+        return region_size(block);
+    }
+    return HeapSize(heap, flags, block);
 }
 
 // Counts calls to an import, then jumps to the real function, so no argument list is needed.
@@ -472,10 +559,20 @@ COUNTED_IMPORT(CreateThread, g_threads)
 static void patch_heap_imports(void)
 {
     InitializeCriticalSection(&g_heap_lock);
+    // Without the region, snapshots can't work, and training can't use this copy.
+    if (!region_init(REGION_RESERVE, ADDR_DATA_START, DATA_SIZE, ADDR_GAME_LOCKS, GAME_LOCKS_SIZE, log_line)) {
+        log_line("no heap region, so stopping the game");
+        ExitProcess(3);
+    }
     int heap_ok = patch_import("KERNEL32.dll", "HeapAlloc", hook_heap_alloc, NULL) &&
                   patch_import("KERNEL32.dll", "HeapFree", hook_heap_free, NULL) &&
-                  patch_import("KERNEL32.dll", "HeapReAlloc", hook_heap_realloc, NULL);
-    log_line(heap_ok ? "heap imports replaced" : "heap imports NOT all found");
+                  patch_import("KERNEL32.dll", "HeapReAlloc", hook_heap_realloc, NULL) &&
+                  patch_import("KERNEL32.dll", "HeapSize", hook_heap_size, NULL);
+    if (!heap_ok) {
+        log_line("heap imports NOT all found, so stopping the game");
+        ExitProcess(3);
+    }
+    log_line("heap imports replaced, game memory comes from the region");
 
 #define PATCH_COUNTED(dll, name) \
     if (!patch_import(dll, #name, counted_##name, &g_real_##name)) log_line("import not found: %s", #name)
@@ -544,6 +641,7 @@ static void finish_heap_recording(unsigned long rows)
     }
     log_line("heaps total: live %ld bytes, peak %ld; calls on untracked heaps %ld", g_live_total,
              g_peak_total, g_heap_untracked);
+    log_line("region: top %lu bytes, highest ever %lu", region_top(), region_touched());
 
     HANDLE file = CreateFileA(g_heap_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     DWORD written = 0;
@@ -790,6 +888,9 @@ static int update_trace(unsigned long *input)
         *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)g_shared->trace_seed_a;
         *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_shared->trace_seed_b;
         g_shared->trace_count = 0;
+        g_trace_index = 0;
+        g_snap_test_pass = 0;
+        g_snap_test_taken = 0;
         g_trace_state = TRACE_RECORDING;
         log_line("trace started at frame %lu", g_shared->frame);
         start_heap_recording();
@@ -806,11 +907,39 @@ static int update_trace(unsigned long *input)
     }
     g_trace_last_game_frame = game_frame;
 
+    // Snapshot test: save at trace frame snap_test_at, and after snap_test_len more frames,
+    // restore and play the same frames again, snap_test_repeats times. Every pass should match.
+    if (g_shared->snap_test_len) {
+        unsigned long at = g_shared->snap_test_at, end = at + g_shared->snap_test_len;
+        SnapshotStats stats = {0};
+        if (g_trace_index == at && !g_snap_test_taken) {
+            g_snap_test_taken = snapshots_allowed() && snapshot_take(SNAPSHOT_TEST_SLOT, &stats);
+            g_snap_item_count = g_trace_item_count;
+            g_snap_item_hash = g_trace_item_hash;
+            log_line("snapshot test: taken at trace frame %lu: %s, %lu pages, %lu us, region top %lu", at,
+                     g_snap_test_taken ? "ok" : "FAILED", stats.pages, stats.micros, region_top());
+        } else if (g_trace_index == end && g_snap_test_taken && g_snap_test_pass < g_shared->snap_test_repeats) {
+            g_snap_test_pass++;
+            int force_full = g_shared->snap_test_alternate && g_snap_test_pass % 2 == 0;
+            int ok = snapshot_restore(SNAPSHOT_TEST_SLOT, force_full, &stats);
+            log_line("snapshot test: pass %lu restored: %s, %s, %lu pages, %lu us", g_snap_test_pass,
+                     ok ? "ok" : "FAILED", stats.full ? "full" : "changed pages", stats.pages, stats.micros);
+            g_trace_index = at;
+            g_trace_item_count = g_snap_item_count;
+            g_trace_item_hash = g_snap_item_hash;
+            player = READ_PTR(ADDR_PLAYER_PTR);
+            game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
+            game_frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : -1;
+            g_trace_last_game_frame = game_frame;
+        }
+    }
+
     unsigned long index = g_shared->trace_count;
+    unsigned long logical = g_trace_index++;
     TraceRow *row = &g_trace_rows[index];
-    row->frame = index;
+    row->frame = logical;
     row->game_frame = (unsigned long)game_frame;
-    row->input = trace_input(index);
+    row->input = trace_input(logical);
     row->rng_a = *(volatile unsigned short *)ADDR_RNG_A;
     row->rng_b = *(volatile unsigned short *)ADDR_RNG_B;
     row->player_x = player ? *(float *)(player + PLAYER_X) : 0.0f;
@@ -823,7 +952,7 @@ static int update_trace(unsigned long *input)
     hash_bullets(row);
     hash_enemies(row);
     hash_lasers(row);
-    if (index % TRACE_ITEM_INTERVAL == 0) {
+    if (logical % TRACE_ITEM_INTERVAL == 0) {
         hash_items();
     }
     row->item_count = g_trace_item_count;
@@ -917,6 +1046,59 @@ static DWORD WINAPI profile_thread(void *unused)
     g_shared->profile_done = 1;
     VirtualFree(samples, 0, MEM_RELEASE);
     return 0;
+}
+
+// Logs serious exceptions, such as access violations, before the game dies of them: where,
+// on which thread, the registers, and the game's return addresses up the stack.
+static DWORD g_main_thread_id = 0;
+static volatile LONG g_crashes_logged = 0;
+
+static LONG CALLBACK log_exception(EXCEPTION_POINTERS *info)
+{
+    const EXCEPTION_RECORD *record = info->ExceptionRecord;
+    DWORD code = record->ExceptionCode;
+    if (code != EXCEPTION_ACCESS_VIOLATION && code != EXCEPTION_STACK_OVERFLOW &&
+        code != EXCEPTION_ILLEGAL_INSTRUCTION && code != EXCEPTION_INT_DIVIDE_BY_ZERO &&
+        code != 0xC0000374 /* heap corruption */) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (InterlockedIncrement(&g_crashes_logged) > 5) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    const CONTEXT *c = info->ContextRecord;
+    char module[MAX_PATH] = "?";
+    HMODULE owner = NULL;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCSTR)record->ExceptionAddress, &owner)) {
+        GetModuleFileNameA(owner, module, sizeof(module));
+    }
+    log_line("EXCEPTION %08lx at %p in %s, thread %lu (%s), trace frame %lu, pass %lu", code,
+             record->ExceptionAddress, module, GetCurrentThreadId(),
+             GetCurrentThreadId() == g_main_thread_id ? "main" : "other", g_trace_index, g_snap_test_pass);
+    if (code == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
+        log_line("  %s address %08lx", record->ExceptionInformation[0] ? "writing" : "reading",
+                 (unsigned long)record->ExceptionInformation[1]);
+    }
+    log_line("  eax %08lx ebx %08lx ecx %08lx edx %08lx esi %08lx edi %08lx ebp %08lx esp %08lx",
+             c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
+    // Game addresses found on the stack, nearest first: return addresses and some noise.
+    char line[512];
+    int length = _snprintf(line, sizeof(line) - 1, "  game addresses on the stack:");
+    HANDLE self = GetCurrentProcess();
+    for (int i = 0, found = 0; i < 512 && found < 16 && length < 480; i++) {
+        DWORD value = 0;
+        SIZE_T got = 0;
+        if (!ReadProcessMemory(self, (void *)(c->Esp + i * 4), &value, 4, &got) || got != 4) {
+            break;
+        }
+        if (is_game_code(value)) {
+            length += _snprintf(line + length, sizeof(line) - 1 - length, " %08lx", value);
+            found++;
+        }
+    }
+    line[length] = 0;
+    log_line("%s", line);
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 static void handle_profile(void)
@@ -1071,6 +1253,8 @@ static void publish_state(void)
     g_shared->score = READ_INT(ADDR_SCORE);
     g_shared->bombs = READ_INT(ADDR_BOMBS);
     g_shared->game_mode = READ_INT(ADDR_GAME_MODE);
+    g_shared->region_top = region_top();
+    g_shared->region_touched = region_touched();
     if (g_shared->restart_ready != g_shared->restart_done &&
         g_shared->frame != g_restart_ask_frame && g_shared->player_state == 1) {
         g_shared->restart_ready = g_shared->restart_done;
@@ -1130,10 +1314,76 @@ FRAME_WRAPPER(frame_unlimited, ADDR_FRAME_UNLIMITED)
 FRAME_WRAPPER(frame_variant, ADDR_FRAME_VARIANT)
 FRAME_WRAPPER(frame_timed, ADDR_FRAME_TIMED)
 
+// Snapshots only work with no sound device. The game reloads sound buffers mid-stage, and
+// a restore would point it back at DirectSound buffers it had already released.
+static int snapshots_allowed(void)
+{
+    static int warned = 0;
+    if (!g_no_sound && !warned) {
+        warned = 1;
+        log_line("snapshots refused: they need the nosound launch option");
+    }
+    return g_no_sound;
+}
+
+// With no sound device, takes every command off the game's sound queue and drops it. This is
+// what the game's own per-frame sound function does, apart from acting on them.
+static void drain_sound_queue(void)
+{
+    if (READ_INT(ADDR_SOUND_QUEUE) == 0) {
+        return;
+    }
+    int locks = *(volatile BYTE *)ADDR_LOCKS_READY != 0;
+    if (locks) {
+        EnterCriticalSection((LPCRITICAL_SECTION)ADDR_SOUND_QUEUE_LOCK);
+    }
+    unsigned long count = 0;
+    while (count < SOUND_QUEUE_ENTRIES && READ_INT(ADDR_SOUND_QUEUE + count * SOUND_QUEUE_ENTRY) != 0) {
+        count++;
+    }
+    memset((void *)ADDR_SOUND_QUEUE, 0, SOUND_QUEUE_ENTRIES * SOUND_QUEUE_ENTRY);
+    if (locks) {
+        LeaveCriticalSection((LPCRITICAL_SECTION)ADDR_SOUND_QUEUE_LOCK);
+    }
+    g_sound_dropped += count;
+    if (++g_sound_drains <= 5) {
+        log_line("sound queue: dropped %lu commands (drain %lu)", count, g_sound_drains);
+    }
+}
+
+// Saves or restores a snapshot when Python asks. Only in AI mode, at the same point in the
+// frame as the trace's snapshot test: after the previous input is stored, before the new one.
+static void handle_snapshot_request(void)
+{
+    if (g_shared->snap_request == g_shared->snap_done) {
+        return;
+    }
+    SnapshotStats stats = {0};
+    int ok = 0;
+    if (!snapshots_allowed()) {
+        ok = 0;
+    } else if (g_shared->snap_op == SNAP_TAKE) {
+        ok = snapshot_take((int)g_shared->snap_slot, &stats);
+    } else if (g_shared->snap_op == SNAP_RESTORE) {
+        ok = snapshot_restore((int)g_shared->snap_slot, 0, &stats);
+    }
+    g_shared->snap_ok = (unsigned long)ok;
+    g_shared->snap_pages = stats.pages;
+    g_shared->snap_micros = stats.micros;
+    g_shared->snap_full = (unsigned long)stats.full;
+    log_line("snapshot %s slot %lu: %s, %lu pages, %lu us", g_shared->snap_op == SNAP_TAKE ? "take" : "restore",
+             g_shared->snap_slot, ok ? "ok" : "FAILED", stats.pages, stats.micros);
+    g_shared->snap_done = g_shared->snap_request;
+}
+
 // Runs once per frame, in place of the game's input function, on the game's main thread.
 static void __cdecl hook_input(void)
 {
+    g_main_thread_id = GetCurrentThreadId();
     g_shared->frame++;
+    if (g_no_sound) {
+        drain_sound_queue();
+    }
     g_shared->pong = g_shared->ping;
     publish_state();
     apply_skips();
@@ -1154,6 +1404,7 @@ static void __cdecl hook_input(void)
     unsigned long *current = (unsigned long *)ADDR_INPUT_CURRENT;
     *(unsigned long *)ADDR_INPUT_PREVIOUS = *current;
     unsigned long input = g_shared->input;
+    handle_snapshot_request();
     update_ai(&input);
     update_trace(&input);
     *current = input;
@@ -1214,6 +1465,7 @@ static void install(void)
         return;
     }
     log_line("game checks passed");
+    AddVectoredExceptionHandler(1, log_exception);
     patch_heap_imports();
 
     if (patch_import("KERNEL32.dll", "CreateMutexA", hook_create_mutex, NULL)) {
@@ -1224,6 +1476,15 @@ static void install(void)
 
     char mute[8];
     g_mute_pending = GetEnvironmentVariableA("TOUHOU_HOOK_MUTE", mute, sizeof(mute)) > 0;
+    g_no_sound = GetEnvironmentVariableA("TOUHOU_HOOK_NOSOUND", mute, sizeof(mute)) > 0;
+    if (g_no_sound) {
+        if (patch_import_ordinal("DSOUND.dll", DSOUND_CREATE8_ORDINAL, hook_dsound_create8)) {
+            log_line("no sound device: DirectSoundCreate8 replaced");
+        } else {
+            log_line("DirectSoundCreate8 import NOT found, so sound stays on and snapshots are refused");
+            g_no_sound = 0;
+        }
+    }
 
     if (create_shared_block() && patch_calls()) {
         log_line("hooks installed");

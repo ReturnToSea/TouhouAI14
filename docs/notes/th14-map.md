@@ -229,6 +229,22 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 - **Textures, file opens and new threads only at stage starts,** in the first 6 frames. **Live** for what goes through imports. D3D device calls and DirectSound aren't seen this way.
 
+## Sound
+
+| Address | What | Status |
+|---|---|---|
+| `0x4f56d0` | The game's 13 locks, `0x18` bytes each, set up in the main function. `0x4f5808` to `0x4f5814` count how deeply each is held, one byte each, and `0x4f5815` says they're set up | Read |
+| `0x4f7b58` | Sound manager. `0x4f7b64` (its `+0xc`) points to a 4-byte holder for the DirectSound device, and is 0 when there's no device | Read |
+| `0x4f9f00` | Sound command queue, 31 entries of `0x10c` bytes, first field the command (1 load, 2 play, 3 stop, ...), 0 for empty. `FUN_0046ef90` adds to it, dropping commands when full. `FUN_0046e5e0`, called each frame at `0x4448be`, works through it under the lock at `0x4f57d8` | Read |
+| `0x4fd180` | Current music object. Released through its function table when music stops | Read |
+| `0x4f95dc` | Sound-effect DirectSound buffers, 6 dwords per entry | Read |
+| `0x4d9151` | BGM setting. Music only starts when it's nonzero | Read |
+| `0x46eb30` | Plays a sound effect; does nothing if the buffer is null | Read |
+
+**Stage loading waits for the sound queue to empty** (`FUN_00435ab0`: `while (DAT_004f9f00 != 0) Sleep(16)`). With no sound device nothing empties it, so the game hangs on Now Loading. **Live:** seen with a screenshot. The `nosound` option empties it in the hook.
+
+**Mid-stage sound loads:** with sound on, restoring a snapshot taken in Stage 4 crashed in `FUN_0046e5e0` after a few replays: a DirectSound call returned `E_INVALIDARG`, then a call through a null function pointer. **Inferred** that the game reloads a sound buffer mid-stage, and the restore pointed it back at the released one. Turning the BGM setting off didn't help; having no sound device did.
+
 ## Still to find
 
 - Testing restarts, which is planned for phase 2.

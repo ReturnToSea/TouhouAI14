@@ -4,6 +4,39 @@ Newest first.
 
 ## 2026-12-16
 
+### Built the heap region and snapshot/restore, verified exact at the midboss
+
+**What was built:**
+
+- `native/region.c`: a 256 MB region, reserved with write-watch at launch, before the game allocates anything. The game's `HeapAlloc`, `HeapFree`, `HeapReAlloc` and `HeapSize` imports now allocate from it (the C runtime uses `HeapSize` for `_msize`). Blocks have 16-byte headers and are kept in address order; free blocks merge with free neighbours and sit in size lists (exact sizes below 2 KB, powers of two above). The allocator's state lives at the start of the region, so a restore rolls it back too. If the region fills up, the hook logs the details and stops the game, as agreed.
+- Snapshots, 16 slots: a save copies the region up to its highest-ever use, plus `.data`. A restore copies `.data` back, and either the pages written since (from `GetWriteWatch`) or, when switching snapshots, the whole region. Pages above the snapshot's length are zeroed, since they were never written at save time.
+- **Left out of restores:** the game's 13 locks at `0x4f56d0` (`0x18` bytes each) and the 13 bytes after them that count how deeply each is held. The game's loader and sound threads take these locks, and restoring a held lock's bytes could leave it marked as held by the wrong thread.
+- A trace option to test it: save at trace frame A, and after N frames restore and replay, R times, alternating restores of changed pages and full restores. `tools/pc/check_snapshot.py` checks every replay against the first pass in every field (both random number states included), and the run as played against a trace made without snapshots.
+- A crash logger (vectored exception handler) that logs the exception, address, module, thread, registers and game addresses on the stack.
+
+**First test, Stage 1 frame 2,000, 4 replays:** the game, the player, bullets, enemies, lasers, score and both random number states all matched. The only difference was the trace's own item fields for 40 frames: the trace scans items every 60th frame and caches the result in a hook variable, which the snapshot didn't cover. The test now saves that cache with the snapshot. After that, all identical.
+
+**Stage 4, frame 110,000: crashed.** The first attempt crashed during the first replay. With the crash logger on, a rerun crashed at trace frame 111,344 on a later replay, after all 4 restores had worked: a call through a null function pointer inside `FUN_0046e5e0`, the game's per-frame sound function, just after a DirectSound call returned `E_INVALIDARG`. That function works through the game's sound command queue (`0x4f9f00`) and calls DirectSound methods directly on sound-effect buffers.
+
+- **Tried first: turning the game's own BGM setting off** (`0x4d9151`, cleared each frame). The music object then never existed, but the crash was the same, at the same trace frame. So it wasn't the music stream.
+- **Then: no sound device.** The hook makes `DirectSoundCreate8` (imported by ordinal 11) report no driver, so the game frees its device holder and every sound function returns early. **This hung on Now Loading** (seen with a screenshot): stage loading queues music commands and then waits for the queue to empty (`FUN_00435ab0`), and with no device nothing empties it. **Correction:** this had been described as the game's built-in no-sound path before it was tested; it isn't complete. Fixed by having the hook empty the queue each frame, under the game's own lock for it (`0x4f57d8`), dropping the commands, which is what the real consumer does apart from acting on them.
+- **Verified:** a full-game trace with `nosound` is identical to the normal full-game trace across all 220,000 frames, and took 20.1 s against 25-26 s, about 20% faster. The Stage 4 test then passed: all 4 replays identical, and the run as played identical across the full game.
+- **Why it crashed, inferred, not proven:** the game reloads a sound-effect buffer mid-stage, releasing the old DirectSound buffer, and a restore rolled `.data` back to the released one. Snapshots now refuse to run without `nosound`, with a log line saying why. `nosound` and `mute` only change that one game process.
+
+**Stage 1 midboss, frame 10,500, 2,000 frames, 100 replays:** all 100 identical to the first pass, and the run as played identical to the base trace. Run again with only changed-page restores, as training would use them: also all identical.
+
+**Measured costs:**
+
+| | Pages | Time |
+|---|---|---|
+| Save | 25,052 (98 MB) | 17-21 ms |
+| Restore the same snapshot again, midboss, 2,000-frame episodes | 1,570 (6.1 MB), every time | 1.5 ms on average (1.3 to 2.4) |
+| Full restore (switching snapshots) | 25,052 | 20-25 ms |
+
+**300 engine restarts on the region:** all worked, averaging 32.9 ms. The region's use was 70.1 MB afterwards, the same as at the start of a stage, so freed space is being reused; the highest it ever reached was 102.6 MB. Process memory went from 218.3 to 219.8 MB over the 300 restarts.
+
+**Not tested yet:** take/restore triggered from Python (built, but training will drive snapshots from C), snapshots in draw mode, and the speed of 12 copies on the region with `nosound`. Switching between snapshots always costs a full copy, which matters if each episode picks a random snapshot; that's worth measuring once episode lengths are known.
+
 ### Measured the game's heap through a full-game run
 
 Added a heap measurement to the hook before building the whole-heap snapshot region. The hook now replaces the game's `HeapAlloc`, `HeapFree` and `HeapReAlloc` imports with wrappers that pass every call through unchanged and keep live and peak byte counts for each heap. When a trace runs with `--heap`, it also records per-frame counts and totals allocations by (stage, size, game caller). Small assembly stubs count calls to the D3DX texture imports, `CreateFileA/W`, `ReadFile` and `CreateThread`, then jump on to the real function. Details are in [Hook design](notes/hook.md).

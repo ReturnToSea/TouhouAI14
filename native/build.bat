@@ -21,7 +21,7 @@ if errorlevel 1 exit /b 1
 cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c
 if errorlevel 1 exit /b 1
 
-cl %FLAGS% /LD hook.c build\ai.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
+cl %FLAGS% /LD hook.c region.c build\ai.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
 if errorlevel 1 exit /b 1
 
 echo build ok

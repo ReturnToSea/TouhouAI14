@@ -7,6 +7,7 @@ Has to run in the same session as the game, so start it with the desktop helper.
     python th14_control.py --pid PID speedtest --speed no-draw --seconds 30 --out FILE
     python th14_control.py --pid PID restarts --speed no-draw --count 100 --out FILE
     python th14_control.py --pid PID trace --speed no-draw --frames 7200 [--heap]
+        [--snap-at 3000 --snap-len 2000 --snap-repeats 4]
     python th14_control.py --pid PID profile --speed no-draw --seconds 20
 
 Script commands, separated by semicolons:
@@ -30,7 +31,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 10
+SHARED_VERSION = 12
 FIELDS = [
     "magic",
     "version",
@@ -70,6 +71,20 @@ FIELDS = [
     "ai_grid",
     "ai_decisions",
     "heap_stats",
+    "region_top",
+    "region_touched",
+    "snap_op",
+    "snap_slot",
+    "snap_request",
+    "snap_done",
+    "snap_ok",
+    "snap_pages",
+    "snap_micros",
+    "snap_full",
+    "snap_test_at",
+    "snap_test_len",
+    "snap_test_repeats",
+    "snap_test_alternate",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -374,12 +389,22 @@ def restarts(hook, pid, speed, count, keys, out_path):
     print("done", flush=True)
 
 
-def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout, heap=False):
+def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout, heap=False, snap=(0, 0, 0),
+          snap_alternate=True):
     """Records a fixed run after a restart, for comparing against other runs.
 
     With heap, also records heap use and outside activity per frame, next to the trace.
+    With snap = (at, length, repeats), saves a snapshot at trace frame `at`, and after `length`
+    frames restores it and replays, `repeats` times. The trace file then holds every pass, and
+    `frames` still counts trace frames, so the run reaches the same point as one without.
     """
     hook.set("heap_stats", 1 if heap else 0)
+    snap_at, snap_len, snap_repeats = snap
+    hook.set("snap_test_at", snap_at)
+    hook.set("snap_test_len", snap_len)
+    hook.set("snap_test_repeats", snap_repeats)
+    hook.set("snap_test_alternate", 1 if snap_alternate else 0)
+    frames += snap_len * snap_repeats
     hook.set("anm_every", anm_every)
     start_game(hook, skip)
     hook.set("speed", SPEEDS[speed])
@@ -455,6 +480,11 @@ def main():
     traced.add_argument("--anm-every", type=int, default=0)
     traced.add_argument("--timeout", type=float, default=0)
     traced.add_argument("--heap", action="store_true", help="also measure heap use")
+    traced.add_argument("--snap-at", type=int, default=0)
+    traced.add_argument("--snap-len", type=int, default=0)
+    traced.add_argument("--snap-repeats", type=int, default=0)
+    traced.add_argument("--snap-changed-only", action="store_true",
+                        help="never force a full restore, as training would")
     args = parser.parse_args()
 
     hook = Hook(args.pid)
@@ -468,6 +498,8 @@ def main():
         trace(
             hook, args.speed, args.frames, args.seed_a, args.seed_b, args.skip, args.anm_every, args.timeout,
             args.heap,
+            (args.snap_at, args.snap_len, args.snap_repeats),
+            not args.snap_changed_only,
         )
     elif args.command == "speedtest":
         speedtest(

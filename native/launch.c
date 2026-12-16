@@ -1,7 +1,11 @@
 // Starts th14.exe suspended, loads the hook DLL into it, then lets it run.
 // Waits for the game to exit, and returns its exit code.
 //
-//   launch.exe <th14.exe> <th14hook.dll> <log file> [mute]
+//   launch.exe <th14.exe> <th14hook.dll> <log file> [mute] [nosound]
+//
+// mute: silences this game's audio session. nosound: gives this game no sound device, which
+// snapshots need. Neither affects anything outside this one game process.
+// See docs/notes/hook.md.
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -56,8 +60,18 @@ static int inject(HANDLE process, const char *dll_path)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4 && !(argc == 5 && strcmp(argv[4], "mute") == 0)) {
-        printf("usage: launch <th14.exe> <th14hook.dll> <log file> [mute]\n");
+    int mute = 0, no_sound = 0, bad = argc < 4;
+    for (int i = 4; i < argc; i++) {
+        if (strcmp(argv[i], "mute") == 0) {
+            mute = 1;
+        } else if (strcmp(argv[i], "nosound") == 0) {
+            no_sound = 1;
+        } else {
+            bad = 1;
+        }
+    }
+    if (bad) {
+        printf("usage: launch <th14.exe> <th14hook.dll> <log file> [mute] [nosound]\n");
         return 2;
     }
 
@@ -78,7 +92,8 @@ int main(int argc, char **argv)
 
     // The game inherits this, which is how the DLL finds out where to log.
     SetEnvironmentVariableA("TOUHOU_HOOK_LOG", log_path);
-    SetEnvironmentVariableA("TOUHOU_HOOK_MUTE", argc == 5 ? "1" : NULL);
+    SetEnvironmentVariableA("TOUHOU_HOOK_MUTE", mute ? "1" : NULL);
+    SetEnvironmentVariableA("TOUHOU_HOOK_NOSOUND", no_sound ? "1" : NULL);
 
     STARTUPINFOA startup = {sizeof(startup)};
     PROCESS_INFORMATION info = {0};
