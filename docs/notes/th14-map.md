@@ -148,6 +148,7 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 ## Bullets
 
 - **Array:** 2,001 bullets of `0x13f4` bytes each, at manager `+0x8c`. **Read.**
+- **One single allocation:** the whole manager and pool come from one `0x9bf6d0`-byte allocation, made once. **Read from the decompiled constructor.** This, the item array, and the spell-card object below are the only pieces of gameplay state that are fixed and whole in memory — a plain `memcpy` of each covers them completely, unlike enemies below.
 - **Active list:** a linked list starting at manager `+0x80`. Each node holds the bullet at `+0` and the next node at `+4`. **Live:** reached 549 bullets, and usually matched a separate count from the array, one lower, up to 8 apart while bullets were changing.
 
 | Offset | What | Status |
@@ -178,6 +179,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 - **List:** starts at manager `+0xd0`. Each node holds the enemy at `+0` and the next node at `+4`. **Live:** reached 16 enemies.
 - **Size:** `0x530c` bytes each. **Read.**
+- **Individually allocated, one call per enemy** (`FUN_004854af(0x530c)`), not a fixed pool like bullets or items — each one is a separate allocation made as it spawns, and freed when it dies or leaves. **Read from the decompiled spawn code.** Matters for memory snapshot/restore: unlike the bullet pool, an enemy's address isn't guaranteed to stay valid once it's gone, only for as long as it's still alive. See [the plan](../../PLAN.md).
 - **`+0x5244`:** flags. **Read.**
 - **`+0x5164`, `+0x5168`:** HP and max HP. **Live:** bosses had max HP such as 8,300, 11,300 and 11,400, and most normal enemies had 10 to 800.
 - **`+0x1234`, `+0x1238`:** position. **Live:** lined up with the boss in screenshots, and it's what the enemy contact code uses.
@@ -188,10 +190,12 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **Hitbox for player shots: unknown.**
 - **Boss:** the manager holds a table of enemy IDs at `+0x5c`, probably used to find bosses. **Inferred.**
 - **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Live:** the flags changed during boss fights and frames counted up, reaching 1,346. The bonus can go negative after a failed card.
+- **The spell-card object is one 192-byte (`0xc0`) allocation, made once and reused for every card** — its flags and bonus just toggle in place, the object itself is never recreated per card. **Read from the decompiled constructor.** Not yet confirmed: whether the same holds for a boss enemy's own HP-bar-per-phase across its spell cards, i.e. whether it's one persistent enemy-list entry for the whole fight or gets recreated between cards.
 
 ## Lasers
 
 - **List:** starts at manager `+0x18`. Each laser holds the next one at `+0x8`, and has a vtable, because there are several laser types. **Read.**
+- **The laser manager itself is a 1,536-byte (`0x600`) singleton**, same pattern as the other managers. **Read from the decompiled constructor.** Whether individual lasers are pooled like bullets or individually allocated like enemies is still unchecked — none have appeared in sections 1-2 so far, so it's not blocking yet.
 - **Types:** line, infinite, beam and curve. They're created by `0x43a750` from a type number, starting with 0 as line. There can be up to 256 at once. **Read.**
 - **Vtables:** line `0x4be434`, then `0x4be3cc`, `0x4be364` and `0x4be2fc` for the other three. **Read.**
 - **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. **Live:** matched a screenshot, and width was always 14. Other types probably share these, but none has appeared yet.

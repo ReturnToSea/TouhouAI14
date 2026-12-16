@@ -4,6 +4,22 @@ Newest first.
 
 ## 2026-12-16
 
+### Checked what's actually fixed vs. dynamically allocated, and simplified the snapshot plan
+
+Followed up on the snapshot/restore plan by reading the decompiled constructor code directly (`runs/th14_re/decomp_all.c`), rather than only sampling live addresses as before.
+
+**Confirmed fixed, one allocation each — trivial to snapshot:**
+
+- The bullet pool: one `FUN_004854af(0x9bf6d0)` call, holding exactly 2,001 slots of 5,108 bytes, matching the stride measured empirically earlier.
+- The spell-card object: one 192-byte allocation (`FUN_004854af(0xc0)`), assigned to `DAT_004db534` once and reused for every card — its `+0x7c` active flag and `+0x80` bonus just toggle in place, the object itself is never recreated.
+- The laser manager: one 1,536-byte singleton, same pattern as the other managers.
+
+**Confirmed dynamically allocated, one call per object:** individual enemies, `FUN_004854af(0x530c)` once per spawn, freed when they die or leave. This is the one real complication for snapshotting — not bullets, items, or the spell-card state as first worried.
+
+**Revised the plan, after reconsidering the first proposal.** The original idea was to patch the game's allocator so enemies came from our own fixed pool, matching how bullets already work. On reflection this is more machinery than needed: if the hook's reset always runs *before* the game's own logic would actually free a dead enemy, that memory is never really returned to the heap, so there's nothing to corrupt — snapshotting the live object's (address, bytes) directly and writing them back on reset should be enough, without touching the allocator at all. **Not yet verified:** whether the hook's existing per-frame interception point actually runs early enough in the frame to guarantee this, ahead of whatever call frees a dead enemy that frame. Checking the decompiled main loop's call order is the next concrete step.
+
+**Considered and rejected, for v1.0.0 specifically:** replaying from true frame 0 every episode, with invincibility on during replay and off once AI control begins. Measured cost would only be about 0.6 seconds per episode at this depth (the first trace: 14,400 frames in 1.3s). That's cheap enough it would have worked for sections 1-2 — but it doesn't generalize to deeper sections, since replay cost grows with how far into the game a section starts, which defeats the purpose of section training. Decided to build the real mechanism now rather than a shortcut that would need replacing later.
+
 ### v1.0.0 now includes the midboss, and will use in-process memory snapshots
 
 Decided to train the midboss fight as part of v1.0.0, not defer it — "section 2," after the Stage 1 corridor covered in "section 1". Starting section 2 means starting right after its dialogue (see below), which the simple restart-and-warm-up approach used for section 1 can't do on its own.
