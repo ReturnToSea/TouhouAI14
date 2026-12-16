@@ -119,6 +119,8 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 
 ## Player (`[0x4db67c]`)
 
+- **Total struct size: `0x184c0` bytes (100,544), one single allocation.** **Read from the decompiled constructor** (`FUN_004854af(0x184c0)`, then zeroed with a matching-size fill). Consistent with the known offsets below, including `+0x182c4`, which fits inside it with room to spare.
+
 | Offset | What | Status |
 |---|---|---|
 | `+0x5e0` | Position X, float. Ranged from -184 to 148 in the log, with 0 at the center | Live |
