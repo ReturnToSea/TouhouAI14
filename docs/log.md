@@ -4,6 +4,14 @@ Newest first.
 
 ## 2026-12-16
 
+### Confirmed the snapshot/restore timing works, from the decompiled registration code
+
+Followed up on the one open question from the snapshot plan: does the hook's existing per-frame interception point (where it already patches the input call, every frame) run early enough to beat the game's own logic to freeing a dead enemy?
+
+Traced it through `runs/th14_re/functions.csv` and `decomp_all.c`: the input call site (`0x4448c8`) sits inside `FUN_00444890`. That function gets registered with `FUN_00401120(piVar1, 1)` — priority 1, in the same priority system already documented in `th14-map.md` for the object managers (Player 0x12, Enemy 0x15, Laser 0x16, Bullet 0x17, Item 0x18). Priority 1 runs before all of them. **So the hook's existing interception point already runs before any manager gets to act each frame, including whatever would free a dead enemy.** The snapshot/restore check can go exactly where input is already intercepted — no new, earlier hook point needed. This resolves the last open question from the snapshot/restore plan below.
+
+Also checked, and ruled out as a red herring: `FUN_00446930`, which `th14-map.md` already identifies as the mode-transition dispatcher. It returns immediately if the current and next mode are equal, so during ordinary gameplay (no restart in flight) it does nothing — the actual per-object updates happen through the separate priority-registration system, not through this function.
+
 ### Checked what's actually fixed vs. dynamically allocated, and simplified the snapshot plan
 
 Followed up on the snapshot/restore plan by reading the decompiled constructor code directly (`runs/th14_re/decomp_all.c`), rather than only sampling live addresses as before.
