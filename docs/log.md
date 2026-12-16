@@ -4,6 +4,25 @@ Newest first.
 
 ## 2026-12-16
 
+### Measured real max object counts with a full-game trace, instead of guessing
+
+While sizing the snapshot/restore buffers, first guesses (1,024 bullets, 32 enemies, 256 items, lasers assumed irrelevant) turned out to be well under the real numbers — caught before they were built into any code, not after.
+
+**Ran a full-game trace instead of guessing**, using the existing trace tooling with a much larger frame budget: invincible, the trace's own fixed shoot-and-turn input, no-draw speed. A first attempt at 400,000 frames got through all 6 stages but then hung at 235,961 real game frames with no active player/bullet manager — almost certainly an ending/credits screen the scripted input doesn't know how to advance past, not a crash. A second attempt at 220,000 frames (comfortably under where the first one got stuck) completed cleanly in 26.1 seconds and reached Stage 6.
+
+**Measured maximums across the whole run:**
+
+| | First guess | Measured max |
+|---|---|---|
+| Bullets | 1,024 | 1,317 (hard ceiling: 2,001, the pool size) |
+| Enemies | 32 | 153 |
+| Items | 256 | 823 (hard ceiling: 4,696, the array size) |
+| Lasers | assumed irrelevant | 199 |
+
+**Changed the design as a result:** rather than reserving worst-case-sized storage for every snapshot slot (which would reintroduce the memory blow-up from the original, rejected full-pool-copy idea), each snapshot's storage is sized to whatever was actually active at the moment it was taken — only a single reused scratch buffer needs sizing to the worst case. Lasers are back in scope for the snapshot mechanism itself, since they clearly matter well before v1.0.0's depth, not just in later stages.
+
+**Also noticed, not yet chased down:** the per-frame `game_frame` counter looks like it resets at stage boundaries rather than counting continuously across a whole run — the trace's recorded stage-transition frames didn't stay monotonically increasing across stages. Not confirmed or acted on, just flagged for whoever next relies on this counter across a stage transition.
+
 ### Confirmed the snapshot/restore timing works, from the decompiled registration code
 
 Followed up on the one open question from the snapshot plan: does the hook's existing per-frame interception point (where it already patches the input call, every frame) run early enough to beat the game's own logic to freeing a dead enemy?
