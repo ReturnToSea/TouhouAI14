@@ -4,6 +4,17 @@ Newest first.
 
 ## 2026-12-16
 
+### Reward design revised after review
+
+The rewards in [`docs/notes/design.md`](notes/design.md) changed after discussion and an independent review:
+
+- **No per-frame survival reward in the midboss and boss sections.** The damage needed is fixed, so survival pay would reward finishing each phase as slowly as possible. Replaced by a phase bonus that grows with time left, and a small bonus for surviving a spell card to its timeout, never more than beating it.
+- **Recklessness** (trading lives for damage) is handled by the death penalty, starting at 10-20 seconds' worth of damage, and a discount of 0.995 per decision, so lost future rewards are visible about 7 seconds ahead.
+- **A small reward for power increases,** because section training removes power's indirect value. Randomizing starting power in snapshots was suggested in the review as an alternative; kept as a fallback only, since it's a memory edit. Varying power wouldn't confuse training, since power is an input, but nothing calls for it.
+- **Mistake found by the review:** the draft treated section ends as the end of the game. Now they're cut-offs, and learning uses the value estimate there instead of zero. That also made the section-clear bonus pointless for sections 1-3 (about 40 seconds away, far past what the AI looks ahead), so it was dropped; only beating the boss keeps a bonus.
+- **Per-section scaling** of the learning signal, so the boss sections don't drown out the enemy sections.
+- **Extra damage-signal checks before training:** counted before the 1/7 reduction, counted or not while the boss is invulnerable, and behavior at phase thresholds, cross-checked against the boss's HP drop.
+
 ### Installed PyTorch, and checked the hook's network matches it
 
 - **Python environment:** `.venv` inside the project, gitignored. PyTorch 2.14.1 with CUDA 13.0 (this GPU generation needs CUDA 12.8 or newer). It sees the RTX 5070 Ti with 16 GB, and a test calculation on it worked. Nothing was installed system-wide.

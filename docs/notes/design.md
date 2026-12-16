@@ -51,19 +51,38 @@ Lives aren't an input, since every episode ends at the first death. The bomb cou
 
 ## 3. Rewards
 
-Per decision, added together:
+**Decided 2026-12-16,** after discussion and an independent review. Sizes are set from step 1's measurements (damage available per section, a scripted player's damage rate) and shown before training.
 
-| Part | Value | Why |
+| | Enemy sections (1, 3) | Midboss and boss (2, 4) |
 |---|---|---|
-| Damage dealt | (damage this decision) / 100 | The main signal for shooting. Read from the enemy manager's per-frame damage counters, `+0x24` plus `+0x28`, which the game zeroes at the start of each enemy update and adds every hit to (**read**, not yet checked live). It counts damage before the spell-card 1/7 reduction, so spell cards aren't undervalued. Damage beyond an enemy's remaining HP counts at a quarter, which stops overkill from being farmed. While the player is dying or respawning the game divides damage by 5, but episodes end at the death anyway |
-| Survival | +0.01 per frame | Small, steady pay for staying alive |
-| Death | -5 | Ends the episode. Worth about 500 frames of survival |
-| Boss phase cleared by damage | +2 | A clear by damage, not timeout, told apart by the timeout flag (`0x1000000`) |
-| Section cleared | +5 | Survived to the end of the section |
+| Damage dealt | yes, the main reward | yes, the main reward |
+| Survival, per frame | yes | **no** |
+| Phase beaten | — | a bonus, bigger the more of the phase's time limit is left |
+| Phase survived to its timeout | — | small, **spell cards only**, and never more than beating the phase at its last moment |
+| Death | a penalty, starting at about 10-20 seconds' worth of damage | the same |
+| Power increase | small: full power worth about 10 seconds of survival | the same |
+| Section clear | none: the episode is cut off, and the network's own value estimate stands in for the rest | a bonus for beating the boss, which really ends the stage |
 
-All the values are starting points. Proposed: watch the share each part contributes during the first runs, and adjust if one swamps the others. The PPO code will also scale rewards by their running spread, a common choice, so only the ratios between parts matter at first.
+**Why the boss sections differ:** the damage needed to beat a boss is the same however fast it's done (about 43,000 for the Stage 1 boss), so a per-frame survival reward there would pay the AI to deal damage slowly and finish each phase just before its time runs out. The enemy sections run on the stage's own clock, so they can't be stretched. The bonuses keep the order: beat a phase fast > beat it slowly > survive a spell card's timeout > die. A non-spell that times out isn't paid, since it means the AI didn't deal enough damage.
 
-**Not rewarded:** score, graze and item pickups. Score mixes in things that don't matter for a clear. Power is valued indirectly, since more power means more damage.
+**Why death is enough to keep it alive in boss fights:** death ends the episode, so it costs the penalty plus every reward the AI would have earned within the time it looks ahead. A penalty too small invites trading lives for damage; too large, and early training can settle on hiding and letting phases time out. So it starts at 10-20 seconds of damage, and the damage and survival curves decide whether it moves.
+
+**Why power is rewarded:** in section training, power the AI collects in one section doesn't carry into the next (later sections start from snapshots), so the indirect value of power (more damage later) nearly disappears. In a real run, low power weakens every boss. The reward only counts increases, so it can't be farmed. Setting power to a realistic range per section stays a fallback only, not the default.
+
+**The damage signal:** the enemy manager's per-frame counters `+0x24` plus `+0x28` (**read** from the code, not yet checked live). Before training, check live:
+- that they count before the spell-card 1/7 reduction, so spell cards aren't undervalued 7 times;
+- whether damage to an invulnerable boss is counted, which would pay for nothing;
+- what happens on the frame the boss's HP crosses a phase threshold.
+
+Cross-check against the drop in boss HP (times 7 during spell cards) and use whichever is cleaner.
+
+**Not rewarded:** score, graze, point items, and life and bomb pieces.
+
+**Training settings tied to the rewards:**
+- **Section ends are cut-offs, not game over.** At the end of sections 1 to 3, learning uses the value network's estimate of what comes next, not zero. Only a death or beating the boss ends an episode for real. Treating a cut-off as the end would teach the AI that nothing comes after it.
+- **Discount 0.995 per decision** (about 7 seconds ahead at 30 decisions a second; 0.997 is the next to try), with GAE λ about 0.95.
+- **The learning signal is scaled per section,** so the boss sections' bigger, noisier rewards don't drown out the enemy sections. Rewards are never clipped, since that would destroy the ratios designed here.
+- **Every reward part is logged per section,** so one part swamping the others shows up.
 
 ## 4. Episodes and sections
 
