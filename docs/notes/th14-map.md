@@ -133,7 +133,8 @@ Each manager has a global pointer, which is zero when no game is running. **Live
 | `+0x630`, `+0x634` | Hit box, top left | Live: 2 by 2, centered on the player |
 | `+0x63c`, `+0x640` | Hit box, bottom right | Live |
 | `+0x688` | Pointer to shot data. The hit radius for round bullets is the float at `+4` in it | Live: 2.0 for Reimu A |
-| `+0x182c4` | A timer checked in the hit tests. Holding it high didn't stop the player dying, so what it does is unclear | Live |
+| `+0x182c4` | Invincibility frames left: every kill path only kills when it's below 1. It's the whole-number half of a timer; the float half at `+0x182c8` is what the game counts, and it copies the float back each frame, which is why holding only `+0x182c4` high didn't stop deaths. Set to 120 on respawn | Read; the earlier live test fits |
+| Speed | 4.5 units a frame unfocused, 2.0 focused, the same in all 8 directions (diagonals normalized) | Live |
 
 `0x44f5e0` handles a death: it subtracts a life and sets the state to 2. `0x44dbd0` is the player update, and `0x44d330` is probably normal movement.
 
@@ -201,6 +202,8 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
   - `+0x51e0`: invulnerability countdown at the start of a phase. While above 0, damage doesn't reduce HP.
   - `+0x51c0`: damage queued for the next frame. `+0x5224`: a damage multiplier, 1.0 in all phases seen.
   - Damage is divided by 5 while the player state is 0 or 2 (respawning or dying). **Read.**
+- **Damage counters:** enemy manager `+0x24` plus `+0x28` is the damage dealt to all enemies in the last enemy update. The game zeroes both at the start of each update (`FUN_00422970`). **Live:** matched the boss's damage total within 0-3% per phase, and counts damage before the spell-card 1/7 reduction (6.7-7.4 times the HP lost). It also counts damage that removes no HP, while the boss is invulnerable or after its last phase.
+- **Stage 1 midboss:** two phases, a non-spell from 8,300 to 1,300 HP (1,440 frames) and a spell card from 1,300 to 0 (1,500 frames). If the first phase times out, it leaves without the spell card. **Live.**
 - **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Live:** the flags changed during boss fights and frames counted up, reaching 1,346. The bonus can go negative after a failed card.
 - **The spell-card object is one 192-byte (`0xc0`) allocation, made once and reused for every card** — its flags and bonus just toggle in place, the object itself is never recreated per card. **Read from the decompiled constructor.** Not yet confirmed: whether the same holds for a boss enemy's own HP-bar-per-phase across its spell cards, i.e. whether it's one persistent enemy-list entry for the whole fight or gets recreated between cards.
 

@@ -69,12 +69,7 @@ Lives aren't an input, since every episode ends at the first death. The bomb cou
 
 **Why power is rewarded:** in section training, power the AI collects in one section doesn't carry into the next (later sections start from snapshots), so the indirect value of power (more damage later) nearly disappears. In a real run, low power weakens every boss. The reward only counts increases, so it can't be farmed. Setting power to a realistic range per section stays a fallback only, not the default.
 
-**The damage signal:** the enemy manager's per-frame counters `+0x24` plus `+0x28` (**read** from the code, not yet checked live). Before training, check live:
-- that they count before the spell-card 1/7 reduction, so spell cards aren't undervalued 7 times;
-- whether damage to an invulnerable boss is counted, which would pay for nothing;
-- what happens on the frame the boss's HP crosses a phase threshold.
-
-Cross-check against the drop in boss HP (times 7 during spell cards) and use whichever is cleaner.
+**The damage signal:** the enemy manager's per-frame counters `+0x24` plus `+0x28`. **Checked live** (see the log): they match the boss's own damage total within 0-3% and count before the spell-card 1/7 reduction. They also count damage that removes no HP, so **the reward ignores them while a boss is present and invulnerable (`+0x51e0` above 0) or has no active phase** (entry, dialogue, after its last phase). Still unchecked: a timeout frame.
 
 **Not rewarded:** score, graze, point items, and life and bomb pieces.
 

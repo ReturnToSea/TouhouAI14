@@ -4,6 +4,38 @@ Newest first.
 
 ## 2026-12-16
 
+### Measured what the inputs and rewards need: speeds, damage, power
+
+`tools/pc/measure_play.py` plays Stage 1 at normal speed with the player invincible (setup only), first holding each of the 16 moves briefly, then playing the stage with a scripted player, recording memory every game frame. Two runs: **track** (moves under the boss, or under the nearest enemy) and **stay** (holds one spot near the bottom middle). Summarized by `tools/pc/measure_report.py`. One run each.
+
+**Player speed: 4.5 units a frame unfocused, 2.0 focused,** in every direction; diagonals are the same length (4.497). The same in both runs. **Live.**
+
+**Every boss phase was beaten by damage in both runs,** which the random player never managed. **The midboss has two phases,** not one: a non-spell from 8,300 to 1,300 HP (1,440-frame limit), then a spell card from 1,300 to 0 (1,500-frame limit). In the earlier probe it timed out the first phase and left without its spell card. The boss phases matched the probe: 11,300 to 1,500 (2,100), spell 1,500 to 0 (2,400), 11,400 to 1,900 (2,100), spell 1,900 to 0 (2,400).
+
+**The damage counters work as read, with one catch.** Per phase, the counters' sum matched the boss's own damage total within 0-3%. In spell cards the counters were 6.7 to 7.4 times the HP lost, so **they count before the 1/7 reduction** and spell cards aren't undervalued. **The catch: they also count damage that removes no HP:**
+
+- while the boss is invulnerable at the start of a phase: 1,428 damage in 118 frames in one phase of the track run, about 13% of that phase;
+- after the boss's last phase, while it has HP 0 and no phase: 770 (track) and 224 (stay) in 251 frames.
+
+So the reward should ignore the counters on those frames. No phase timed out, so the counters on a timeout frame are still unchecked.
+
+**Damage rates and section totals (track run, stay run):**
+
+| Section | Frames | Counter damage | Per frame |
+|---|---|---|---|
+| 1. Opening enemies (from frame ~657, after the speed test) | 1,764 / 1,763 | 6,630 / 6,504 | 3.8 / 3.7 |
+| 2. Midboss | 1,467 / 2,089 | 15,904 / 15,372 | 10.8 / 7.4 |
+| 3. Second stretch | 2,275 / 2,203 | 9,702 / 9,184 | 4.3 / 4.2 |
+| 4. Boss (including a short entry) | 3,908 / 5,339 | 45,248 / 43,834 | 11.6 / 8.2 |
+
+- **Standing under the boss deals about 20-40% more damage** (non-spells 10.6-11.1 HP a frame tracking against 8.3-9.4 staying still; spell cards 1.6-1.8 against 1.0-1.3 HP a frame). So Reimu A's shots partly follow targets: holding one spot still deals about three quarters of the damage. Positioning matters, but the trade-off between damage and safety is mild.
+- **Fight lengths when beaten:** the midboss took 1,467 frames tracking and 2,089 staying; the boss about 3,700 (62 s) and 5,150 (86 s), against the 9,000-frame time limit.
+- In the enemy sections, tracking barely helped (3.8 against 3.7 a frame).
+
+**Power at the section starts:** 1.27 early in the stage; 1.36 (track) / 1.70 (stay) at the midboss; 1.55 / 1.93 after it; 1.93 / 2.38 at the boss; 2.53 / 3.01 at the stage end. Full power isn't reached in Stage 1. Staying near the bottom collected more items.
+
+**The invincibility timer, explained from the code:** player `+0x182c4` is the whole-number half of a timer whose float half (`+0x182c8`) the game counts and copies back each frame, so the earlier test that held only `+0x182c4` high was overwritten every frame. Every kill path checks `+0x182c4 < 1`. **Read**, and consistent with the earlier result.
+
 ### Reward design revised after review
 
 The rewards in [`docs/notes/design.md`](notes/design.md) changed after discussion and an independent review:

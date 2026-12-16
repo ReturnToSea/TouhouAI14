@@ -17,7 +17,7 @@ Marks: `[x]` done, `[ ]` not started, `[~]` partly done.
 | Section | Game frames (one probe run) | Starts from | Ends (clear) |
 |---|---|---|---|
 | 1. Opening enemies | 0 to about 2,400 | a restart, with varied start | the boss pointer (enemy manager `+0x5c`) becomes nonzero: the midboss arrived |
-| 2. Midboss | about 2,490 to 3,865 | snapshots as the midboss arrives | the boss pointer returns to 0. Beaten and timed out are told apart by the timeout flag |
+| 2. Midboss (non-spell, then a spell card) | about 2,420 to 3,900 | snapshots as the midboss arrives | the boss pointer returns to 0. Beaten and timed out are told apart by the timeout flag |
 | 3. Second stretch of enemies | midboss leaves to the dialogue (about 5,700 to 6,350) | snapshots just after the midboss leaves | a set frame before the dialogue, since the dialogue has no known flag yet |
 | 4. Boss | after the dialogue to the stage clear (about 9,900 to 19,000) | snapshots after the dialogue | the boss's last phase ends and the pointer returns to 0 |
 
@@ -51,7 +51,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [ ] Episode logic: start at the chosen section with a varied start (see "Starting points" below), end at the first death or on clearing the segment
 - [x] **Boss phases mapped against real memory** (2026-12-16, a probe during a trace): one enemy for the whole fight, pointed to by enemy manager `+0x5c`; each life bar is a non-spell plus a spell card, split by an HP threshold in a phase table at enemy `+0x525c`; a phase also ends when its timer reaches its limit, which sets a flag (`0x1000000` at `+0x5244`) so timeouts can be told apart from clears; **spell cards take exactly 1/7 of the damage** (measured ratio 7.0), so a reward based on HP lost needs correcting, or should use damage dealt instead. Details in the log and `docs/notes/th14-map.md`
 - [x] **Sections decided:** four for Stage 1 (see "Sections" above). The dialogue the old section 2 started after comes before the stage boss, not the midboss
-- [ ] A phase cleared by damage (not by time) hasn't been seen yet; the probe's random player timed out every phase. Check that the threshold path behaves as read before relying on it
+- [x] **Phases cleared by damage seen** (2026-12-16, `tools/pc/measure_play.py`): a scripted player beat every phase of the midboss (which turned out to have a spell card too) and the boss. Damage counters checked live; player speeds measured (4.5 unfocused, 2.0 focused); damage per section and power at each section start measured. See the log
 - [ ] Tested with a random policy for thousands of episodes: no crashes, observations checked against screenshots, nothing NaN or out of range
 
 ### PPO training loop (phase 4)
