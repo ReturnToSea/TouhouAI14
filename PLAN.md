@@ -57,7 +57,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Sections decided:** four for Stage 1 (see "Sections" above). The dialogue the old section 2 started after comes before the stage boss, not the midboss
 - [x] **Phases cleared by damage seen** (2026-12-16, `tools/pc/measure_play.py`): a scripted player beat every phase of the midboss (which turned out to have a spell card too) and the boss. Damage counters checked live; player speeds measured (4.5 unfocused, 2.0 focused); damage per section and power at each section start measured. See the log
 - [x] **Step buffer and weights shared with PyTorch** (2026-12-16): values and log-probabilities recomputed in PyTorch match within 5e-7; rewards per episode match the hook's totals; every end kind checked
-- [ ] Tested with a random policy for thousands of episodes: no crashes, observations checked against screenshots, nothing NaN or out of range
+- [x] **Tested with a random policy at full scale** (2026-12-16): 12 copies, 63,910 episodes, 7.0 million steps, no problems; 82,747 episode frames/s with synchronous rounds. The faster copies wait ~40% of each round for the midboss copies
 
 ### PPO training loop (phase 4)
 

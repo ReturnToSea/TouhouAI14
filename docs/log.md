@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-16
 
+### 12 copies, random policy, synchronous rollouts
+
+`tools/train/run_random.py` is the training loop's skeleton without learning. Run as a `desktop.ps1` job, it launches 12 copies (3 per section), runs each one's setup pass, publishes weights, and then each round waits for every copy's buffer to fill, checks every step, and publishes the next update (slightly changed random weights standing in for learning). It writes `status.json`, `rounds.jsonl` and `copies.json` to `runs/NAME/`, and stops every copy it started at the end.
+
+**Two bugs in the script, found by the trials:**
+
+- **Copies reached the Game Over menu before the loop started.** Setup passes finish at different times (0.1 s for section 1, up to the boss for section 4), and the loop was switched on only once all 12 were ready. Meanwhile the early copies played on without invincibility and lost all their lives. The Game Over menu no longer crashes (see the pause fix), but the game's frame counter stops there and the loop only runs on frames where it moves, so 11 of 12 never started. Now the weights are published first and the loop is switched on together with the setup pass, so each copy goes straight from setup into episodes.
+- **Old buffers read twice.** Right after a publish, a copy that hasn't noticed the new update still shows last round's full buffer, and the script counted it as full again. A buffer now counts only when its header names this round's update.
+
+**Verified, 3 minutes, 12 copies:** 142 rounds, 6,979,584 steps, 63,910 episodes, **no problems** (everything finite, inputs within ±10, actions and log-probabilities in range, every rollout from the expected update), no crashes, all copies stopped afterwards.
+
+**Speed with everything in place** (restores, warm-ups, rewards, synchronous waits; no learning yet): median **82,747 episode frames/s** across the 12 copies, against 103,302 in the earlier speed test without restores or waiting. Each round took a median of 1.19 s: the fastest copy filled its buffer at 0.70 s and the slowest at 1.19 s, so the faster copies wait about 40% of each round. The slowest are the midboss copies (section 2, about 8,200 frames/s alone against 12,000 to 14,500 for the others). Reading and checking the 12 buffers took 78 ms per round. **Open:** whether to even this out (for example by giving the midboss more copies or fewer steps per round) is for the PPO plan, once a GPU update's time is known.
+
 ### Step buffer and weights shared with PyTorch
 
 Each copy's AI now stores its steps in shared memory, `Local\TouhouAI14_<pid>_steps`: a 64-byte header, then 4,096 steps, each a 32-byte record (action, log-probability, value, reward summed over the frames the action was held, end kind, value at a cut-off, section, episode) followed by its 589 inputs, about 9.8 MB per copy. Python makes one weights block for every copy, `Local\TouhouAI14_weights`, in the existing weight layout, writing the update number last. With `ai_sync` set, a copy whose buffer is full stores the value of its current state in the header (for learning to continue an episode the rollout cut), waits between frames for a newer update, loads it, and starts a new rollout. `tools/train/rollout.py` reads and writes both from Python; `tools/train/check_rollout.py` checks them. Layouts are in `native/shared.h`.
