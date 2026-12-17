@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 14
+#define SHARED_VERSION 16
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -115,6 +115,26 @@ typedef struct {
     volatile unsigned long ai_episodes;
     volatile unsigned long ai_last_end;
     volatile long ai_last_return;
+    // Set by the hook each frame: the game's own frame counter (-1 outside play), and 1 while a
+    // boss is present.
+    volatile long stage_frame;
+    volatile unsigned long boss_present;
+    // Setup pass: Python sets ai_setup to the copy's section plus 1 (1 to 4) along with
+    // ai_playthrough, with invincibility on. The hook plays up to that section and saves slot
+    // section * 4 + k at 0, 20, 40 and 60 frames into it, then switches invincibility and
+    // play-through off and sets setup_done. Only the copy's own section: each snapshot is about
+    // 100 MB, and a 32-bit game copy ran out of room at the ninth. Each slot's game frame and
+    // power are kept here.
+    volatile unsigned long ai_setup;
+    volatile unsigned long setup_taken;
+    volatile unsigned long setup_done;
+    volatile long setup_frame[16];
+    volatile long setup_power[16];
+    volatile long setup_lives; // lives when the setup pass ended
+    // Tests: with snap_verify set, every restore is followed by a comparison of all game memory
+    // with the snapshot; snap_mismatch is the number of pages that differed (0: exact).
+    volatile unsigned long snap_verify;
+    volatile unsigned long snap_mismatch;
 } SharedBlock;
 
 // Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.

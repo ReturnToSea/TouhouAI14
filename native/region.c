@@ -62,6 +62,17 @@ static DWORD g_data_size, g_keep_offset, g_keep_size;
 static Snapshot g_snapshots[SNAPSHOT_SLOTS];
 static int g_loaded = -1; // the snapshot the region last matched, for copying changed pages only
 static void **g_dirty;    // page addresses from GetWriteWatch
+// Pages that differ between two snapshots, by slot pair (lower slot first).
+typedef struct {
+    DWORD *pages;
+    DWORD count;
+    int ready;
+} DiffList;
+static DiffList g_diffs[SNAPSHOT_SLOTS][SNAPSHOT_SLOTS];
+static BYTE *g_marks;      // one byte per region page, for building a page set without repeats
+static DWORD *g_scratch;   // page indices
+static DWORD *g_pending;   // pages another thread changed during the last restore's copy
+static DWORD g_pending_count = 0;
 
 static void fatal(const char *what, SIZE_T size)
 {
@@ -254,6 +265,14 @@ int region_init(SIZE_T reserve, DWORD data_start, DWORD data_size, DWORD keep_st
         log("region: no memory for the page list");
         return 0;
     }
+    DWORD region_pages = (DWORD)(reserve / PAGE);
+    g_marks = (BYTE *)VirtualAlloc(NULL, region_pages, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    g_scratch = (DWORD *)VirtualAlloc(NULL, region_pages * sizeof(DWORD), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    g_pending = (DWORD *)VirtualAlloc(NULL, region_pages * sizeof(DWORD), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!g_marks || !g_scratch || !g_pending) {
+        log("region: no memory for the page sets");
+        return 0;
+    }
     g_reserve = reserve;
     // Blocks start on 16-byte boundaries and headers are 16 bytes, so the game's data is
     // 16-byte aligned too. Windows' heap only promises 8.
@@ -368,6 +387,8 @@ static unsigned long micros_since(LARGE_INTEGER start)
     return (unsigned long)((now.QuadPart - start.QuadPart) * 1000000 / frequency.QuadPart);
 }
 
+static void forget_diffs(int slot);
+
 int snapshot_take(int slot, SnapshotStats *stats)
 {
     if (slot < 0 || slot >= SNAPSHOT_SLOTS || !g_base) {
@@ -397,12 +418,14 @@ int snapshot_take(int slot, SnapshotStats *stats)
         snapshot->length = 0;
         return 0;
     }
+    forget_diffs(slot);
     memcpy(snapshot->region, g_base, length);
     snapshot->length = length;
     memcpy(snapshot->data, g_data, g_data_size);
     // The region now matches this snapshot. Pages written from here on are what a restore
     // has to copy back.
     ResetWriteWatch(g_base, g_reserve);
+    g_pending_count = 0;
     g_loaded = slot;
     LeaveCriticalSection(&g_lock);
     if (stats) {
@@ -411,6 +434,68 @@ int snapshot_take(int slot, SnapshotStats *stats)
         stats->full = 1;
     }
     return 1;
+}
+
+// The page contents a snapshot gives: its copy below its length, zero above (never written).
+static const BYTE g_zero_page[PAGE] = {0};
+static const BYTE *snapshot_page(const Snapshot *snapshot, DWORD index)
+{
+    DWORD offset = index * PAGE;
+    return offset < snapshot->length ? snapshot->region + offset : g_zero_page;
+}
+
+static void forget_diffs(int slot)
+{
+    for (int other = 0; other < SNAPSHOT_SLOTS; other++) {
+        DiffList *lists[2] = {&g_diffs[slot][other], &g_diffs[other][slot]};
+        for (int i = 0; i < 2; i++) {
+            if (lists[i]->pages) {
+                VirtualFree(lists[i]->pages, 0, MEM_RELEASE);
+            }
+            lists[i]->pages = NULL;
+            lists[i]->count = 0;
+            lists[i]->ready = 0;
+        }
+    }
+}
+
+// The pages where two snapshots differ, worked out the first time they're needed and kept until
+// either slot is saved again. Returns NULL if there's no memory for the list.
+static const DiffList *diff_between(int a, int b)
+{
+    DiffList *list = &g_diffs[a < b ? a : b][a < b ? b : a];
+    if (list->ready) {
+        return list;
+    }
+    const Snapshot *sa = &g_snapshots[a], *sb = &g_snapshots[b];
+    DWORD pages = (sa->length > sb->length ? sa->length : sb->length) / PAGE;
+    DWORD count = 0;
+    for (DWORD i = 0; i < pages; i++) {
+        if (memcmp(snapshot_page(sa, i), snapshot_page(sb, i), PAGE) != 0) {
+            g_scratch[count++] = i;
+        }
+    }
+    list->pages = count ? (DWORD *)VirtualAlloc(NULL, count * sizeof(DWORD), MEM_COMMIT | MEM_RESERVE,
+                                                PAGE_READWRITE)
+                        : NULL;
+    if (count && !list->pages) {
+        return NULL;
+    }
+    if (count) {
+        memcpy(list->pages, g_scratch, count * sizeof(DWORD));
+    }
+    list->count = count;
+    list->ready = 1;
+    g_log("snapshot pages differing between slots %d and %d: %lu of %lu", a, b, count, pages);
+    return list;
+}
+
+static void mark(DWORD index, DWORD *count)
+{
+    if (!g_marks[index]) {
+        g_marks[index] = 1;
+        g_scratch[(*count)++] = index;
+    }
 }
 
 int snapshot_restore(int slot, int force_full, SnapshotStats *stats)
@@ -424,15 +509,20 @@ int snapshot_restore(int slot, int force_full, SnapshotStats *stats)
     const Snapshot *snapshot = &g_snapshots[slot];
     DWORD end = (g_touched + PAGE - 1) / PAGE * PAGE;
     unsigned long pages = 0;
-    int full = force_full || g_loaded != slot;
+    int full = force_full || g_loaded < 0;
 
-    // Read and clear the list of written pages first. Pages this restore writes get listed
-    // again, so the next restore copies them too: a little extra work, but nothing a
-    // concurrent write could slip past.
+    // Pages the game wrote since the region last matched a snapshot.
     ULONG_PTR count = g_reserve / PAGE;
     ULONG granularity = 0;
     if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, g_base, end, g_dirty, &count, &granularity) != 0) {
         full = 1;
+    }
+    const DiffList *diff = NULL;
+    if (!full && g_loaded != slot) {
+        diff = diff_between(g_loaded, slot);
+        if (!diff) {
+            full = 1;
+        }
     }
     if (full) {
         memcpy(g_base, snapshot->region, snapshot->length);
@@ -440,23 +530,55 @@ int snapshot_restore(int slot, int force_full, SnapshotStats *stats)
             memset(g_base + snapshot->length, 0, end - snapshot->length);
         }
         pages = end / PAGE;
+        g_pending_count = 0;
     } else {
+        // Copy back: pages written since, pages left over from the last restore, and pages where
+        // the loaded snapshot and this one differ.
+        DWORD n = 0;
         for (ULONG_PTR i = 0; i < count; i++) {
-            BYTE *page = (BYTE *)g_dirty[i];
-            DWORD offset = (DWORD)(page - g_base);
-            if (offset < snapshot->length) {
-                memcpy(page, snapshot->region + offset, PAGE);
-            } else {
-                memset(page, 0, PAGE);
+            mark((DWORD)(((BYTE *)g_dirty[i] - g_base) / PAGE), &n);
+        }
+        for (DWORD i = 0; i < g_pending_count; i++) {
+            mark(g_pending[i], &n);
+        }
+        if (diff) {
+            for (DWORD i = 0; i < diff->count; i++) {
+                if (diff->pages[i] * PAGE < end) {
+                    mark(diff->pages[i], &n);
+                }
             }
         }
-        pages = (unsigned long)count;
+        for (DWORD i = 0; i < n; i++) {
+            memcpy(g_base + g_scratch[i] * PAGE, snapshot_page(snapshot, g_scratch[i]), PAGE);
+            g_marks[g_scratch[i]] = 0;
+        }
+        pages = n;
+    }
+    // This restore's own writes are now listed as written. Keep only pages that still differ
+    // from the snapshot: another thread wrote them during the copy. Normally none. Anything
+    // written after this point is caught by the write watch as usual.
+    count = g_reserve / PAGE;
+    g_pending_count = 0;
+    if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, g_base, end, g_dirty, &count, &granularity) == 0) {
+        for (ULONG_PTR i = 0; i < count; i++) {
+            DWORD index = (DWORD)(((BYTE *)g_dirty[i] - g_base) / PAGE);
+            if (memcmp(g_base + index * PAGE, snapshot_page(snapshot, index), PAGE) != 0) {
+                g_pending[g_pending_count++] = index;
+            }
+        }
+    } else {
+        g_loaded = -1; // can't tell what changed: the next restore copies everything
     }
     // The game's globals, leaving out its locks, which other threads may hold.
     memcpy(g_data, snapshot->data, g_keep_offset);
     memcpy(g_data + g_keep_offset + g_keep_size, snapshot->data + g_keep_offset + g_keep_size,
            g_data_size - g_keep_offset - g_keep_size);
-    g_loaded = slot;
+    if (g_loaded != -1 || full) {
+        g_loaded = slot;
+    }
+    if (g_pending_count) {
+        g_log("snapshot restore: %lu pages changed by another thread during the copy", g_pending_count);
+    }
     LeaveCriticalSection(&g_lock);
     if (stats) {
         stats->pages = pages;
@@ -464,4 +586,34 @@ int snapshot_restore(int slot, int force_full, SnapshotStats *stats)
         stats->full = full;
     }
     return 1;
+}
+
+unsigned long snapshot_verify(int slot)
+{
+    if (slot < 0 || slot >= SNAPSHOT_SLOTS || !g_snapshots[slot].length) {
+        return 0xFFFFFFFF;
+    }
+    EnterCriticalSection(&g_lock);
+    const Snapshot *snapshot = &g_snapshots[slot];
+    DWORD end = (g_touched + PAGE - 1) / PAGE * PAGE;
+    if (snapshot->length > end) {
+        end = snapshot->length;
+    }
+    unsigned long wrong = 0;
+    for (DWORD i = 0; i < end / PAGE; i++) {
+        if (memcmp(g_base + i * PAGE, snapshot_page(snapshot, i), PAGE) != 0) {
+            if (wrong < 5) {
+                g_log("snapshot verify slot %d: page %lu differs", slot, i);
+            }
+            wrong++;
+        }
+    }
+    if (memcmp(g_data, snapshot->data, g_keep_offset) != 0 ||
+        memcmp(g_data + g_keep_offset + g_keep_size, snapshot->data + g_keep_offset + g_keep_size,
+               g_data_size - g_keep_offset - g_keep_size) != 0) {
+        g_log("snapshot verify slot %d: .data differs", slot);
+        wrong++;
+    }
+    LeaveCriticalSection(&g_lock);
+    return wrong;
 }

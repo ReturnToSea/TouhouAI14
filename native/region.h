@@ -34,5 +34,8 @@ unsigned long region_touched(void); // the highest top has ever been
 // Both run on the game's main thread, between frames. Return 1 on success.
 int snapshot_take(int slot, SnapshotStats *stats);
 int snapshot_restore(int slot, int force_full, SnapshotStats *stats);
+// For tests: compares the region and the game's globals with a snapshot. Returns the number of
+// pages that differ (.data counts as one), 0 when the restore was exact.
+unsigned long snapshot_verify(int slot);
 
 #endif

@@ -134,6 +134,8 @@ static int g_no_sound = 0;
 static unsigned long g_sound_drains = 0;
 static unsigned long g_sound_dropped = 0;
 static int snapshots_allowed(void);
+#define READ_INT(address) (*(volatile LONG *)(address))
+#define READ_PTR(address) (*(BYTE *volatile *)(address))
 static int g_invincible_applied = 0;
 static unsigned long g_skips_applied = 0;
 static int g_anm_every_applied = 0;
@@ -737,6 +739,45 @@ static void begin_episode(int section, long game_frame)
     log_line("episode %ld: section %d starts at game frame %ld", g_episode_index, section, game_frame);
 }
 
+// Setup pass: saves this section's snapshots in its first episode, 20 frames apart.
+#define SETUP_PER_SECTION 4
+#define SETUP_SPACING 20
+static void setup_tick(long game_frame)
+{
+    if (!g_shared->ai_setup || g_shared->setup_done || !g_episode ||
+        g_episode_section != (int)g_shared->ai_setup - 1) {
+        return;
+    }
+    long k = g_episode_frames / SETUP_SPACING;
+    if (g_episode_frames % SETUP_SPACING != 0 || k >= SETUP_PER_SECTION) {
+        return;
+    }
+    int slot = g_episode_section * SETUP_PER_SECTION + (int)k;
+    if (g_shared->setup_taken != (unsigned long)k) {
+        return; // already taken
+    }
+    SnapshotStats stats = {0};
+    int ok = snapshots_allowed() && snapshot_take(slot, &stats);
+    log_line("setup: slot %d (section %d, frame %ld into it) at game frame %ld, power %ld: %s, %lu us", slot,
+             g_episode_section, g_episode_frames, game_frame, (long)READ_INT(0x4F5858), ok ? "ok" : "FAILED",
+             stats.micros);
+    if (!ok) {
+        g_shared->ai_setup = 0;
+        return;
+    }
+    g_shared->setup_frame[slot] = game_frame;
+    g_shared->setup_power[slot] = READ_INT(0x4F5858);
+    g_shared->setup_taken = (unsigned long)k + 1;
+    if (k + 1 == SETUP_PER_SECTION) {
+        g_shared->setup_lives = READ_INT(ADDR_LIVES);
+        g_shared->invincible = 0;
+        g_shared->ai_playthrough = 0;
+        g_episode = 0;
+        g_shared->setup_done = 1;
+        log_line("setup: done, invincibility and play-through off");
+    }
+}
+
 // Runs the episode for one game frame: the reward this frame, and what happens at an end.
 static void episode_tick(long game_frame, int decided, unsigned long action)
 {
@@ -820,6 +861,7 @@ static void update_ai(unsigned long *input)
         }
         frames_since_decision++;
         if (g_shared->ai_playthrough) {
+            setup_tick(game_frame);
             episode_tick(game_frame, decided, g_ai_last_input);
             if (!g_episode) {
                 // Between sections (the boss's entry and dialogue): tap Z to get through. Holding
@@ -853,8 +895,6 @@ typedef HRESULT(__stdcall *DeviceSetViewport)(void *device, void *viewport);
 typedef HRESULT(__stdcall *DeviceCall2)(void *device, DWORD first, DWORD second);
 typedef HRESULT(__stdcall *DevicePresent)(void *device, void *a, void *b, void *c, void *d);
 
-#define READ_INT(address) (*(volatile LONG *)(address))
-#define READ_PTR(address) (*(BYTE *volatile *)(address))
 
 static const GUID MM_DEVICE_ENUMERATOR_CLSID = {
     0xBCDE0395, 0xE52F, 0x467C, {0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}};
@@ -1383,6 +1423,11 @@ static void publish_state(void)
     if (game_frame > 0 && game_frame != g_last_game_frame) {
         g_shared->game_frames++;
     }
+    g_shared->stage_frame = game_frame;
+    {
+        BYTE *manager = READ_PTR(0x4DB544);
+        g_shared->boss_present = manager && READ_PTR(manager + 0x5C) ? 1 : 0;
+    }
     g_last_game_frame = game_frame;
 
     g_shared->difficulty = READ_INT(ADDR_DIFFICULTY);
@@ -1517,6 +1562,9 @@ static void handle_snapshot_request(void)
         ok = snapshot_take((int)g_shared->snap_slot, &stats);
     } else if (g_shared->snap_op == SNAP_RESTORE) {
         ok = snapshot_restore((int)g_shared->snap_slot, 0, &stats);
+        if (ok && g_shared->snap_verify) {
+            g_shared->snap_mismatch = snapshot_verify((int)g_shared->snap_slot);
+        }
     }
     g_shared->snap_ok = (unsigned long)ok;
     g_shared->snap_pages = stats.pages;

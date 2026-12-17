@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-16
 
+### Setup pass, and restores made cheap
+
+**Setup pass** (`ai_setup` in the hook, checked by `tools/pc/check_setup.py`): with invincibility on, the random AI plays Stage 1 in the play-through mode up to the copy's section, and saves 4 snapshots there, 20 frames apart (slots section × 4 + 0 to 3). Then invincibility and play-through switch off.
+
+- **Only the copy's own section.** The first version saved all 16 slots and failed at the ninth with "no memory for 102,612,992 bytes": each snapshot is a full copy of the game's memory, about 103 MB, and a game copy is a 32-bit program with about 2 GB of address space. Since each copy plays one fixed section, it needs only that section's 4: about 410 MB per copy, about 8 GB for 12 copies (the PC has 32 GB).
+- **Verified, all four sections, one copy each:** setup took 0.1 to 0.8 s at full speed; lives were kept; power at the snapshots was 100, 144, 154 and 217. After each restore the game's frame counter was 1 or 2 past the frame saved, a boss was present exactly in sections 2 and 4, and the player was alive.
+
+**Restores were never cheap after the first full one.** A restore re-listed every page it wrote as changed, so after a full restore every later restore copied everything again (about 22 ms each). And switching to a different slot always did a full copy, which with 4 snapshots per section would be 3 restores in 4. Early in training, when the random AI dies within 100-300 frames, that could have cost a third to half of the speed. Fixed in `native/region.c`:
+
+- After copying, the restore reads the changed-pages list again and keeps only pages that still differ from the snapshot (pages another thread wrote during the copy; none seen so far). The next restore copies those plus whatever the game writes from then on.
+- Switching from one snapshot to another copies the changed pages plus the pages where the two snapshots differ. The difference between each pair is worked out once, the first time it's needed (one comparison of ~100 MB), and kept until either slot is saved again.
+- `snapshot_verify` compares all game memory and `.data` with a snapshot; with `snap_verify` set, every restore is checked this way. For tests only.
+
+**Verified:**
+
+- **176 restores, 44 per section in random order with 60 frames of play between: every one exact** (memory identical to the snapshot).
+- **Restore times:** 0.8 ms (section 1), 1.0 ms (2), 2.8 to 3.2 ms (3), 0.9 to 1.0 ms (4), against about 22 ms before. Snapshots 20 frames apart differ by 100-240 pages of 25,052, except section 3 (up to 2,787), which starts as the midboss leaves.
+- **Trace:** the boss replay test (save at frame 10,500, replay 2,000 frames 20 times) was identical on every replay and as played across 13,000 frames, both with changed-page restores only (1,571 pages, about 2.4 ms each) and alternating with full restores (about 32 ms each, now including the check).
+
+**One-off crash:** one of four copies launched 3 s apart crashed in the NVIDIA driver (`nvd3dum.dll`, on a driver thread) while still in the menus, before the AI started. Not seen before; the rerun was fine. Cause **unknown**. One more reason for the planned watchdog.
+
 ### Invincibility can be switched off again
 
 Episode starts need invincibility for the setup pass and off for every recorded step, but the switch could only turn it on. The hook now remembers the hit function's first byte (`0x44f7a0`, measured `0x55`) and puts it back when `invincible` goes to 0. Code isn't in a snapshot, so a restore doesn't change it. **Verified** with `tools/pc/check_invincible.py` (random AI, full speed): lives held at 2 for 3,000 frames while on, a death followed once off, and lives held at 1 for 3,000 frames once back on.

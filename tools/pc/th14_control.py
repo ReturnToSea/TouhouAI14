@@ -31,7 +31,9 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 14
+SHARED_VERSION = 16
+SNAP_TAKE = 1  # shared.h SNAP_*
+SNAP_RESTORE = 2
 FIELDS = [
     "magic",
     "version",
@@ -95,6 +97,15 @@ FIELDS = [
     "ai_episodes",
     "ai_last_end",
     "ai_last_return",
+    "stage_frame",
+    "boss_present",
+    "ai_setup",
+    "setup_taken",
+    "setup_done",
+] + [f"setup_frame_{i}" for i in range(16)] + [f"setup_power_{i}" for i in range(16)] + [
+    "setup_lives",
+    "snap_verify",
+    "snap_mismatch",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -109,6 +120,9 @@ SIGNED_FIELDS = {
     "bombs",
     "game_mode",
     "ai_last_return",
+    "stage_frame",
+    *[f"setup_frame_{i}" for i in range(16)],
+    "setup_lives",
 }
 FIELD_FORMAT = "<I"
 BLOCK_SIZE = len(FIELDS) * struct.calcsize(FIELD_FORMAT)
