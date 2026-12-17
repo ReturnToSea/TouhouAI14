@@ -1118,6 +1118,31 @@ static void mute_audio(void)
 
 // For testing only. Every kind of hit goes through this function, so returning right away
 // means nothing can kill the player. There's no undoing this in a running game.
+// With no sound device there's never a music object (0x4fd180 stays 0), but the pause menu (and
+// the continue screen at game over, which is one) asks it for the music's position and later
+// resumes it, reading through the null pointer. Both functions only ever act on the music
+// object, so with nosound they return at once: the position as 0, the resume as nothing.
+static void patch_code(DWORD address, const BYTE *bytes, SIZE_T size, const char *what)
+{
+    DWORD old;
+    if (VirtualProtect((void *)address, size, PAGE_EXECUTE_READWRITE, &old)) {
+        memcpy((void *)address, bytes, size);
+        VirtualProtect((void *)address, size, old, &old);
+        FlushInstructionCache(GetCurrentProcess(), (void *)address, size);
+        log_line("patched %s at %08lx", what, address);
+    } else {
+        log_line("could NOT patch %s at %08lx", what, address);
+    }
+}
+
+static void patch_music_functions(void)
+{
+    static const BYTE position_zero[] = {0x0F, 0x57, 0xC0, 0xC3}; // xorps xmm0, xmm0; ret
+    static const BYTE do_nothing[] = {0xC3};                      // ret
+    patch_code(0x44BEB0, position_zero, sizeof(position_zero), "music position (returns 0)");
+    patch_code(0x481EE0, do_nothing, sizeof(do_nothing), "music resume (does nothing)");
+}
+
 // Invincibility: the player hit function's first byte becomes a return, and goes back to the
 // game's own byte when switched off. Code isn't part of a snapshot, so a restore doesn't undo it.
 static int g_hit_original = -1;
@@ -1867,6 +1892,7 @@ static void install(void)
     if (g_no_sound) {
         if (patch_import_ordinal("DSOUND.dll", DSOUND_CREATE8_ORDINAL, hook_dsound_create8)) {
             log_line("no sound device: DirectSoundCreate8 replaced");
+            patch_music_functions();
         } else {
             log_line("DirectSoundCreate8 import NOT found, so sound stays on and snapshots are refused");
             g_no_sound = 0;

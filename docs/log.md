@@ -4,6 +4,14 @@ Newest first.
 
 ## 2026-12-16
 
+### Pause menu fixed for no sound device
+
+Any pause menu crashed with `nosound`, the continue screen at game over included (see the episode loop entry below). Read from the decompiled code, two functions use the music object at `0x4fd180`, which never exists with no sound device: `FUN_0044beb0` works out the music's position when the pause menu opens (the crash), and `FUN_00481ee0` resumes the music on leaving it (called with the same null pointer). Each is only ever used on the music object (all 5 call sites checked), so with `nosound` the hook patches them at launch: the position returns 0 (`xorps xmm0, xmm0; ret`), and the resume does nothing (`ret`). Only that game process is affected.
+
+**Verified** with `tools/pc/check_pause.py`, playing without invincibility: Esc paused the game (its frame counter stopped for 120 frames) and Esc again resumed it; standing still until all lives were gone brought up the Game Over menu (screenshot), and the copy kept running on it. A 13,000-frame trace with the patches was identical to the plain trace.
+
+**The NVIDIA driver crash** (one copy, once, in the menus): not investigated further. Windows' system log shows no driver or GPU reset all afternoon, only that one game process failing inside the driver's per-program part (`nvd3dum.dll`). Left to the planned watchdog, which will restart a copy that dies.
+
 ### The episode loop in the hook
 
 With `ai_train` set after the setup pass, the hook plays its section's episodes without stopping: at each end it restores a random one of the 4 snapshots, sets the gameplay random number from its own random numbers, warms up (section 1 only, 0 to 60 frames of random movement, not recorded) and starts the next episode. No round trip to Python. One line per episode goes to `<log>.episodes`. Each copy's own random numbers are seeded from `ai_seed`, or from its process id and the time. `tools/pc/check_train.py` runs the setup pass and then the loop, and checks the episodes file.
