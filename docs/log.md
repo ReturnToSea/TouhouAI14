@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-16
 
+### Watchdog, rebalanced copies, and one weights block per run
+
+**Watchdog in `train.py`:**
+- **Exited copies:** checked every 2 s while a round waits.
+- **Stalled copies:** a copy that doesn't fill its buffer within **30 s** while the others do. A round takes about 1.5 s, and every other copy waits while one is stuck, so this was cut from 120 s.
+- **Replacement:** the run records the copy's state, stops it, and launches a new copy for the same section. The new copy plays its setup pass in the background and joins at the start of a round once ready, while training carries on without it.
+- **Limit:** more than 3 replacements for one section within an hour, and a failing copy is dropped instead, so a broken section can't relaunch forever.
+- **Unchanged:** if every copy stalls at once, the run keeps them and waits, recording their state.
+- **Verified** on a 4-copy trial:
+  - a copy killed at 20:08:25 was detected 3 s later, and its replacement joined 25 s after the kill;
+  - a copy taken out of AI mode was recorded after the stall timeout (still alive, frames advancing, player dying) and replaced;
+  - training continued through both, back to 4 copies.
+
+**A bug found by the trial: every run shared one weights block.**
+- The trial's copies played the main run's weights (update 1,600) instead of the trial's own, and its first publish overwrote the main run's block once.
+- **The main run wasn't affected:** its policy change per update (KL) stayed at its usual 0.004-0.008 through that minute, where a round played on the trial's random weights would have shown a jump of orders of magnitude.
+- **Fix:** each run publishes to `Local\TouhouAI14_weights_<tag>`, with the tag taken from the run's name, so it stays the same across resumes. Copies set `ai_weights_tag` before their episode loop starts. `watch.py` now takes `--run`, to read the run it shows.
+- The device-reset checks earlier ran while the main run was stopped, so they didn't collide.
+
+**Rebalanced:** `--per-section 5,3,1,3` puts 5 copies on section 1 and 1 on section 3. Section 3 averages a few hundred frames per episode, and even random play clears 63% of it. The main run resumed this way from update 1,830, on the rebuilt `native/build` (shared block version 22).
+
 ### Evaluation against the baselines
 
 `tools/train/evaluate.py` scores a checkpoint against three baselines, on starting points training never sees.

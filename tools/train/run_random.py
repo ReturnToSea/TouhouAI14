@@ -33,7 +33,7 @@ REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "pc"))
 from net import PolicyValue  # noqa: E402
-from rollout import END_NONE, Steps, Weights  # noqa: E402
+from rollout import END_NONE, Steps, Weights, weights_tag  # noqa: E402
 from th14_control import Hook, MODE_AI, SPEEDS, start_game  # noqa: E402
 
 DESKTOP = REPO / "tools" / "pc" / "desktop.ps1"
@@ -101,6 +101,7 @@ def setup_copy(copy_info, weights_ready, errors):
     try:
         hook = Hook(copy_info["pid"])
         start_game(hook)
+        hook.set("ai_weights_tag", copy_info.get("weights_tag", 0))  # read when the episode loop starts
         hook.set("ai_hidden", 128)  # starts the AI, which makes the step buffer
         hook.set("mode", MODE_AI)
         copy_info["hook"] = hook
@@ -153,6 +154,8 @@ def main():
         run.set(phase="setup")
         errors = []
         weights_ready = threading.Event()
+        for c in copies:
+            c["weights_tag"] = weights_tag(args.name)
         threads = [threading.Thread(target=setup_copy, args=(c, weights_ready, errors)) for c in copies]
         for t in threads:
             t.start()
@@ -169,7 +172,7 @@ def main():
                 time.sleep(0.2)
         torch.manual_seed(0)
         model = PolicyValue(first.inputs, 128)
-        weights = Weights(model)
+        weights = Weights(model, weights_tag(args.name))
         update = 1
         weights.publish(model, update)
         weights_ready.set()

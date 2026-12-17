@@ -6,6 +6,7 @@ Layouts are in native/shared.h (StepsHeader, StepRecord) and native/net.h (the w
 import ctypes
 import mmap
 import struct
+import zlib
 
 import numpy as np
 
@@ -70,6 +71,12 @@ class Steps:
         """A copy of the steps written so far, and the header."""
         h = self.header()
         return self.records[: h["count"]].copy(), h
+
+
+def weights_tag(name):
+    """Each run's own weights block. With one shared block, two runs at once overwrote each other's
+    weights (found when a trial ran beside the main run). Nonzero, and the same on every resume."""
+    return zlib.crc32(name.encode()) % 999983 + 1
 
 
 class Weights:

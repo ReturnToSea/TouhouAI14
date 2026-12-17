@@ -9,8 +9,8 @@ their setup passes. Settings and their reasons are in docs/notes/design.md.
 
 Each round: wait for every copy's step buffer to fill, work out advantages (GAE, with the value at
 cut-offs and at the end of each buffer), normalize them per section, run the PPO update on the
-GPU, and publish the new weights. A copy that dies or stalls is dropped and recorded; the run
-carries on with the rest.
+GPU, and publish the new weights. A copy that exits, or stalls for 30 s while the others carry on, is replaced by a new copy
+for the same section (dropped instead after too many replacements in an hour).
 
 Writes to runs/NAME/: status.json (rewritten as it goes), rounds.jsonl (one line per round:
 timings, losses, and per-section episode stats from the copies' own episode files), events.jsonl
@@ -18,6 +18,7 @@ timings, losses, and per-section episode stats from the copies' own episode file
 """
 
 import argparse
+import ctypes
 import json
 import sys
 import threading
@@ -30,7 +31,8 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
-from rollout import END_CUTOFF, END_NONE, Steps, Weights  # noqa: E402
+from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
+import run_random  # noqa: E402
 from run_random import REPO, Run, alive, check, launch, setup_copy, stop  # noqa: E402
 
 SETTINGS = {
@@ -48,6 +50,24 @@ SETTINGS = {
     "checkpoint_minutes": 5,
     "keep_checkpoint_minutes": 30,
 }
+
+
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.OpenProcess.restype = ctypes.c_void_p
+_kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+_kernel32.GetExitCodeProcess.argtypes = (ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))
+_kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+
+
+def process_alive(pid):
+    """Cheap enough to call every couple of seconds (tasklist takes ~0.1 s)."""
+    handle = _kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return False
+    code = ctypes.c_uint32()
+    ok = _kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+    _kernel32.CloseHandle(handle)
+    return bool(ok) and code.value == 259  # STILL_ACTIVE
 
 
 def advantages(records, tail_value, gamma, lam, scale):
@@ -185,10 +205,18 @@ def ppo_update(model, optimizer, batch, s, device):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
-    parser.add_argument("--copies", type=int, default=12)
+    parser.add_argument("--per-section", default="3,3,3,3",
+                        help="copies for sections 1 to 4, for example 5,3,1,3")
+    parser.add_argument("--build", default="build", help="native/<folder> to launch, e.g. build-next")
+    parser.add_argument("--max-replacements", type=int, default=3,
+                        help="replacements per section within an hour before a failing copy is dropped instead")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
+    run_random.BUILD = REPO / "native" / args.build
+    counts = [int(n) for n in args.per_section.split(",")]
+    assert len(counts) == 4 and sum(counts) > 0, "--per-section needs four counts"
+    slots = [section for section, n in zip((1, 2, 3, 4), counts) for _ in range(n)]
     s = SETTINGS
     run = Run(args.name)
     checkpoints = run.dir / "checkpoints"
@@ -208,15 +236,21 @@ def main():
     update = 0
     totals = {"steps": 0, "episodes": 0, "rounds": 0}
     try:
-        run.set(phase="launching", settings=s, device=device, error=None, th14_left=None)
+        run.set(phase="launching", settings=s, device=device, error=None, th14_left=None,
+                per_section=counts, replacements=0)
         session = time.strftime("%m%d-%H%M%S")  # new copy names each start, so a resume never reuses a job
-        for n in range(args.copies):
+        for n, section in enumerate(slots):
             job = f"{args.name}-{session}-c{n + 1}"
-            copies.append({"job": job, "section": n % 4 + 1, "pid": launch(job)})
+            copies.append({"job": job, "section": section, "slot": n + 1, "pid": launch(job),
+                           "weights_tag": weights_tag(args.name)})
             launched.append(copies[-1])
             time.sleep(1)
-        (run.dir / "copies.json").write_text(json.dumps([{k: c[k] for k in ("job", "pid", "section")} for c in copies],
-                                                         indent=1))
+
+        def write_copies():
+            (run.dir / "copies.json").write_text(json.dumps(
+                [{k: c[k] for k in ("job", "pid", "section", "slot")} for c in copies], indent=1))
+
+        write_copies()
         run.set(phase="setup")
         errors = []
         weights_ready = threading.Event()
@@ -241,7 +275,7 @@ def main():
             optimizer.load_state_dict(saved["optimizer"])
             update, totals = saved["update"], saved["totals"]
             event(kind="resumed", update=update)
-        weights = Weights(model)
+        weights = Weights(model, weights_tag(args.name))
         update += 1
         weights.publish(model, update)
         weights_ready.set()
@@ -257,18 +291,84 @@ def main():
         started = last_checkpoint = last_kept = time.monotonic()
         last = started
 
+        # Watchdog: a copy that exits, or stalls while the others carry on, is replaced by a new
+        # copy for the same section. The new copy plays its setup pass in the background and joins
+        # at the start of a round once ready. Too many replacements for one section in an hour, and
+        # a failing copy is dropped instead, so a broken section can't relaunch forever.
+        pending, failures = [], {}
+        replacement_count = [0]
+
+        def replace(old, reason, state=None):
+            stop(old["job"], old["pid"])
+            now = time.monotonic()
+            recent = [t for t in failures.get(old["section"], []) if now - t < 3600]
+            if len(recent) >= args.max_replacements:
+                event(kind="copy dropped", job=old["job"], section=old["section"], reason=reason,
+                      detail=f"{len(recent)} replacements for this section in the last hour", state=state,
+                      update=update)
+                failures[old["section"]] = recent
+                return
+            failures[old["section"]] = recent + [now]
+            replacement_count[0] += 1
+            new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
+                   "section": old["section"], "slot": old["slot"], "weights_tag": weights_tag(args.name)}
+            event(kind="copy replaced", job=old["job"], new_job=new["job"], section=old["section"], reason=reason,
+                  state=state, update=update)
+            run.set(replacements=replacement_count[0])
+
+            def work():
+                try:
+                    new["pid"] = launch(new["job"])
+                    launched.append(new)
+                    errs = []
+                    setup_copy(new, weights_ready, errs)  # weights_ready is already set
+                    if errs:
+                        raise RuntimeError("; ".join(errs))
+                    new["steps"] = Steps(new["pid"])
+                    new["episodes"] = EpisodeTail(REPO / "runs" / new["job"] / "hook.log.episodes")
+                    new["ready"] = True
+                except Exception as e:  # noqa: BLE001 - recorded at the next round
+                    new["error"] = repr(e)
+
+            threading.Thread(target=work, daemon=True).start()
+            pending.append(new)
+
         def save(tag="latest"):
             torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
                         "totals": totals, "settings": s}, checkpoints / f"{tag}.pt")
 
-        while not stop_file.exists() and copies:
+        while not stop_file.exists() and (copies or pending):
+            for new in [p for p in pending if p.get("ready") or p.get("error")]:
+                pending.remove(new)
+                if new.get("ready"):
+                    copies.append(new)
+                    event(kind="copy joined", job=new["job"], section=new["section"], update=update)
+                    write_copies()
+                else:
+                    event(kind="replacement failed", job=new["job"], section=new["section"], error=new["error"])
+                    if "pid" in new:
+                        replace(new, "replacement failed")
+            if not copies:
+                time.sleep(0.5)
+                continue
             # Every live copy's buffer, full with this round's weights.
             filled = {}
-            deadline = time.monotonic() + 120
+            # A round normally takes about 1.5 s; every other copy waits while one is stuck.
+            deadline = time.monotonic() + 30
+            next_alive_check = time.monotonic() + 2
             while len(filled) < len(copies):
                 for c in copies:
                     if c["job"] not in filled and c["steps"].full() and c["steps"].header()["update"] == update:
                         filled[c["job"]] = time.monotonic()
+                if time.monotonic() > next_alive_check:
+                    next_alive_check = time.monotonic() + 2
+                    dead = [c for c in copies if c["job"] not in filled and not process_alive(c["pid"])]
+                    for c in dead:
+                        copies.remove(c)
+                        replace(c, "exited")
+                    if dead:
+                        write_copies()
+                        continue
                 if len(filled) < len(copies) and time.monotonic() > deadline:
                     stalled = [c for c in copies if c["job"] not in filled]
                     states = diagnose(stalled)
@@ -280,10 +380,9 @@ def main():
                         deadline = time.monotonic() + 300
                         continue
                     for c in stalled:
-                        event(kind="copy dropped", job=c["job"], section=c["section"], alive=alive(c["pid"]),
-                              update=update, state=states.get(c["job"]))
-                        stop(c["job"], c["pid"])
-                    copies = [c for c in copies if c["job"] in filled]
+                        copies.remove(c)
+                        replace(c, "stalled", states.get(c["job"]))
+                    write_copies()
                     break
                 if stop_file.exists() and len(filled) < len(copies):
                     break
@@ -292,7 +391,7 @@ def main():
                 break
             run.set(stalled_since=None)
             if not copies:
-                break
+                continue
             all_full = time.monotonic()
             parts, problems = [], {}
             for c in copies:
@@ -336,7 +435,7 @@ def main():
                     save(f"update-{update - 1}")
                     last_kept = now
                 event(kind="checkpoint", update=update - 1)
-            run.set(update=update - 1, totals=totals, copies_alive=len(copies),
+            run.set(update=update - 1, totals=totals, copies_alive=len(copies), copies_pending=len(pending),
                     elapsed_min=round((now - started) / 60, 1), last=row)
         save()
         event(kind="stopped", update=update - 1, reason="stop file" if stop_file.exists() else "no copies left")

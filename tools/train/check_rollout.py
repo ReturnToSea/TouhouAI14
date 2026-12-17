@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "pc"))
 from net import PolicyValue  # noqa: E402
-from rollout import END_CUTOFF, END_NONE, Steps, Weights  # noqa: E402
+from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
 from th14_control import Hook, MODE_AI, SPEEDS, start_game  # noqa: E402
 
 
@@ -50,13 +50,14 @@ def main():
     start_game(hook)
     hook.set("ai_playthrough", 1)
     hook.set("ai_setup", args.section)
+    hook.set("ai_weights_tag", weights_tag(f"check-rollout-{args.pid}"))
     hook.set("ai_hidden", 128)
     hook.set("mode", MODE_AI)
     hook.set("speed", SPEEDS["no-draw"])
     wait(lambda: hook.get("setup_done"), 120, "setup")
     steps = Steps(args.pid)
     model = PolicyValue(steps.inputs, 128)
-    weights = Weights(model)
+    weights = Weights(model, weights_tag(f"check-rollout-{args.pid}"))
     weights.publish(model, 1)
     models = {1: copy.deepcopy(model)}
     if args.invincible:

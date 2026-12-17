@@ -1,6 +1,6 @@
 """One extra game copy that plays a training run's current policy at normal speed, to watch.
 
-    .venv\\Scripts\\python tools/train/watch.py --name NAME --section 4 [--shot-seconds 20]
+    .venv\\Scripts\\python tools/train/watch.py --name NAME --run RUN --section 4 [--shot-seconds 20]
 
 Start it as a desktop.ps1 job while train.py is running. The copy isn't part of the run's rounds:
 it reads the run's shared weights, and whenever its own step buffer fills (about every 2.3 minutes
@@ -19,12 +19,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from run_random import REPO, Run, alive, desktop, launch, setup_copy, stop  # noqa: E402
+from rollout import weights_tag  # noqa: E402
 from th14_control import SPEEDS  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True)
+    parser.add_argument("--run", required=True, help="the training run to follow: its weights block")
     parser.add_argument("--section", type=int, required=True, choices=(1, 2, 3, 4))
     parser.add_argument("--shot-seconds", type=float, default=20)
     parser.add_argument("--speed", default="normal", choices=("normal", "draw"))
@@ -39,7 +41,7 @@ def main():
     def start_copy():
         job = f"{args.name}-{time.strftime('%m%d-%H%M%S')}"
         copy_info.clear()
-        copy_info.update(job=job, section=args.section)
+        copy_info.update(job=job, section=args.section, weights_tag=weights_tag(args.run))
         run.set(phase="launching", job=job, section=args.section, error=None, relaunches=relaunches)
         copy_info["pid"] = launch(job)
         errors = []

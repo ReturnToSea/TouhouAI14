@@ -22,7 +22,7 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
-from rollout import Steps, Weights  # noqa: E402
+from rollout import Steps, Weights, weights_tag  # noqa: E402
 from run_random import Run, alive, launch, setup_copy, stop  # noqa: E402
 from th14_control import SPEEDS  # noqa: E402
 
@@ -36,7 +36,7 @@ def main():
     args = parser.parse_args()
     run = Run(args.name)
     job = f"{args.name}-{time.strftime('%m%d-%H%M%S')}"
-    copy_info = {"job": job, "section": args.section}
+    copy_info = {"job": job, "section": args.section, "weights_tag": weights_tag(args.name)}
     result = {"job": job, "speeds": {}}
     try:
         copy_info["pid"] = launch(job)
@@ -55,7 +55,7 @@ def main():
                 time.sleep(0.2)
         torch.manual_seed(0)
         model = PolicyValue(steps.inputs, 128)
-        weights = Weights(model)
+        weights = Weights(model, weights_tag(args.name))
         weights.publish(model, 1)
         ready.set()
         thread.join()

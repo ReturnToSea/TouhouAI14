@@ -29,9 +29,10 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] 12-copy speed measured: about 124,000 real frames/s with no AI, about 104,000 with the 128-unit test network deciding every frame
 - [ ] **Copy freezing at startup** — one of 20 copies froze at frame 195 once, cause unknown. Launch 12 copies repeatedly and read the log of any that freeze
 - [ ] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog
-- [ ] **Watchdog** — detect a crashed or frozen copy by its frame counter, and restart it
-- [ ] **Rebalance copies** — section 3 averages a few hundred frames per episode and even random clears 63% of it, so 3 of 12 copies there is too many. Move some to section 1
-- [ ] **Rebuild `native/build` before training restarts** — the Python tools now expect shared block version 22 (built so far only into `native/build-next`, since running copies lock `native/build`)
+- [x] **Watchdog** (2026-12-16): exited copies (checked every 2 s) and stalled ones (30 s) are replaced with a new copy for the same section, which joins once its setup pass is done; at most 3 per section an hour. Verified by killing and by stalling a copy
+- [x] **Rebalanced copies** (2026-12-16): `--per-section 5,3,1,3`
+- [x] **`native/build` rebuilt** with shared block version 22 (2026-12-16)
+- [x] **One weights block per run** (2026-12-16): two runs at once used to overwrite each other's weights
 - [x] **Stalls are recorded** (2026-12-16): `train.py` writes stalled copies' state to `events.jsonl`, and keeps them waiting if all stall at once
 - [ ] **Memory leak check** — memory rose about 3 MB over 200 restarts. Run many thousands and track it over time
 - [ ] **One-hour unattended run** — 12 copies, with restarts, no one at the PC
