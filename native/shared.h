@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 17
+#define SHARED_VERSION 19
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -138,6 +138,15 @@ typedef struct {
     // Snapshot test during a trace: when nonzero, each restore sets the gameplay random number,
     // to the low 16 bits on odd replays and the high 16 bits on even ones.
     volatile unsigned long snap_test_reseed;
+    // Episode loop. Python sets ai_seed (0: from the process id and time), then ai_train to 1 once
+    // setup_done is 1. The hook then plays episodes of the setup section without stopping: at each
+    // end it restores a random one of the section's 4 snapshots, reseeds the gameplay random
+    // number, warms up (section 1 only: 0 to 60 frames of random movement, not recorded) and
+    // starts again. One line per episode goes to <log>.episodes.
+    volatile unsigned long ai_seed;
+    volatile unsigned long ai_train;
+    volatile unsigned long train_frames; // episode frames played, warm-ups left out
+    volatile unsigned long train_redone; // warm-ups redone because the player was hit in them
 } SharedBlock;
 
 // Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.

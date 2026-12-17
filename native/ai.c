@@ -98,6 +98,11 @@ const ObsLayout *ai_layout(void)
     return &g_layout;
 }
 
+void ai_seed(unsigned int seed)
+{
+    g_random_state = seed ? seed : 0x9E3779B9u;
+}
+
 const float *ai_last_inputs(ObsInfo *info)
 {
     if (info) *info = g_last_info;

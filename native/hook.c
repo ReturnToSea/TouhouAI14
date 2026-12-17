@@ -817,6 +817,178 @@ static void episode_tick(long game_frame, int decided, unsigned long action)
     // A cut-off waits in episode_tick for the next section to be ready.
 }
 
+// The episode loop, for training: see ai_train in shared.h.
+static unsigned int g_hook_random = 0;
+static int g_train_need_restore = 1;
+static long g_train_warmup = 0;
+static unsigned long g_train_warmup_keys = 0;
+static long g_train_section_start = 0;
+static long g_train_since_decision = 0;
+static long g_train_index = 0;
+static int g_train_slot = 0;
+static unsigned g_train_seed = 0;
+static long g_train_warmup_length = 0;
+static long g_train_start_frame = 0;
+static long g_train_decisions = 0;
+static SnapshotStats g_train_restore;
+static RewardParts g_train_sum;
+static long g_train_lives_start = 0, g_train_state_start = 0;
+static unsigned long g_train_missed = 0;
+static long g_train_restored_lives = 0;
+static unsigned long g_train_redone = 0; // warm-ups where the player was hit, so restored again
+static FILE *g_episodes_file = NULL;
+
+static unsigned int hook_random(void)
+{
+    unsigned int x = g_hook_random;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    g_hook_random = x;
+    return x;
+}
+
+// Restores a random snapshot of the section, reseeds the game, and picks the warm-up.
+static int train_restore(int section)
+{
+    g_train_slot = section * 4 + (int)(hook_random() % 4);
+    if (!snapshot_restore(g_train_slot, 0, &g_train_restore)) {
+        log_line("episode loop: restore of slot %d FAILED, stopping", g_train_slot);
+        return 0;
+    }
+    g_train_seed = hook_random() & 0xFFFF;
+    *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
+    g_train_warmup_length = section == SECTION_OPENING ? (long)(hook_random() % 61) : 0;
+    g_train_warmup = g_train_warmup_length;
+    g_train_section_start = g_shared->setup_frame[section * 4];
+    g_train_restored_lives = READ_INT(ADDR_LIVES);
+    g_episode = 0;
+    return 1;
+}
+
+static void train_frame(long game_frame, unsigned long *input)
+{
+    static const unsigned long DIRECTIONS[9] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
+    int section = (int)g_shared->ai_setup - 1;
+    if (!g_episodes_file) {
+        char path[MAX_PATH];
+        _snprintf(path, sizeof(path) - 1, "%s.episodes", g_log_path);
+        path[sizeof(path) - 1] = 0;
+        g_episodes_file = fopen(path, "w");
+        if (g_episodes_file) {
+            fprintf(g_episodes_file, "episode,section,slot,seed,warmup,start_frame,frames,decisions,end,return,"
+                                     "damage,survival,death,power,phase,clear,restore_us,restore_pages,restore_full,"
+                                     "lives_start,state_start,lives_end,state_end,missed\n");
+        }
+        g_hook_random = g_shared->ai_seed ? g_shared->ai_seed : (GetCurrentProcessId() * 2654435761u) ^ GetTickCount();
+        if (!g_hook_random) g_hook_random = 1;
+        ai_seed(hook_random());
+        log_line("episode loop: section %d, seed %lu", section, g_shared->ai_seed);
+    }
+    if (g_train_need_restore) {
+        if (!train_restore(section)) {
+            g_shared->ai_train = 0;
+            return;
+        }
+        g_train_need_restore = 0;
+        BYTE *game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
+        game_frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : game_frame;
+        g_ai_last_game_frame = game_frame;
+    }
+    if (!g_episode) {
+        // The warm-up isn't part of the episode, so a hit during it must not carry into one:
+        // restore again with a new seed and warm-up. Checked again on the frame the episode would
+        // start, in case the hit came on the warm-up's last frame.
+        BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+        long state = player ? READ_INT(player + PLAYER_STATE) : -1;
+        if (state != 1 || READ_INT(ADDR_LIVES) != g_train_restored_lives) {
+            if (++g_train_redone <= 5) {
+                log_line("episode loop: hit during the warm-up (state %ld), restoring again", state);
+            }
+            g_shared->train_redone = g_train_redone;
+            g_train_need_restore = 1;
+            *input = g_ai_last_input;
+            return;
+        }
+    }
+    if (g_train_warmup > 0) {
+        if ((g_train_warmup_length - g_train_warmup) % 10 == 0) {
+            g_train_warmup_keys = DIRECTIONS[hook_random() % 9];
+        }
+        g_train_warmup--;
+        g_ai_last_input = 0x1 | g_train_warmup_keys;
+        *input = g_ai_last_input;
+        return;
+    }
+    if (!g_episode) {
+        episode_start(section);
+        g_episode = 1;
+        g_episode_frames = 0;
+        g_episode_return = 0.0;
+        memset(&g_train_sum, 0, sizeof(g_train_sum));
+        g_train_since_decision = 0;
+        g_train_decisions = 0;
+        g_train_start_frame = game_frame;
+        g_shared->ai_section = (unsigned long)section;
+        BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+        g_train_lives_start = READ_INT(ADDR_LIVES);
+        g_train_state_start = player ? READ_INT(player + PLAYER_STATE) : -1;
+    }
+    long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
+    if (g_train_since_decision % every == 0) {
+        g_ai_last_input = ai_step(section, game_frame - g_train_section_start);
+        g_shared->ai_decisions++;
+        g_train_decisions++;
+    }
+    g_train_since_decision++;
+    RewardFrame r;
+    int end = episode_frame(game_frame, &r);
+    // Safety net: a dying player or lost life that the episode logic didn't end on. Counted and
+    // logged, and ended as a death, so the copy can never reach game over (which crashes with no
+    // sound device: the continue screen is the pause menu).
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    long state = player ? READ_INT(player + PLAYER_STATE) : -1;
+    long lives = READ_INT(ADDR_LIVES);
+    int missed = 0;
+    if (end != END_DEATH && (state == 2 || lives < g_train_lives_start)) {
+        missed = 1;
+        if (++g_train_missed <= 20) {
+            log_line("episode loop: MISSED DEATH in episode %ld at game frame %ld, %ld frames in: state %ld (start %ld), "
+                     "lives %ld (start %ld), slot %d, warm-up %ld, end %d", g_train_index, game_frame, g_episode_frames,
+                     state, g_train_state_start, lives, g_train_lives_start, g_train_slot, g_train_warmup_length, end);
+        }
+        end = END_DEATH;
+    }
+    g_episode_return += reward_total(&r.parts);
+    g_train_sum.damage += r.parts.damage;
+    g_train_sum.survival += r.parts.survival;
+    g_train_sum.death += r.parts.death;
+    g_train_sum.power += r.parts.power;
+    g_train_sum.phase += r.parts.phase;
+    g_train_sum.clear += r.parts.clear;
+    g_episode_frames++;
+    g_shared->train_frames++;
+    *input = g_ai_last_input;
+    if (end == END_NONE) {
+        return;
+    }
+    if (g_episodes_file) {
+        fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d\n",
+                g_train_index, section, g_train_slot, g_train_seed, g_train_warmup_length, g_train_start_frame,
+                g_episode_frames, g_train_decisions, end, g_episode_return, g_train_sum.damage, g_train_sum.survival,
+                g_train_sum.death, g_train_sum.power, g_train_sum.phase, g_train_sum.clear, g_train_restore.micros,
+                g_train_restore.pages, g_train_restore.full, g_train_lives_start, g_train_state_start, lives, state,
+                missed);
+        if (g_train_index % 64 == 0) fflush(g_episodes_file);
+    }
+    g_train_index++;
+    g_shared->ai_episodes++;
+    g_shared->ai_last_end = (unsigned long)end;
+    g_shared->ai_last_return = (long)(g_episode_return * 1000.0);
+    g_episode = 0;
+    g_train_need_restore = 1;
+}
+
 // Decides on frames where the game advanced, not on the empty frames during loading.
 static void update_ai(unsigned long *input)
 {
@@ -840,6 +1012,15 @@ static void update_ai(unsigned long *input)
     }
     BYTE *game_object = *(BYTE *volatile *)0x4DB558;
     long game_frame = game_object ? *(volatile LONG *)(game_object + 0x14) : -1;
+    if (g_shared->ai_train && g_shared->setup_done) {
+        if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
+            g_ai_last_game_frame = game_frame;
+            train_frame(game_frame, input);
+            return;
+        }
+        *input = g_ai_last_input;
+        return;
+    }
     if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
         g_ai_last_game_frame = game_frame;
         if (g_shared->ai_playthrough && !g_rewards_file) {

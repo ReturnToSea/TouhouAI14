@@ -4,6 +4,25 @@ Newest first.
 
 ## 2026-12-16
 
+### The episode loop in the hook
+
+With `ai_train` set after the setup pass, the hook plays its section's episodes without stopping: at each end it restores a random one of the 4 snapshots, sets the gameplay random number from its own random numbers, warms up (section 1 only, 0 to 60 frames of random movement, not recorded) and starts the next episode. No round trip to Python. One line per episode goes to `<log>.episodes`. Each copy's own random numbers are seeded from `ai_seed`, or from its process id and the time. `tools/pc/check_train.py` runs the setup pass and then the loop, and checks the episodes file.
+
+**The game-over crash explained.** Section 1 crashed after 20,204 episodes at `0x44bec3`, the same address as the crash at game over earlier. Read from the decompiled code: 30 frames into dying, the player update (`FUN_0044dbd0`) checks lives; below 0 it opens the continue screen, which is the pause menu (`FUN_00449d30`). That saves the music's position through the music object at `0x4fd180`, which doesn't exist with no sound device, so it reads through a null pointer. **Any pause menu crashes with `nosound`**, so a copy must never reach game over or pause.
+
+**Why section 1 got there: deaths during the warm-up.** Section 1's snapshots are at game frames 159-219 and the first enemies attack within a second or two, so the warm-up's random movement was sometimes hit. The warm-up doesn't run the episode logic, so the death went unnoticed and the episode started with the player already hit (415 times in a 30,785-episode run), dying (707) or respawning (76). Fixed: if the player is hit during the warm-up, or isn't alive and normal when the episode would start, the copy restores again with a new seed and warm-up. And as a safety net, any frame in an episode where the player is dying or has lost a life without the episode ending ends it as a death, and is counted and logged as missed.
+
+**Verified, 4 minutes per section, one copy each, at full speed with no drawing:**
+
+| Section | Episodes | Restore, median | Episode frames/s | Problems |
+|---|---|---|---|---|
+| 1 | 29,569 | 0.77 ms | 14,573 | none |
+| 2 | 5,926 | 2.4 ms | 8,199 | none |
+| 3 | 8,231 | 3.1 ms | 12,870 | none |
+| 4 | 11,329 | 1.3 ms | 12,463 | none |
+
+Across all 55,055: every episode started alive with 2 lives on its snapshot's frame, the 4 slots were used about equally, no missed deaths, no crashes, no full restores, memory flat (about 680 MB per copy). 1,121 section 1 warm-ups (about 4%) were hit and redone. Section 4 also failed once in an earlier run, but only because the check read a half-written last line (the hook writes the file in chunks); the check now skips incomplete rows.
+
 ### Reseeding after a restore, checked with traces
 
 For the same snapshot not to replay the same bullets, each episode will set the gameplay random number (`0x4db510`, 16 bits) from the hook's own random numbers right after the restore. A trace option tests it: `--snap-reseed` sets the seed after each restore of the snapshot test, one value on odd replays and another on even ones. `tools/pc/check_reseed.py` checks the result.

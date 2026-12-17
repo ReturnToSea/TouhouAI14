@@ -12,6 +12,9 @@ int ai_init(int hidden, int bullets, unsigned flags);
 // Builds what the AI sees, runs the networks, stores the step, and returns the keys to press.
 unsigned long ai_step(int section, long section_frames);
 
+// Seeds the AI's own random numbers (action sampling). Each game copy should use its own.
+void ai_seed(unsigned int seed);
+
 int ai_input_count(void);
 const ObsLayout *ai_layout(void);
 
