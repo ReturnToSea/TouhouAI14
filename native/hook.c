@@ -11,6 +11,7 @@
 
 #include "ai.h"
 #include "episode.h"
+#include "net.h"
 #include "region.h"
 #include "shared.h"
 
@@ -838,6 +839,64 @@ static long g_train_restored_lives = 0;
 static unsigned long g_train_redone = 0; // warm-ups where the player was hit, so restored again
 static FILE *g_episodes_file = NULL;
 
+// The shared weights block, made by Python; NULL until it exists.
+static const BYTE *g_weights = NULL;
+static unsigned long g_weights_loaded = 0; // the update loaded, 0 for the starting random weights
+
+static const BYTE *weights_block(void)
+{
+    if (!g_weights) {
+        HANDLE mapping = OpenFileMappingA(FILE_MAP_READ, FALSE, WEIGHTS_NAME);
+        if (mapping) {
+            g_weights = (const BYTE *)MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        }
+    }
+    return g_weights;
+}
+
+static unsigned long weights_update_available(void)
+{
+    const BYTE *block = weights_block();
+    return block ? ((const volatile NetHeader *)block)->update : 0;
+}
+
+// Loads the newest weights if they're newer than the ones in use.
+static void load_new_weights(void)
+{
+    unsigned long update = weights_update_available();
+    if (update <= g_weights_loaded) {
+        return;
+    }
+    MemoryBarrier();
+    if (ai_load_weights(g_weights)) {
+        g_weights_loaded = update;
+        g_shared->weights_update = update;
+    } else {
+        log_line("weights update %lu doesn't match this network; kept the old weights", update);
+        g_weights_loaded = update; // don't try the same update again
+    }
+}
+
+// Synchronous training: with the step buffer full, waits between frames for a newer weights
+// update, then starts a new rollout with it. The value of the state now goes in the header,
+// for learning to continue an episode the rollout cut.
+static void wait_for_weights(int section, long section_frames)
+{
+    StepsHeader *steps = ai_steps();
+    steps->tail_value = ai_value_now(section, section_frames);
+    steps->update = g_weights_loaded;
+    steps->full = 1;
+    DWORD start = GetTickCount();
+    while (g_shared->ai_sync && weights_update_available() <= g_weights_loaded) {
+        Sleep(1);
+    }
+    g_shared->sync_wait_ms += GetTickCount() - start;
+    load_new_weights();
+    ai_buffer_reset();
+    steps->update = g_weights_loaded;
+    steps->full = 0;
+}
+
 static unsigned int hook_random(void)
 {
     unsigned int x = g_hook_random;
@@ -883,7 +942,10 @@ static void train_frame(long game_frame, unsigned long *input)
         g_hook_random = g_shared->ai_seed ? g_shared->ai_seed : (GetCurrentProcessId() * 2654435761u) ^ GetTickCount();
         if (!g_hook_random) g_hook_random = 1;
         ai_seed(hook_random());
-        log_line("episode loop: section %d, seed %lu", section, g_shared->ai_seed);
+        load_new_weights();
+        ai_buffer_reset();
+        log_line("episode loop: section %d, seed %lu, weights update %lu", section, g_shared->ai_seed,
+                 g_weights_loaded);
     }
     if (g_train_need_restore) {
         if (!train_restore(section)) {
@@ -936,7 +998,10 @@ static void train_frame(long game_frame, unsigned long *input)
     }
     long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
     if (g_train_since_decision % every == 0) {
-        g_ai_last_input = ai_step(section, game_frame - g_train_section_start);
+        if (g_shared->ai_sync && ai_buffer_full()) {
+            wait_for_weights(section, game_frame - g_train_section_start);
+        }
+        g_ai_last_input = ai_step(section, game_frame - g_train_section_start, g_train_index);
         g_shared->ai_decisions++;
         g_train_decisions++;
     }
@@ -959,7 +1024,9 @@ static void train_frame(long game_frame, unsigned long *input)
         }
         end = END_DEATH;
     }
-    g_episode_return += reward_total(&r.parts);
+    float reward = reward_total(&r.parts);
+    ai_add_reward(reward);
+    g_episode_return += reward;
     g_train_sum.damage += r.parts.damage;
     g_train_sum.survival += r.parts.survival;
     g_train_sum.death += r.parts.death;
@@ -972,6 +1039,7 @@ static void train_frame(long game_frame, unsigned long *input)
     if (end == END_NONE) {
         return;
     }
+    ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
     if (g_episodes_file) {
         fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d\n",
                 g_train_index, section, g_train_slot, g_train_seed, g_train_warmup_length, g_train_start_frame,
@@ -979,7 +1047,7 @@ static void train_frame(long game_frame, unsigned long *input)
                 g_train_sum.death, g_train_sum.power, g_train_sum.phase, g_train_sum.clear, g_train_restore.micros,
                 g_train_restore.pages, g_train_restore.full, g_train_lives_start, g_train_state_start, lives, state,
                 missed);
-        if (g_train_index % 64 == 0) fflush(g_episodes_file);
+        fflush(g_episodes_file); // keeps the file current for anyone reading a run
     }
     g_train_index++;
     g_shared->ai_episodes++;
@@ -1036,7 +1104,7 @@ static void update_ai(unsigned long *input)
         long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
         int decided = 0;
         if (frames_since_decision % every == 0) {
-            g_ai_last_input = ai_step((int)section, game_frame - section_start);
+            g_ai_last_input = ai_step((int)section, game_frame - section_start, g_episode_index);
             g_shared->ai_decisions++;
             decided = 1;
         }

@@ -1,0 +1,74 @@
+"""Shared memory between the game copies and training: each copy's step buffer, and the weights.
+
+Layouts are in native/shared.h (StepsHeader, StepRecord) and native/net.h (the weight block).
+"""
+
+import mmap
+import struct
+
+import numpy as np
+
+from net import NET_HEADER_BYTES, weight_block
+
+STEPS_MAGIC = 0x50545354  # "TSTP"
+STEPS_VERSION = 1
+STEPS_HEADER_BYTES = 64
+HEADER = struct.Struct("<9If")  # magic, version, inputs, capacity, step_bytes, record_bytes, count, full, update, tail_value
+WEIGHTS_NAME = "Local\\TouhouAI14_weights"
+UPDATE_OFFSET = 24  # the weight block header's `update`, written last
+
+END_NONE, END_DEATH, END_CUTOFF, END_BOSS_DONE = 0, 1, 2, 3
+
+
+class Steps:
+    """One game copy's step buffer, which the hook makes when its AI starts."""
+
+    def __init__(self, pid):
+        name = f"Local\\TouhouAI14_{pid}_steps"
+        head = mmap.mmap(-1, STEPS_HEADER_BYTES, tagname=name)
+        magic, version, inputs, capacity, step_bytes, record_bytes = struct.unpack_from("<6I", head)
+        head.close()
+        if magic != STEPS_MAGIC or version != STEPS_VERSION:
+            raise RuntimeError(f"step buffer of {pid}: magic {magic:#x}, version {version}")
+        self.inputs, self.capacity = inputs, capacity
+        self.memory = mmap.mmap(-1, STEPS_HEADER_BYTES + step_bytes * capacity, tagname=name)
+        self.dtype = np.dtype([
+            ("action", "<i4"), ("log_probability", "<f4"), ("value", "<f4"), ("reward", "<f4"),
+            ("end", "<i4"), ("end_value", "<f4"), ("section", "<i4"), ("episode", "<i4"),
+            ("inputs", "<f4", (inputs,)),
+        ])
+        assert self.dtype.itemsize == step_bytes and record_bytes == 32
+        self.records = np.ndarray((capacity,), dtype=self.dtype, buffer=self.memory, offset=STEPS_HEADER_BYTES)
+
+    def header(self):
+        values = HEADER.unpack_from(self.memory)
+        names = ("magic", "version", "inputs", "capacity", "step_bytes", "record_bytes", "count", "full", "update",
+                 "tail_value")
+        return dict(zip(names, values))
+
+    def full(self):
+        return struct.unpack_from("<I", self.memory, 28)[0] == 1
+
+    def take(self):
+        """A copy of the steps written so far, and the header."""
+        h = self.header()
+        return self.records[: h["count"]].copy(), h
+
+
+class Weights:
+    """The weights block every copy reads. Made here; it lasts as long as this object."""
+
+    def __init__(self, model):
+        self.size = len(weight_block(model))
+        self.memory = mmap.mmap(-1, self.size, tagname=WEIGHTS_NAME)
+        self.update = 0
+
+    def publish(self, model, update):
+        block = weight_block(model, 0)
+        assert len(block) == self.size
+        # Everything but the update number first, then the number: a copy that sees the new number
+        # then reads finished weights.
+        self.memory[:UPDATE_OFFSET] = block[:UPDATE_OFFSET]
+        self.memory[UPDATE_OFFSET + 4:] = block[UPDATE_OFFSET + 4:]
+        struct.pack_into("<I", self.memory, UPDATE_OFFSET, update)
+        self.update = update

@@ -56,6 +56,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Boss phases mapped against real memory** (2026-12-16, a probe during a trace): one enemy for the whole fight, pointed to by enemy manager `+0x5c`; each life bar is a non-spell plus a spell card, split by an HP threshold in a phase table at enemy `+0x525c`; a phase also ends when its timer reaches its limit, which sets a flag (`0x1000000` at `+0x5244`) so timeouts can be told apart from clears; **spell cards take exactly 1/7 of the damage** (measured ratio 7.0), so a reward based on HP lost needs correcting, or should use damage dealt instead. Details in the log and `docs/notes/th14-map.md`
 - [x] **Sections decided:** four for Stage 1 (see "Sections" above). The dialogue the old section 2 started after comes before the stage boss, not the midboss
 - [x] **Phases cleared by damage seen** (2026-12-16, `tools/pc/measure_play.py`): a scripted player beat every phase of the midboss (which turned out to have a spell card too) and the boss. Damage counters checked live; player speeds measured (4.5 unfocused, 2.0 focused); damage per section and power at each section start measured. See the log
+- [x] **Step buffer and weights shared with PyTorch** (2026-12-16): values and log-probabilities recomputed in PyTorch match within 5e-7; rewards per episode match the hook's totals; every end kind checked
 - [ ] Tested with a random policy for thousands of episodes: no crashes, observations checked against screenshots, nothing NaN or out of range
 
 ### PPO training loop (phase 4)

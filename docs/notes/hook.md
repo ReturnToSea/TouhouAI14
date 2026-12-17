@@ -138,6 +138,8 @@ All of these go through the same shared memory block.
 | `tools/pc/check_episodes.py` | Runs the episode test mode and summarises the rewards file |
 | `tools/pc/check_inputs.py`, `tools/pc/draw_inputs.py` | Dump the AI's inputs at chosen frames with screenshots, then draw the inputs onto them for checking |
 | `tools/pc/measure_play.py`, `tools/pc/measure_report.py` | Scripted-player measurements: player speeds, damage counters, damage per section, power |
+| `tools/train/rollout.py` | Python side of the step buffers and the weights block |
+| `tools/train/check_rollout.py` | Checks synchronous rollouts with PyTorch: recomputes stored values and log-probabilities, rewards per episode, end kinds |
 | `tools/pc/check_train.py` | Runs the setup pass and then the episode loop (`ai_train`) for one section, and checks `<log>.episodes`: starts, seeds, warm-ups, ends, restore times, speed and memory |
 | `tools/pc/check_setup.py` | Runs the setup pass for one section, then restores its 4 snapshots in random order, checking each against memory (`snap_verify`), where it lands, and how long it took |
 | `tools/pc/check_pause.py` | Checks pausing, resuming and the Game Over menu with no sound device |

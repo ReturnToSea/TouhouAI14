@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <malloc.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "ai.h"
@@ -13,22 +14,13 @@
 #include "observe.h"
 
 #define ACTIONS 18 // 9 directions, focused or not
-#define ROLLOUT_STEPS 2048
-
-// One stored step, for learning later. Followed by the inputs.
-typedef struct {
-    int action;
-    float log_probability;
-    float value;
-    float reward;
-} StepHeader;
 
 static Network g_actor, g_critic;
 static ObsLayout g_layout;
 static unsigned g_flags = 0;
-static BYTE *g_rollout = NULL;
+static StepsHeader *g_steps = NULL; // the shared step buffer
 static size_t g_step_size = 0;
-static unsigned long g_rollout_index = 0;
+static float *g_value_inputs = NULL; // inputs built only for a value estimate, not stored
 static float *g_last_inputs = NULL;
 static ObsInfo g_last_info;
 static int g_last_action = 0;
@@ -82,10 +74,86 @@ int ai_init(int hidden, int bullets, unsigned flags)
         return 0;
     }
     g_scratch = (float *)_aligned_malloc(2 * (size_t)hidden * sizeof(float), 32);
-    g_step_size = sizeof(StepHeader) + (size_t)g_layout.total * sizeof(float);
-    g_rollout = (BYTE *)VirtualAlloc(NULL, g_step_size * ROLLOUT_STEPS, MEM_COMMIT | MEM_RESERVE,
-                                     PAGE_READWRITE);
-    return g_scratch && g_rollout;
+    g_value_inputs = (float *)_aligned_malloc((size_t)g_layout.total * sizeof(float), 32);
+    g_step_size = sizeof(StepRecord) + (size_t)g_layout.total * sizeof(float);
+    // The step buffer is shared memory, named after the process, for Python to read.
+    char name[64];
+    _snprintf(name, sizeof(name) - 1, "Local\\TouhouAI14_%lu_steps", GetCurrentProcessId());
+    name[sizeof(name) - 1] = 0;
+    DWORD bytes = (DWORD)(STEPS_HEADER_BYTES + g_step_size * STEPS_CAPACITY);
+    HANDLE mapping = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, bytes, name);
+    g_steps = mapping ? (StepsHeader *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, bytes) : NULL;
+    if (!g_scratch || !g_value_inputs || !g_steps) {
+        return 0;
+    }
+    memset(g_steps, 0, STEPS_HEADER_BYTES);
+    g_steps->inputs = (unsigned long)g_layout.total;
+    g_steps->capacity = STEPS_CAPACITY;
+    g_steps->step_bytes = (unsigned long)g_step_size;
+    g_steps->record_bytes = sizeof(StepRecord);
+    g_steps->version = STEPS_VERSION;
+    g_steps->magic = STEPS_MAGIC; // last, so a reader never sees a half-made header
+    return 1;
+}
+
+static StepRecord *step_at(unsigned long index)
+{
+    return (StepRecord *)((BYTE *)g_steps + STEPS_HEADER_BYTES + g_step_size * index);
+}
+
+int ai_buffer_full(void)
+{
+    return g_steps->count >= g_steps->capacity;
+}
+
+void ai_buffer_reset(void)
+{
+    g_steps->count = 0;
+}
+
+StepsHeader *ai_steps(void)
+{
+    return g_steps;
+}
+
+void ai_add_reward(float reward)
+{
+    if (g_steps->count > 0) {
+        step_at(g_steps->count - 1)->reward += reward;
+    }
+}
+
+void ai_end_episode(int end, float end_value)
+{
+    if (g_steps->count > 0) {
+        StepRecord *step = step_at(g_steps->count - 1);
+        step->end = end;
+        step->end_value = end_value;
+    }
+}
+
+float ai_value_now(int section, long section_frames)
+{
+    ObsContext context = {section, section_frames, g_last_action >= 9};
+    ObsInfo info;
+    float value;
+    observe_build(&g_layout, g_flags, &context, g_value_inputs, &info);
+    net_run(&g_critic, g_value_inputs, &value, g_scratch);
+    return value;
+}
+
+int ai_load_weights(const void *block)
+{
+    const NetHeader *h = (const NetHeader *)block;
+    if (h->magic != NET_MAGIC || h->layout != NET_LAYOUT || (int)h->inputs != g_layout.total ||
+        (int)h->hidden != g_actor.hidden || (int)h->actions != ACTIONS) {
+        return 0;
+    }
+    const float *floats = (const float *)((const BYTE *)block + NET_HEADER_BYTES);
+    floats += net_load(&g_actor, floats);
+    net_load(&g_critic, floats);
+    g_actor.activation = g_critic.activation = (int)h->activation;
+    return 1;
 }
 
 int ai_input_count(void)
@@ -109,13 +177,16 @@ const float *ai_last_inputs(ObsInfo *info)
     return g_last_inputs;
 }
 
-unsigned long ai_step(int section, long section_frames)
+unsigned long ai_step(int section, long section_frames, long episode)
 {
     static const unsigned long DIRECTIONS[9] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
 
-    BYTE *step = g_rollout + g_step_size * g_rollout_index;
-    StepHeader *header = (StepHeader *)step;
-    float *inputs = (float *)(step + sizeof(StepHeader));
+    if (ai_buffer_full()) {
+        g_steps->count = 0; // no trainer waiting: start over (tests only)
+        g_steps->wraps++;
+    }
+    StepRecord *header = step_at(g_steps->count);
+    float *inputs = (float *)((BYTE *)header + sizeof(StepRecord));
     float logits[ACTIONS];
 
     ObsContext context = {section, section_frames, g_last_action >= 9};
@@ -125,9 +196,12 @@ unsigned long ai_step(int section, long section_frames)
     net_run(&g_critic, inputs, &header->value, g_scratch);
     header->action = net_sample(logits, ACTIONS, random_unit(), &header->log_probability);
     header->reward = 0.0f;
+    header->end = 0;
+    header->end_value = 0.0f;
+    header->section = section;
+    header->episode = episode;
     g_last_action = header->action;
-
-    g_rollout_index = (g_rollout_index + 1) % ROLLOUT_STEPS;
+    g_steps->count++;
 
     int direction = header->action % 9;
     int focused = header->action >= 9;

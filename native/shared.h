@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 19
+#define SHARED_VERSION 20
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -147,7 +147,44 @@ typedef struct {
     volatile unsigned long ai_train;
     volatile unsigned long train_frames; // episode frames played, warm-ups left out
     volatile unsigned long train_redone; // warm-ups redone because the player was hit in them
+    // Set by Python: 1 makes a copy with a full step buffer wait for a newer weights update
+    // before carrying on (synchronous training). Set the hook's waiting time is in sync_wait_ms.
+    volatile unsigned long ai_sync;
+    volatile unsigned long weights_update; // set by the hook: the update it's using
+    volatile unsigned long sync_wait_ms;   // set by the hook: total time spent waiting
 } SharedBlock;
+
+// Step buffer, one per game copy: shared memory "Local\TouhouAI14_<pid>_steps", made by the hook
+// when the AI starts. A 64-byte header, then `capacity` steps of `step_bytes` each: a StepRecord,
+// then the step's inputs. tools/train/rollout.py has to match.
+#define STEPS_MAGIC 0x50545354u // "TSTP"
+#define STEPS_VERSION 1
+#define STEPS_HEADER_BYTES 64
+#define STEPS_CAPACITY 4096
+typedef struct {
+    unsigned long magic, version, inputs, capacity, step_bytes, record_bytes;
+    volatile unsigned long count;    // steps written so far in this rollout
+    volatile unsigned long full;     // 1 while the copy waits for new weights
+    volatile unsigned long update;   // the weights update these steps were collected with
+    volatile float tail_value;       // value of the state after the last step, set when full
+    volatile unsigned long wraps;    // times the buffer started over with no trainer waiting
+    unsigned long reserved[5];
+} StepsHeader;
+
+typedef struct {
+    long action;
+    float log_probability;
+    float value;
+    float reward;     // summed over the frames the action was held
+    long end;         // END_* (episode.h): 0 while the episode goes on
+    float end_value;  // for a cut-off: the value of the state reached
+    long section;
+    long episode;
+} StepRecord;
+
+// Weights: one shared block for every copy, "Local\TouhouAI14_weights", made by Python. The
+// native/net.h layout; Python writes the header's `update` last.
+#define WEIGHTS_NAME "Local\\TouhouAI14_weights"
 
 // Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.
 typedef struct {

@@ -4,6 +4,21 @@ Newest first.
 
 ## 2026-12-16
 
+### Step buffer and weights shared with PyTorch
+
+Each copy's AI now stores its steps in shared memory, `Local\TouhouAI14_<pid>_steps`: a 64-byte header, then 4,096 steps, each a 32-byte record (action, log-probability, value, reward summed over the frames the action was held, end kind, value at a cut-off, section, episode) followed by its 589 inputs, about 9.8 MB per copy. Python makes one weights block for every copy, `Local\TouhouAI14_weights`, in the existing weight layout, writing the update number last. With `ai_sync` set, a copy whose buffer is full stores the value of its current state in the header (for learning to continue an episode the rollout cut), waits between frames for a newer update, loads it, and starts a new rollout. `tools/train/rollout.py` reads and writes both from Python; `tools/train/check_rollout.py` checks them. Layouts are in `native/shared.h`.
+
+A frame's reward goes to the step whose action is being held. The reward is read at the start of a frame, so it reflects the game's previous update: each step's reward is shifted one frame later than its action, the same for every step.
+
+**Verified, one copy per run, 5 or 6 rollouts of 4,096 steps:**
+
+- **Weights arrive intact:** every stored value and action log-probability, recomputed in PyTorch from the stored inputs with the weights that collected it, matched within 2.1e-7 and 4.8e-7. Each rollout was collected with the update expected, and each new update was picked up at once.
+- **Rewards:** summed per episode from the steps, they matched the hook's own episode totals within 2e-5 (104 and 103 episodes in section 3).
+- **Every end kind:** deaths (random play), and with a test-only option keeping the player invincible in the loop, 113 cut-offs in section 3 (values finite) and 8 boss-done ends in section 4.
+- Inputs finite and within ±2.7. A rollout fills in about 0.63 s (section 3) to 0.88 s (section 4) on one copy.
+
+The episodes file is now flushed after every episode, so it's always current; before, only 1 of section 4's 8 episodes had reached it when the check read it.
+
 ### Pause menu fixed for no sound device
 
 Any pause menu crashed with `nosound`, the continue screen at game over included (see the episode loop entry below). Read from the decompiled code, two functions use the music object at `0x4fd180`, which never exists with no sound device: `FUN_0044beb0` works out the music's position when the pause menu opens (the crash), and `FUN_00481ee0` resumes the music on leaving it (called with the same null pointer). Each is only ever used on the music object (all 5 call sites checked), so with `nosound` the hook patches them at launch: the position returns 0 (`xorps xmm0, xmm0; ret`), and the resume does nothing (`ret`). Only that game process is affected.
