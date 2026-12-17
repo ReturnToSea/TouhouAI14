@@ -37,7 +37,7 @@ typedef struct {
     volatile unsigned long ping;  // set by Python
     volatile unsigned long pong;  // set by the hook to match ping, on the game's thread
     volatile unsigned long speed;      // set by Python, one of SPEED_*
-    volatile unsigned long invincible; // set by Python. For testing only, never for training
+    volatile unsigned long invincible; // set by Python, can be switched off again. Setup and tests only, never for recorded steps
     // Set by the hook once per frame, so Python can see what the game is doing.
     volatile long difficulty;
     volatile long character;

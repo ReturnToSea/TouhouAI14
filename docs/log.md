@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-16
 
+### Invincibility can be switched off again
+
+Episode starts need invincibility for the setup pass and off for every recorded step, but the switch could only turn it on. The hook now remembers the hit function's first byte (`0x44f7a0`, measured `0x55`) and puts it back when `invincible` goes to 0. Code isn't in a snapshot, so a restore doesn't change it. **Verified** with `tools/pc/check_invincible.py` (random AI, full speed): lives held at 2 for 3,000 frames while on, a death followed once off, and lives held at 1 for 3,000 frames once back on.
+
 ### Decisions every 2 frames, rewards and episode ends
 
 `native/episode.c` works out each frame's reward and whether the episode has ended, reading game memory only, with the agreed starting sizes (`docs/notes/design.md`). The hook now decides every `ai_decide_every` game frames (default 2) and holds the action in between. A test mode, `ai_playthrough`, plays Stage 1 straight through: it starts section 1's episode at the start, each next section's episode when it's ready, and a new episode in the same section after a death. Between sections (the boss's entrance and dialogue) it taps Z, since holding Z doesn't advance the dialogue. Every frame's reward goes to `<log>.rewards`, one row per frame. `tools/pc/check_episodes.py` runs it and summarises the file. Shared block version 14.

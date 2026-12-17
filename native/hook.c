@@ -897,15 +897,26 @@ static void mute_audio(void)
 
 // For testing only. Every kind of hit goes through this function, so returning right away
 // means nothing can kill the player. There's no undoing this in a running game.
-static void make_player_hit_do_nothing(void)
+// Invincibility: the player hit function's first byte becomes a return, and goes back to the
+// game's own byte when switched off. Code isn't part of a snapshot, so a restore doesn't undo it.
+static int g_hit_original = -1;
+
+static void set_invincible(int on)
 {
     BYTE *function = (BYTE *)ADDR_PLAYER_HIT;
+    if (g_hit_original < 0) {
+        g_hit_original = *function;
+    }
+    BYTE wanted = on ? 0xC3 : (BYTE)g_hit_original; // 0xC3: ret
+    if (*function == wanted) {
+        return;
+    }
     DWORD old;
     if (VirtualProtect(function, 1, PAGE_EXECUTE_READWRITE, &old)) {
-        *function = 0xC3; // ret
+        *function = wanted;
         VirtualProtect(function, 1, old, &old);
         FlushInstructionCache(GetCurrentProcess(), function, 1);
-        log_line("invincible: player hit function disabled");
+        log_line("invincible: %s (hit function byte %02x)", on ? "on" : "off", wanted);
     }
 }
 
@@ -1382,9 +1393,9 @@ static void publish_state(void)
 
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     g_shared->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
-    if (g_shared->invincible && !g_invincible_applied) {
-        make_player_hit_do_nothing();
-        g_invincible_applied = 1;
+    if ((g_shared->invincible != 0) != g_invincible_applied) {
+        g_invincible_applied = g_shared->invincible != 0;
+        set_invincible(g_invincible_applied);
     }
 
     BYTE *bullets = READ_PTR(ADDR_BULLET_MANAGER_PTR);

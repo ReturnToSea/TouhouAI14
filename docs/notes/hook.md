@@ -106,7 +106,7 @@ All of these go through the same shared memory block.
 |---|---|
 | **Speed modes** | The hook replaces the calls to the game's three frame functions, at `0x469a27`, `0x469a45` and `0x469a51`. It can run with no frame limit, with or without drawing |
 | **Muting** | Passing `mute` to the launcher mutes that game's audio session only |
-| **Invincibility, for testing only** | Disables the player hit function at `0x44f7a0`. It can't be turned back off in a running game |
+| **Invincibility, for setup and tests only** | Makes the player hit function at `0x44f7a0` return at once; setting `invincible` back to 0 restores the game's own first byte (`0x55`). Never on for recorded steps. Checked by `tools/pc/check_invincible.py` |
 | **Restarts** | Writes mode 10 to `0x4d964c`, and reports when the new player can move |
 | **Traces** | After a restart, sets the random number states, plays fixed inputs, and records each real game frame to a file |
 | **Profiler** | Samples the main thread about 500 times a second, and writes where it was running to a file |
