@@ -36,7 +36,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Stalls are recorded** (2026-12-16): `train.py` writes stalled copies' state to `events.jsonl`, and keeps them waiting if all stall at once
 - [x] **Memory leak check** (2026-12-16, `tools/pc/memory_log.py`): flat in every training copy over an hour of restores (-0.1 to +0.2 MB). The viewer, which draws, grew 50 MB in the hour
 - [x] **One-hour unattended run** (2026-12-16): 2,184 rounds, no problems, no replacements, no stalls
-- [ ] **PC idle sleep** — confirmed at exactly 4 hours (14400s) on AC power as of 2026-12-16. Needs changing before any run longer than that. **The user will change it in Windows settings themselves** (decided 2026-12-16). The game doesn't keep the PC awake: it never calls `SetThreadExecutionState` or `PowerSetRequest` (checked in the exe)
+- [x] **PC idle sleep** — turned off in Windows settings (2026-12-16); a run of almost 3 hours afterwards was not interrupted
 
 ### Training infrastructure
 

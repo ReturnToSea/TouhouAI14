@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-16
 
+### Stopped for now, and where to pick up
+
+The main run kept going after the unattended hour, and was stopped at 23:06 at update 8,039. It stopped cleanly with no game copies left. The last checkpoint is update 7,996 (`latest.pt`); `--resume` continues from it.
+
+- **Still clean, nearly 3 hours on the new build:** no copy replaced, no stall, no failure.
+- **Training copies' memory still flat** over the whole run: -0.1 to +0.2 MB each.
+- **The viewer grew 147 MB in under 3 hours,** roughly steady at about 50 MB an hour.
+
+**Next:**
+1. Evaluate the latest checkpoint the same way as checkpoint 809, to see whether the slow change in the training numbers is a plateau.
+2. If it is, try a falling learning rate, a smaller entropy bonus, or a larger death penalty at bosses.
+3. Map the sections of Stages 2-6.
+
 ### One unattended hour
 
 The main run ran from 20:14 to 21:14 with no one at the PC: 12 copies (5/3/1/3), from update 1,831 to 4,015.
