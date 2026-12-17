@@ -250,6 +250,9 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 | `0x4f7b58` | Sound manager. `0x4f7b64` (its `+0xc`) points to a 4-byte holder for the DirectSound device, and is 0 when there's no device | Read |
 | `0x4f9f00` | Sound command queue, 31 entries of `0x10c` bytes, first field the command (1 load, 2 play, 3 stop, ...), 0 for empty. `FUN_0046ef90` adds to it, dropping commands when full. `FUN_0046e5e0`, called each frame at `0x4448be`, works through it under the lock at `0x4f57d8` | Read |
 | `0x4fd180` | Current music object. Released through its function table when music stops | Read |
+| `0x4d9684` | Window and device flags. Bit `0x10` is set by the main loop after a device reset and opens the pause menu; cleared after the next completed frame | Read, and verified live |
+| `0x448300` | Pause menu update. In state 0 it opens the menu on bit `0x100` of the input word `0x4d6884` (the pause key) or bit `0x10` of `0x4d9684` | Read |
+| `0x469eb0` | Window procedure. `WM_ACTIVATEAPP` sets `0x4f5a28` (active) and `0x4f5a2c` (inactive), which gate keyboard reading | Read |
 | `0x4f95dc` | Sound-effect DirectSound buffers, 6 dwords per entry | Read |
 | `0x4d9151` | BGM setting. Music only starts when it's nonzero | Read |
 | `0x46eb30` | Plays a sound effect; does nothing if the buffer is null | Read |

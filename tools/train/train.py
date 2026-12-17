@@ -115,6 +115,35 @@ def section_stats(rows):
     }
 
 
+DIAGNOSE_FIELDS = ("frame", "game_frames", "stage_frame", "player_state", "game_mode", "speed", "weights_update",
+                   "ai_train", "ai_sync", "train_frames", "sync_wait_ms", "ai_episodes")
+
+
+def diagnose(copies):
+    """Each copy's state, read twice a second apart, so it shows whether its frames still advance."""
+    def read(c):
+        state = {"alive": alive(c["pid"])}
+        try:
+            state.update({f: c["hook"].get(f) for f in DIAGNOSE_FIELDS})
+        except Exception as e:  # noqa: BLE001
+            state["hook_error"] = repr(e)
+        try:
+            h = c["steps"].header()
+            state.update(steps_count=h["count"], steps_full=h["full"], steps_update=h["update"])
+        except Exception as e:  # noqa: BLE001
+            state["steps_error"] = repr(e)
+        return state
+    first = {c["job"]: read(c) for c in copies}
+    time.sleep(1.0)
+    out = {}
+    for c in copies:
+        second = read(c)
+        second["frames_in_1s"] = (second.get("frame", 0) or 0) - (first[c["job"]].get("frame", 0) or 0)
+        second["game_frames_in_1s"] = (second.get("game_frames", 0) or 0) - (first[c["job"]].get("game_frames", 0) or 0)
+        out[c["job"]] = second
+    return out
+
+
 def ppo_update(model, optimizer, batch, s, device):
     inputs = torch.from_numpy(batch["inputs"]).to(device)
     actions = torch.from_numpy(batch["action"]).long().to(device)
@@ -241,13 +270,27 @@ def main():
                     if c["job"] not in filled and c["steps"].full() and c["steps"].header()["update"] == update:
                         filled[c["job"]] = time.monotonic()
                 if len(filled) < len(copies) and time.monotonic() > deadline:
-                    for c in [c for c in copies if c["job"] not in filled]:
+                    stalled = [c for c in copies if c["job"] not in filled]
+                    states = diagnose(stalled)
+                    if len(stalled) == len(copies) and len(copies) > 1 and not stop_file.exists():
+                        # Every copy at once: a shared cause, not one broken copy. Keep them for
+                        # inspection and keep waiting, recording their state every few minutes.
+                        event(kind="all copies stalled", update=update, copies=states)
+                        run.set(stalled_since=time.strftime("%Y-%m-%dT%H:%M:%S"))
+                        deadline = time.monotonic() + 300
+                        continue
+                    for c in stalled:
                         event(kind="copy dropped", job=c["job"], section=c["section"], alive=alive(c["pid"]),
-                              update=update)
+                              update=update, state=states.get(c["job"]))
                         stop(c["job"], c["pid"])
                     copies = [c for c in copies if c["job"] in filled]
                     break
+                if stop_file.exists() and len(filled) < len(copies):
+                    break
                 time.sleep(0.002)
+            if stop_file.exists() and len(filled) < len(copies):
+                break
+            run.set(stalled_since=None)
             if not copies:
                 break
             all_full = time.monotonic()

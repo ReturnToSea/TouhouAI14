@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 20
+#define SHARED_VERSION 21
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -152,6 +152,13 @@ typedef struct {
     volatile unsigned long ai_sync;
     volatile unsigned long weights_update; // set by the hook: the update it's using
     volatile unsigned long sync_wait_ms;   // set by the hook: total time spent waiting
+    // A lost Direct3D device makes the game reset it and then open the pause menu (bit 0x10 of
+    // 0x4d9684), which freezes a copy. In AI mode the hook clears that bit before each frame.
+    volatile unsigned long pause_blocked; // set by the hook: pauses blocked
+    volatile unsigned long device_resets; // set by the hook: device resets the game was told to do
+    // Set by Python, for testing: the device's next N checks report "lost, needs reset", so the
+    // game runs its own full reset path. Counts down.
+    volatile unsigned long test_device_reset;
 } SharedBlock;
 
 // Step buffer, one per game copy: shared memory "Local\TouhouAI14_<pid>_steps", made by the hook

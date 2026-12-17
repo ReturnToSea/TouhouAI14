@@ -139,6 +139,8 @@ All of these go through the same shared memory block.
 | `tools/pc/check_inputs.py`, `tools/pc/draw_inputs.py` | Dump the AI's inputs at chosen frames with screenshots, then draw the inputs onto them for checking |
 | `tools/pc/measure_play.py`, `tools/pc/measure_report.py` | Scripted-player measurements: player speeds, damage counters, damage per section, power |
 | `tools/train/train.py` | PPO training: 12 copies, no time limit (stop with `runs/NAME/stop`), `--resume` from `checkpoints/latest.pt`. Writes `status.json`, `rounds.jsonl` (losses, timings, per-section episode stats), `events.jsonl`, `checkpoints/` |
+| `tools/train/watch.py` | One extra copy that plays a training run's current policy at normal speed, to watch; screenshots every N seconds; starts a new copy if its copy dies |
+| `tools/train/check_device_reset.py` | Forces a device reset in a copy in the episode loop, and checks that the pause is blocked and play goes on |
 | `tools/train/run_random.py` | 12 copies with the random policy and synchronous rounds, without learning: the training loop's skeleton. Writes `status.json`, `rounds.jsonl`, `copies.json` |
 | `tools/train/rollout.py` | Python side of the step buffers and the weights block |
 | `tools/train/check_rollout.py` | Checks synchronous rollouts with PyTorch: recomputes stored values and log-probabilities, rewards per episode, end kinds |

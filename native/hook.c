@@ -1778,9 +1778,69 @@ static int __fastcall fast_frame(void *window)
     return 0;
 }
 
+// The game checks its device with TestCooperativeLevel (function table entry 3) every pass of its
+// main loop. On D3DERR_DEVICENOTRESET it releases and recreates its graphics resources, resets
+// the device, and sets bit 0x10 of 0x4d9684, which the pause menu (0x448300) opens on. Windows
+// can make every Direct3D 9 program lose its device at once, so this froze all the training
+// copies together. The wrapper passes the real result through, counts resets, and for testing
+// can report a reset when asked.
+#define ADDR_WINDOW_FLAGS 0x4D9684
+#define WINDOW_FLAG_DEVICE_RESET 0x10
+#define D3D_TEST_COOPERATIVE_LEVEL 0x0C
+#define D3DERR_DEVICENOTRESET_VALUE ((long)0x88760869)
+
+typedef long(__stdcall *TestCooperativeLevel)(void *device);
+static TestCooperativeLevel g_test_cooperative_level;
+
+static long __stdcall hook_test_cooperative_level(void *device)
+{
+    long result = g_test_cooperative_level(device);
+    if (result == 0 && g_shared->test_device_reset) {
+        g_shared->test_device_reset--;
+        result = D3DERR_DEVICENOTRESET_VALUE;
+    }
+    if (result == D3DERR_DEVICENOTRESET_VALUE) {
+        g_shared->device_resets++;
+        log_line("device reset %lu (game frame %ld)", g_shared->device_resets, g_shared->stage_frame);
+    }
+    return result;
+}
+
+static void wrap_test_cooperative_level(void)
+{
+    void **device = *(void ***)ADDR_D3D_DEVICE_PTR;
+    if (g_test_cooperative_level || !device) {
+        return;
+    }
+    // The function table belongs to d3d9.dll; writing it gives this process its own copy.
+    void **entry = (void **)((BYTE *)*device + D3D_TEST_COOPERATIVE_LEVEL);
+    DWORD old;
+    if (VirtualProtect(entry, sizeof(void *), PAGE_READWRITE, &old)) {
+        g_test_cooperative_level = (TestCooperativeLevel)*entry;
+        *entry = (void *)hook_test_cooperative_level;
+        VirtualProtect(entry, sizeof(void *), old, &old);
+        log_line("device check wrapped");
+    }
+}
+
+// In AI mode, never let a device reset open the pause menu: nothing would close it.
+static void block_device_pause(void)
+{
+    wrap_test_cooperative_level();
+    DWORD *flags = (DWORD *)ADDR_WINDOW_FLAGS;
+    if (g_shared->mode == MODE_AI && (*flags & WINDOW_FLAG_DEVICE_RESET)) {
+        *flags &= ~(DWORD)WINDOW_FLAG_DEVICE_RESET;
+        g_shared->pause_blocked++;
+        if (g_shared->pause_blocked <= 20) {
+            log_line("pause after a device reset blocked (%lu)", g_shared->pause_blocked);
+        }
+    }
+}
+
 #define FRAME_WRAPPER(name, original)                  \
     static int __fastcall name(void *window)           \
     {                                                  \
+        block_device_pause();                          \
         if (g_shared->speed == SPEED_NORMAL) {         \
             return ((FrameFunction)(original))(window); \
         }                                              \

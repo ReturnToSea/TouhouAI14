@@ -4,6 +4,32 @@ Newest first.
 
 ## 2026-12-16
 
+### A lost graphics device paused every copy
+
+**What happened:**
+- Twice, all 12 training copies froze at the same moment, while a 13th copy (a viewer playing at normal speed) was open and the user clicked between windows.
+- Read live, each copy's hook was still looping, but its game frame counter had stopped. Each step buffer was part-full on the current weights: the copies weren't waiting for weights, the games were paused.
+- The model can't cause this: its 18 actions are directions with or without focus, with shot always held, and in AI mode the hook builds the input word itself.
+
+**Cause (read in the decompile):**
+- Each pass of the main loop (`0x4692e0`) checks the Direct3D device with `TestCooperativeLevel`. On `D3DERR_DEVICENOTRESET` (`0x88760869`), the game releases and recreates its graphics resources, resets the device, and sets bit `0x10` of `0x4d9684`.
+- The pause menu's update (`0x448300`, state 0) opens the menu when that bit is set, as it does for the pause key (bit `0x100` of the input word `0x4d6884`).
+- The bit is cleared after the next completed frame, but by then the game is paused, and nothing closes the menu.
+- **Assumed, not verified:** Windows made every Direct3D 9 program lose its device at once. That fits all copies freezing together, but which window action caused the device loss is unknown.
+- `WM_ACTIVATEAPP` only sets `0x4f5a28`/`0x4f5a2c`, which gate reading the keyboard; it doesn't open the pause menu.
+
+**Fix:**
+- In AI mode, the hook clears bit `0x10` before every frame, so a device reset never opens the menu.
+- It also wraps the device's `TestCooperativeLevel`, a pass-through that counts resets (`device_resets`, `pause_blocked`). For testing, `test_device_reset` makes the next check report a reset, so the game runs its own full reset path.
+- Shared block version 21.
+
+**Verified** with `tools/train/check_device_reset.py`, one copy in the episode loop with a forced reset:
+- **No drawing, as training runs:** in every section, the reset happened, the pause was blocked, and the copy kept playing and restoring for the rest of the test. That was 3,681, 520, 2,034 and 1,430 episodes in sections 1 to 4, over 30 s (20 s for section 2).
+- **Drawing after restoring a snapshot saved before the reset crashes the copy** inside `d3d9.dll`. A drawing copy that never restores went through the same reset and kept playing. So the snapshots carry stale graphics pointers, which only matters to a copy that draws: the viewer. `tools/train/watch.py` now starts a new copy, with new snapshots, when its copy dies.
+- **Gameplay unchanged:** a 13,000-frame trace with the new hook was identical to the reference.
+
+**The training script now records stalls:** before dropping copies, `train.py` writes each copy's state (frame counters a second apart, weights update, step buffer) to `events.jsonl`. If every copy stalls at once, it keeps them and waits, recording their state every 5 minutes, since a shared cause isn't a broken copy. This recorded the second freeze.
+
 ### PPO training, first trial
 
 `tools/train/train.py` is the PPO loop, built on the random-policy run. It has no time limit: it runs until a `stop` file appears in `runs/NAME/`, then saves a checkpoint and stops every copy it started. `--resume` carries on from `checkpoints/latest.pt` (networks, optimizer, update count). A checkpoint is saved every 5 minutes, and a kept copy every 30. A copy that dies or stalls for 120 s is dropped and recorded in `events.jsonl`, and the run carries on without it.
