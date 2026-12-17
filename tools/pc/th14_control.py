@@ -31,7 +31,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 16
+SHARED_VERSION = 17
 SNAP_TAKE = 1  # shared.h SNAP_*
 SNAP_RESTORE = 2
 FIELDS = [
@@ -106,6 +106,7 @@ FIELDS = [
     "setup_lives",
     "snap_verify",
     "snap_mismatch",
+    "snap_test_reseed",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -423,7 +424,7 @@ def restarts(hook, pid, speed, count, keys, out_path):
 
 
 def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout, heap=False, snap=(0, 0, 0),
-          snap_alternate=True):
+          snap_alternate=True, snap_reseed=0):
     """Records a fixed run after a restart, for comparing against other runs.
 
     With heap, also records heap use and outside activity per frame, next to the trace.
@@ -437,6 +438,7 @@ def trace(hook, speed, frames, seed_a, seed_b, skip, anm_every, timeout, heap=Fa
     hook.set("snap_test_len", snap_len)
     hook.set("snap_test_repeats", snap_repeats)
     hook.set("snap_test_alternate", 1 if snap_alternate else 0)
+    hook.set("snap_test_reseed", snap_reseed)
     frames += snap_len * snap_repeats
     hook.set("anm_every", anm_every)
     start_game(hook, skip)
@@ -520,6 +522,8 @@ def main():
     traced.add_argument("--snap-repeats", type=int, default=0)
     traced.add_argument("--snap-changed-only", action="store_true",
                         help="never force a full restore, as training would")
+    traced.add_argument("--snap-reseed", type=lambda v: int(v, 0), default=0,
+                        help="set the gameplay random number after each restore: low 16 bits on odd replays, high on even")
     args = parser.parse_args()
 
     hook = Hook(args.pid)
@@ -535,6 +539,7 @@ def main():
             args.heap,
             (args.snap_at, args.snap_len, args.snap_repeats),
             not args.snap_changed_only,
+            args.snap_reseed,
         )
     elif args.command == "speedtest":
         speedtest(

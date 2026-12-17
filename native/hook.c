@@ -1115,6 +1115,13 @@ static int update_trace(unsigned long *input)
             int ok = snapshot_restore(SNAPSHOT_TEST_SLOT, force_full, &stats);
             log_line("snapshot test: pass %lu restored: %s, %s, %lu pages, %lu us", g_snap_test_pass,
                      ok ? "ok" : "FAILED", stats.full ? "full" : "changed pages", stats.pages, stats.micros);
+            if (g_shared->snap_test_reseed) {
+                // Odd replays get one gameplay seed, even replays another.
+                unsigned short seed = (unsigned short)(g_snap_test_pass % 2 ? g_shared->snap_test_reseed
+                                                                            : g_shared->snap_test_reseed >> 16);
+                *(volatile unsigned short *)ADDR_RNG_B = seed;
+                log_line("snapshot test: gameplay random number set to %u", seed);
+            }
             g_trace_index = at;
             g_trace_item_count = g_snap_item_count;
             g_trace_item_hash = g_snap_item_hash;

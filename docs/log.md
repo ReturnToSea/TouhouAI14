@@ -4,6 +4,12 @@ Newest first.
 
 ## 2026-12-16
 
+### Reseeding after a restore, checked with traces
+
+For the same snapshot not to replay the same bullets, each episode will set the gameplay random number (`0x4db510`, 16 bits) from the hook's own random numbers right after the restore. A trace option tests it: `--snap-reseed` sets the seed after each restore of the snapshot test, one value on odd replays and another on even ones. `tools/pc/check_reseed.py` checks the result.
+
+**Verified,** 10 replays of 2,000 frames each, saved at trace frame 1,000 (opening enemies) and 10,500 (the boss): replays with the same seed were identical in every field; replays with different seeds had different bullets in 1,642 and 1,888 of 2,000 frames; both 33,000-frame traces ran with no crash.
+
 ### Setup pass, and restores made cheap
 
 **Setup pass** (`ai_setup` in the hook, checked by `tools/pc/check_setup.py`): with invincibility on, the random AI plays Stage 1 in the play-through mode up to the copy's section, and saves 4 snapshots there, 20 frames apart (slots section × 4 + 0 to 3). Then invincibility and play-through switch off.

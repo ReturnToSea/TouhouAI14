@@ -115,7 +115,7 @@ Every section also ends at the first death (player state 4). The game itself gua
 
 - **Section 1:** a restart, then a short warm-up of 0 to 60 frames of random safe movement, as the plan says. The warm-up isn't recorded.
 - **Sections 2 to 4:** each from its own snapshots. **Decided: an invincible scripted setup pass.** At the start of each run, each copy plays Stage 1 once with invincibility on and simple scripted movement (varied by seed), and saves 4 snapshots per section start, a few seconds apart. Invincibility is switched off before any recorded step. Downside: the AI starts each later section with whatever power the scripted pass collected, not what it would have itself. Later, snapshots can be taken from the AI's own runs instead, as the plan says. **If that doesn't work out, the fallback is setting power to a realistic range for each section** before saving, a memory edit to the start state only (decided 2026-12-16).
-- **Variety:** the game's random number state is reseeded from the hook's own random numbers after each restore, so the same snapshot doesn't replay the same bullets. The game does the same thing at a stage start, but this still needs checking with a trace before relying on it.
+- **Variety:** the game's random number state is reseeded from the hook's own random numbers after each restore, so the same snapshot doesn't replay the same bullets. **Checked with traces (2026-12-16):** the same seed replays identically, different seeds give different bullets in 82-94% of frames, and the game stays stable.
 - **Snapshot slots:** 16 per copy, of which 12 are used (4 per section for sections 2 to 4).
 
 **Decided 2026-12-16, for building:**

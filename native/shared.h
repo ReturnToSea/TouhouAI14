@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 16
+#define SHARED_VERSION 17
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -135,6 +135,9 @@ typedef struct {
     // with the snapshot; snap_mismatch is the number of pages that differed (0: exact).
     volatile unsigned long snap_verify;
     volatile unsigned long snap_mismatch;
+    // Snapshot test during a trace: when nonzero, each restore sets the gameplay random number,
+    // to the low 16 bits on odd replays and the high 16 bits on even ones.
+    volatile unsigned long snap_test_reseed;
 } SharedBlock;
 
 // Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.
