@@ -1,0 +1,180 @@
+// Rewards and episode ends, from game memory. See docs/notes/design.md, sections 3 and 4, and
+// docs/notes/th14-map.md for the addresses. Reads only.
+
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <string.h>
+
+#include "episode.h"
+
+#define ADDR_PLAYER_PTR 0x4DB67C
+#define ADDR_ENEMY_MANAGER_PTR 0x4DB544
+#define ADDR_POWER 0x4F5858
+#define PLAYER_STATE 0x684
+#define MANAGER_DAMAGE_A 0x24 // damage to all enemies in the last enemy update, zeroed each update
+#define MANAGER_DAMAGE_B 0x28
+#define MANAGER_BOSS 0x5C
+#define ENEMY_TIMER 0x14B0
+#define ENEMY_HP 0x5164
+#define ENEMY_SPELL_MODE 0x517C
+#define ENEMY_INVULNERABLE 0x51E0
+#define ENEMY_FLAGS 0x5244
+#define ENEMY_PHASES 0x525C
+#define FLAG_TIMED_OUT 0x1000000
+
+// Agreed starting sizes (design.md, section 3).
+#define DAMAGE_SCALE (1.0f / 100.0f)
+#define SURVIVAL_PER_FRAME 0.01f
+#define POWER_PER_UNIT 0.02f
+#define PHASE_BASE 5.0f
+#define PHASE_SPEED 10.0f
+#define SPELL_TIMEOUT 3.0f
+#define BOSS_BEATEN 20.0f
+static const float DEATH[4] = {-34.0f, -100.0f, -34.0f, -100.0f};
+// Section 3 (the second stretch) ends here, safely before the boss dialogue, which started at
+// game frames 5,700 to 6,350 in the runs seen so far.
+#define SECOND_CUTOFF 5400L
+
+#define READ_INT(a) (*(volatile LONG *)(a))
+#define READ_PTR(a) (*(BYTE *volatile *)(a))
+
+typedef struct {
+    BYTE *boss;
+    int active; // a phase is running
+    long index, threshold, limit, timer, spell;
+} Phase;
+
+static int g_section = 0;
+static long g_last_power = 0;
+static long g_last_state = 1;
+static BYTE *g_last_boss = NULL;
+static Phase g_phase;
+static int g_last_phase_beaten = 0;
+
+static void read_phase(BYTE *boss, Phase *p)
+{
+    memset(p, 0, sizeof(*p));
+    p->boss = boss;
+    p->index = -1;
+    if (!boss) return;
+    for (int i = 0; i < 8; i++) {
+        const LONG *entry = (const LONG *)(boss + ENEMY_PHASES + i * 16);
+        if (entry[0] >= 0) {
+            p->active = 1;
+            p->index = i;
+            p->threshold = entry[0];
+            p->limit = entry[1];
+            break;
+        }
+    }
+    p->timer = READ_INT(boss + ENEMY_TIMER);
+    p->spell = READ_INT(boss + ENEMY_SPELL_MODE) & 1;
+}
+
+static BYTE *current_boss(void)
+{
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    return manager ? READ_PTR(manager + MANAGER_BOSS) : NULL;
+}
+
+void episode_start(int section)
+{
+    g_section = section;
+    g_last_power = READ_INT(ADDR_POWER);
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    g_last_state = player ? READ_INT(player + PLAYER_STATE) : 1;
+    g_last_boss = current_boss();
+    read_phase(g_last_boss, &g_phase);
+    g_last_phase_beaten = 0;
+}
+
+float reward_total(const RewardParts *p)
+{
+    return p->damage + p->survival + p->death + p->power + p->phase + p->clear;
+}
+
+int episode_frame(long game_frame, RewardFrame *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->game_frame = game_frame;
+    out->section = g_section;
+    RewardParts *r = &out->parts;
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    BYTE *boss = current_boss();
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    Phase now;
+    read_phase(boss, &now);
+
+    // Damage, ignored while the boss can't lose HP: invulnerable, or between phases.
+    long damage = manager ? READ_INT(manager + MANAGER_DAMAGE_A) + READ_INT(manager + MANAGER_DAMAGE_B) : 0;
+    out->raw_damage = damage;
+    if (boss && (READ_INT(boss + ENEMY_INVULNERABLE) > 0 || !now.active)) {
+        out->events |= EVENT_DAMAGE_MASKED;
+    } else {
+        r->damage = (float)damage * DAMAGE_SCALE;
+    }
+
+    if (g_section == SECTION_OPENING || g_section == SECTION_SECOND) {
+        r->survival = SURVIVAL_PER_FRAME;
+    }
+
+    long power = READ_INT(ADDR_POWER);
+    if (power > g_last_power) {
+        r->power = (float)(power - g_last_power) * POWER_PER_UNIT;
+    }
+    g_last_power = power;
+
+    // A phase ended: the boss left, its active phase entry changed, or its timer went back down.
+    if (g_phase.active && (boss != g_phase.boss || now.index != g_phase.index ||
+                           now.threshold != g_phase.threshold || now.timer < g_phase.timer)) {
+        int timed_out = boss == g_phase.boss && (READ_INT(boss + ENEMY_FLAGS) & FLAG_TIMED_OUT);
+        if (timed_out) {
+            out->events |= EVENT_PHASE_TIMEOUT;
+            if (g_phase.spell) r->phase = SPELL_TIMEOUT;
+            g_last_phase_beaten = 0;
+        } else {
+            out->events |= EVENT_PHASE_BEATEN;
+            float left = g_phase.limit > 0 ? (float)(g_phase.limit - g_phase.timer) / (float)g_phase.limit : 0.0f;
+            if (left < 0.0f) left = 0.0f;
+            r->phase = PHASE_BASE + PHASE_SPEED * left;
+            g_last_phase_beaten = 1;
+        }
+    }
+    if (boss && !g_last_boss) out->events |= EVENT_BOSS_ARRIVED;
+    if (!boss && g_last_boss) out->events |= EVENT_BOSS_LEFT;
+
+    long state = player ? READ_INT(player + PLAYER_STATE) : 1;
+    int end = END_NONE;
+    if (state == 4 && g_last_state != 4) {
+        r->death = DEATH[g_section];
+        end = END_DEATH;
+    } else if (g_section == SECTION_OPENING && boss) {
+        end = END_CUTOFF;
+    } else if (g_section == SECTION_MIDBOSS && !boss && g_last_boss) {
+        end = END_CUTOFF;
+    } else if (g_section == SECTION_SECOND && game_frame >= SECOND_CUTOFF) {
+        end = END_CUTOFF;
+    } else if (g_section == SECTION_BOSS && !boss && g_last_boss) {
+        if (g_last_phase_beaten) r->clear = BOSS_BEATEN;
+        end = END_BOSS_DONE;
+    }
+    g_last_state = state;
+    g_last_boss = boss;
+    g_phase = now;
+    out->end = end;
+    return end;
+}
+
+int episode_next_ready(int section, long game_frame, int *next)
+{
+    BYTE *boss = current_boss();
+    Phase p;
+    read_phase(boss, &p);
+    switch (section) {
+    case SECTION_OPENING: *next = SECTION_MIDBOSS; return boss != NULL;
+    case SECTION_MIDBOSS: *next = SECTION_SECOND; return boss == NULL;
+    // The boss section starts once the dialogue is over and the first phase is running.
+    case SECTION_SECOND: *next = SECTION_BOSS; return game_frame >= SECOND_CUTOFF && boss && p.active;
+    default: *next = -1; return 0;
+    }
+}

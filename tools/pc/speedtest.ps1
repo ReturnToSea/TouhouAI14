@@ -1,7 +1,7 @@
 # Speed test with several muted copies of the hooked game, which speed up together.
 #
 #   & tools\pc\speedtest.ps1 -Name NAME -Copies 12 [-Seconds 15] [-Speed no-draw] [-Skip sound]
-#                            [-AiHidden 128] [-LaunchOptions "mute nosound"]
+#                            [-AiHidden 128] [-AiFlags N] [-AiEvery N] [-LaunchOptions "mute nosound"]
 #
 # Each copy goes through the menus straight after launching, because the title screen starts a
 # demo if left alone. They then wait in Stage 1, and all speed up at the same moment. Every copy
@@ -16,6 +16,8 @@ param(
     [string]$Skip = 'sound',
     [int]$AiHidden = 0,
     [int]$AiGrid = 0,
+    [int]$AiFlags = 0,
+    [int]$AiEvery = 0,
     [string]$LaunchOptions = 'mute'
 )
 $ErrorActionPreference = 'Stop'
@@ -29,8 +31,9 @@ Set-Location $repo
 $startAt = [int][double]::Parse((python -c "import time; print(time.time())")) + $Copies * 7 + 35
 $extra = @()
 if ($Skip) { $extra += "--skip $Skip" }
-if ($AiHidden) { $extra += "--ai-hidden $AiHidden --ai-grid $AiGrid" }
+if ($AiHidden) { $extra += "--ai-hidden $AiHidden --ai-grid $AiGrid --ai-flags $AiFlags --ai-every $AiEvery" }
 
+$gamePids = @{}
 for ($n = 1; $n -le $Copies; $n++) {
     $job = "$Name-$n"
     & $desktop -Action start -Job $job -Exe "$repo\native\build\launch.exe" -Cwd $repo `
@@ -42,6 +45,7 @@ for ($n = 1; $n -le $Copies; $n++) {
         if ($line) { $gamePid = $line.Matches[0].Groups[1].Value }
     }
     if (-not $gamePid) { throw "No game pid for $job" }
+    $gamePids[$n] = [int]$gamePid
     $ctlArgs = "tools\pc\th14_control.py --pid $gamePid speedtest --speed $Speed --seconds $Seconds --keys $Keys " +
         "--start-at $startAt $($extra -join ' ') --out $repo\runs\$job\speed.jsonl"
     & $desktop -Action start -Job "ctl-$job" -Exe $python -Cwd $repo -ArgLine $ctlArgs | Out-Null
@@ -63,4 +67,7 @@ for ($n = 1; $n -le $Copies; $n++) {
     '{0}: control {1}, exit {2}' -f "$Name-$n", $status.state, $status.exitCode
     & $desktop -Action stop -Job "ctl-$Name-$n" 2>$null | Out-Null
     & $desktop -Action stop -Job "$Name-$n" 2>$null | Out-Null
+    # The job is the launcher, which can exit before the game does: stop the game by its own pid.
+    $p = Get-Process -Id $gamePids[$n] -ErrorAction SilentlyContinue
+    if ($p -and $p.ProcessName -eq 'th14') { Stop-Process -Id $p.Id -Confirm:$false -ErrorAction SilentlyContinue }
 }

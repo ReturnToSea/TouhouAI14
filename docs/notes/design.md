@@ -99,10 +99,17 @@ Resulting shares: damage about 80% of the reward in the enemy sections and 85-90
 |---|---|---|
 | 1. Opening enemies | boss pointer becomes nonzero | none needed |
 | 2. Midboss | boss pointer back to 0 | none needed; the midboss leaves after its time limit |
-| 3. Second stretch | a set frame before the dialogue | none needed |
+| 3. Second stretch | game frame 5,400, before the dialogue (built: `SECOND_CUTOFF` in `native/episode.c`) | none needed |
 | 4. Boss | boss pointer back to 0 after the last phase | none needed; every phase has a time limit |
 
 Every section also ends at the first death (player state 4). The game itself guarantees each section ends, so no extra time limits are needed.
+
+**Built in `native/episode.c` (2026-12-16)** and checked with full-stage runs: see the log. Details settled while building:
+
+- Damage is masked whenever a boss is present and either invulnerable or between phases. That includes its entrance, so damage to fairies on those frames is masked too (56 points once in a checked run). Small enough to leave.
+- Section 3's cut-off makes it short when the midboss is beaten fast: 546 frames in one run, 1,537 when its first phase timed out.
+- The boss section's episode starts once the dialogue is over and the first phase is running.
+- The +20 for beating the boss is paid when the boss leaves, if its last phase ended by damage rather than by timeout.
 
 **Starts:**
 

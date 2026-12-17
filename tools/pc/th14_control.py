@@ -31,7 +31,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 13
+SHARED_VERSION = 14
 FIELDS = [
     "magic",
     "version",
@@ -90,6 +90,11 @@ FIELDS = [
     "ai_section",
     "ai_dump_frame",
     "ai_dump_done",
+    "ai_playthrough",
+    "ai_decide_every",
+    "ai_episodes",
+    "ai_last_end",
+    "ai_last_return",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -103,6 +108,7 @@ SIGNED_FIELDS = {
     "score",
     "bombs",
     "game_mode",
+    "ai_last_return",
 }
 FIELD_FORMAT = "<I"
 BLOCK_SIZE = len(FIELDS) * struct.calcsize(FIELD_FORMAT)
@@ -278,7 +284,7 @@ def ping(hook):
     )
 
 
-def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, ai_grid):
+def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, ai_grid, ai_flags=0, ai_every=0):
     """Starts a Lunatic Reimu A game, then measures frames per second, once per second.
 
     The player is invincible, so that the measurement doesn't end at game over. Numbers
@@ -289,6 +295,8 @@ def speedtest(hook, speed, seconds, keys, out_path, start_at, skip, ai_hidden, a
     hook.set("input", parse_keys(keys))
     # The AI starts once the menus are done, so that it doesn't press keys in them.
     hook.set("ai_grid", ai_grid)
+    hook.set("ai_flags", ai_flags)
+    hook.set("ai_decide_every", ai_every)
     hook.set("ai_hidden", ai_hidden)
     # Lets several copies speed up at the same moment.
     wait = start_at - time.time() if start_at else 0
@@ -332,9 +340,9 @@ def parse_skips(text):
     return value
 
 
-def start_game(hook, skip=""):
-    """Goes from the title screen into Lunatic Reimu A, with the player invincible."""
-    hook.set("invincible", 1)
+def start_game(hook, skip="", invincible=True):
+    """Goes from the title screen into Lunatic Reimu A, with the player invincible unless told not to."""
+    hook.set("invincible", 1 if invincible else 0)
     hook.set("skip", parse_skips(skip))
     # The title menu ignores keys for a while after launch. Starting the script at frame ~32 made the
     # first Z miss, so the Down presses moved the title cursor to Extra Start. Every run that worked
@@ -472,6 +480,8 @@ def main():
     speed.add_argument("--skip", default="")
     speed.add_argument("--ai-hidden", type=int, default=0)
     speed.add_argument("--ai-grid", type=int, default=0)
+    speed.add_argument("--ai-flags", type=int, default=0, help="OBS_* bits, see native/observe.h")
+    speed.add_argument("--ai-every", type=int, default=0, help="game frames per decision, 0 for 2")
     restart = commands.add_parser("restarts")
     restart.add_argument("--speed", choices=sorted(SPEEDS), required=True)
     restart.add_argument("--count", type=int, default=100)
@@ -523,6 +533,8 @@ def main():
             args.skip,
             args.ai_hidden,
             args.ai_grid,
+            args.ai_flags,
+            args.ai_every,
         )
     else:
         run_script(hook, args.script)

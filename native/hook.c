@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "ai.h"
+#include "episode.h"
 #include "region.h"
 #include "shared.h"
 
@@ -705,11 +706,82 @@ static void dump_inputs(long game_frame)
     CloseHandle(file);
 }
 
+// Rewards log: one row per game frame while an episode runs, next to the log.
+static FILE *g_rewards_file = NULL;
+static int g_episode = 0;       // 1 while an episode runs
+static int g_episode_section = 0;
+static long g_episode_frames = 0;
+static long g_episode_index = 0;
+static double g_episode_return = 0.0;
+
+static void open_rewards(void)
+{
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path) - 1, "%s.rewards", g_log_path);
+    path[sizeof(path) - 1] = 0;
+    g_rewards_file = fopen(path, "w");
+    if (g_rewards_file) {
+        fprintf(g_rewards_file, "episode,section,game_frame,episode_frame,decision,action,events,end,raw_damage,"
+                                "damage,survival,death,power,phase,clear,total\n");
+    }
+}
+
+static void begin_episode(int section, long game_frame)
+{
+    episode_start(section);
+    g_episode = 1;
+    g_episode_section = section;
+    g_episode_frames = 0;
+    g_episode_return = 0.0;
+    g_shared->ai_section = (unsigned long)section;
+    log_line("episode %ld: section %d starts at game frame %ld", g_episode_index, section, game_frame);
+}
+
+// Runs the episode for one game frame: the reward this frame, and what happens at an end.
+static void episode_tick(long game_frame, int decided, unsigned long action)
+{
+    if (!g_episode) {
+        int next;
+        if (episode_next_ready(g_episode_section, game_frame, &next)) {
+            begin_episode(next, game_frame);
+        }
+        return;
+    }
+    RewardFrame r;
+    int end = episode_frame(game_frame, &r);
+    float total = reward_total(&r.parts);
+    g_episode_return += total;
+    if (g_rewards_file) {
+        fprintf(g_rewards_file, "%ld,%ld,%ld,%ld,%d,%lu,%ld,%d,%ld,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+                g_episode_index, r.section, game_frame, g_episode_frames, decided, action, r.events, end,
+                r.raw_damage, r.parts.damage, r.parts.survival, r.parts.death, r.parts.power, r.parts.phase,
+                r.parts.clear, total);
+    }
+    g_episode_frames++;
+    if (end == END_NONE) {
+        return;
+    }
+    log_line("episode %ld: section %d ended at game frame %ld after %ld frames, reason %d, return %.3f",
+             g_episode_index, g_episode_section, game_frame, g_episode_frames, end, g_episode_return);
+    if (g_rewards_file) fflush(g_rewards_file);
+    g_shared->ai_last_end = (unsigned long)end;
+    g_shared->ai_last_return = (long)(g_episode_return * 1000.0);
+    g_shared->ai_episodes++;
+    g_episode_index++;
+    g_episode = 0;
+    if (end == END_DEATH) {
+        // Test mode: carry on in the same section with a new episode.
+        begin_episode(g_episode_section, game_frame);
+    }
+    // A cut-off waits in episode_tick for the next section to be ready.
+}
+
 // Decides on frames where the game advanced, not on the empty frames during loading.
 static void update_ai(unsigned long *input)
 {
     static unsigned long section = 0xFFFFFFFF;
     static long section_start = 0;
+    static long frames_since_decision = 0;
     if (!g_shared->ai_hidden || g_ai_state < 0) {
         return;
     }
@@ -729,12 +801,33 @@ static void update_ai(unsigned long *input)
     long game_frame = game_object ? *(volatile LONG *)(game_object + 0x14) : -1;
     if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
         g_ai_last_game_frame = game_frame;
+        if (g_shared->ai_playthrough && !g_rewards_file) {
+            open_rewards();
+            begin_episode(SECTION_OPENING, game_frame);
+        }
         if (g_shared->ai_section != section) {
             section = g_shared->ai_section;
             section_start = game_frame;
+            frames_since_decision = 0;
         }
-        g_ai_last_input = ai_step((int)section, game_frame - section_start);
-        g_shared->ai_decisions++;
+        // One decision every ai_decide_every game frames (default 2); the action is held between.
+        long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
+        int decided = 0;
+        if (frames_since_decision % every == 0) {
+            g_ai_last_input = ai_step((int)section, game_frame - section_start);
+            g_shared->ai_decisions++;
+            decided = 1;
+        }
+        frames_since_decision++;
+        if (g_shared->ai_playthrough) {
+            episode_tick(game_frame, decided, g_ai_last_input);
+            if (!g_episode) {
+                // Between sections (the boss's entry and dialogue): tap Z to get through. Holding
+                // it doesn't advance the dialogue.
+                *input = (game_frame % 10) ? 0x1 : 0;
+                return;
+            }
+        }
         unsigned long dump_at = g_shared->ai_dump_frame;
         if (dump_at && game_frame >= (long)dump_at && g_shared->ai_dump_done != dump_at) {
             dump_inputs(game_frame);

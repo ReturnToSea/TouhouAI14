@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 13
+#define SHARED_VERSION 14
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -105,6 +105,16 @@ typedef struct {
     // Python changes ai_dump_frame (to the next frame to dump, or 0).
     volatile unsigned long ai_dump_frame;
     volatile unsigned long ai_dump_done;
+    // Episodes. Set by Python before the AI starts: ai_playthrough 1 plays Stage 1 from section 0
+    // and starts each next section's episode itself (a test mode; a death starts a new episode
+    // in the same section). ai_decide_every: game frames per decision, 0 for the agreed 2.
+    volatile unsigned long ai_playthrough;
+    volatile unsigned long ai_decide_every;
+    // Set by the hook: episodes ended, the last one's end reason (END_*), and its summed reward
+    // in thousandths.
+    volatile unsigned long ai_episodes;
+    volatile unsigned long ai_last_end;
+    volatile long ai_last_return;
 } SharedBlock;
 
 // Header of an inputs dump file, followed by the inputs. tools/pc/draw_inputs.py has to match.

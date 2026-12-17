@@ -47,8 +47,10 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Environment and training design agreed** (2026-12-16): [`docs/notes/design.md`](docs/notes/design.md). Decisions every 2 frames; bullets as look-ahead from every bullet + the 64 most threatening + a count of every bullet, all built as settings; an invincible scripted setup pass for section snapshots (fallback for later: set power to a realistic range per section); synchronous updates. The baseline only in v1.0.0; the comparison round of input choices comes in a later version, sized from v1.0.0's learning curves
 - [x] **Observations in C** (2026-12-16, `native/observe.c`): 589 inputs, checked against screenshots and look-ahead recomputed in Python. Lasers, section inputs and boss inputs during a fight still to check
 - [ ] Actions: 8 directions plus stay, focus on/off. Shooting always held. No bomb action exists at all
-- [ ] Rewards: damage dealt (a main component, not a small bonus), a death penalty, a smaller survival reward, stage progress
-- [ ] Episode logic: start at the chosen section with a varied start (see "Starting points" below), end at the first death or on clearing the segment
+- [x] **Rewards** (2026-12-16, `native/episode.c`): the agreed starting sizes; damage checked against the bosses' HP, phase bonuses, timeouts and deaths checked on full-stage runs
+- [x] **Episode ends and decisions every 2 frames** (2026-12-16): ends checked on full-stage runs; a full-stage trace with everything running is identical to one without
+- [ ] Episode starts: section snapshots from the setup pass, the section 1 warm-up, and restoring after each end
+- [ ] Game over crashed the game once at `0x44bec3` while the AI pressed random keys (cause unknown; training never reaches game over)
 - [x] **Boss phases mapped against real memory** (2026-12-16, a probe during a trace): one enemy for the whole fight, pointed to by enemy manager `+0x5c`; each life bar is a non-spell plus a spell card, split by an HP threshold in a phase table at enemy `+0x525c`; a phase also ends when its timer reaches its limit, which sets a flag (`0x1000000` at `+0x5244`) so timeouts can be told apart from clears; **spell cards take exactly 1/7 of the damage** (measured ratio 7.0), so a reward based on HP lost needs correcting, or should use damage dealt instead. Details in the log and `docs/notes/th14-map.md`
 - [x] **Sections decided:** four for Stage 1 (see "Sections" above). The dialogue the old section 2 started after comes before the stage boss, not the midboss
 - [x] **Phases cleared by damage seen** (2026-12-16, `tools/pc/measure_play.py`): a scripted player beat every phase of the midboss (which turned out to have a spell card too) and the boss. Damage counters checked live; player speeds measured (4.5 unfocused, 2.0 focused); damage per section and power at each section start measured. See the log
@@ -65,7 +67,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 - [ ] Trace coverage extended to everything the AI will read (bullet hitbox sizes, boss state, etc.), with other input patterns and deaths allowed
 - [ ] Normal speed compared against full speed across all six stages (only Stage 1 checked so far)
-- [ ] Speed measured with the real inputs in place: look-ahead values, then rewards and learning, added to the current ~104,000 frames/s baseline
+- [x] **Speed with the real inputs** (2026-12-16): 103,302 total real frames/s for 12 copies with everything on and a decision every 2 frames, against 119,699 with no AI; look-ahead costs ~6%, the bullet count nothing measurable. Learning's cost still to measure
 - [ ] Enemy hitbox for player shots found — only needed if damage or look-ahead inputs depend on it
 - [x] **Boss identification, phases and spell-card timing** — see the boss phases item above
 - [ ] Other laser types (infinite, beam, curved) and item type meanings checked — not confirmed either way yet for what appears in Stage 1; check during trace coverage

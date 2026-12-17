@@ -134,6 +134,8 @@ All of these go through the same shared memory block.
 | `native/net.c`, `native/net_test.exe` | The policy and value networks, shared by the hook and a test program built with the same flags. The test program runs them on inputs from a file |
 | `tools/train/net.py`, `tools/train/check_net.py` | The same networks in PyTorch, the weight block writer (layout in `native/net.h`), and the check that C and PyTorch agree. Run with `.venv\Scripts\python` |
 | `native/observe.c` | Builds what the AI sees (layout in `observe.h`); settings through `ai_bullets` and `ai_flags` |
+| `native/episode.c` | Rewards and episode ends, read from game memory. Test mode `ai_playthrough` plays the stage through and writes `<log>.rewards`; `ai_decide_every` sets game frames per decision (default 2) |
+| `tools/pc/check_episodes.py` | Runs the episode test mode and summarises the rewards file |
 | `tools/pc/check_inputs.py`, `tools/pc/draw_inputs.py` | Dump the AI's inputs at chosen frames with screenshots, then draw the inputs onto them for checking |
 | `tools/pc/measure_play.py`, `tools/pc/measure_report.py` | Scripted-player measurements: player speeds, damage counters, damage per section, power |
 | `tools/pc/check_snapshot.py` | Checks a snapshot test trace: every replay against the first pass, and the run as played against a trace without snapshots |

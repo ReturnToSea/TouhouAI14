@@ -19,10 +19,10 @@ cl %FLAGS% launch.c /Febuild\launch.exe /link kernel32.lib
 if errorlevel 1 exit /b 1
 
 rem The networks get the same flags in the hook and in net_test, so the test checks the same code.
-cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c net.c observe.c
+cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c net.c observe.c episode.c
 if errorlevel 1 exit /b 1
 
-cl %FLAGS% /LD hook.c region.c build\ai.obj build\net.obj build\observe.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
+cl %FLAGS% /LD hook.c region.c build\ai.obj build\net.obj build\observe.obj build\episode.obj /Febuild\th14hook.dll /link kernel32.lib ole32.lib
 if errorlevel 1 exit /b 1
 
 cl %FLAGS% net_test.c build\net.obj /Febuild\net_test.exe

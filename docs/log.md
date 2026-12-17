@@ -4,6 +4,34 @@ Newest first.
 
 ## 2026-12-16
 
+### Decisions every 2 frames, rewards and episode ends
+
+`native/episode.c` works out each frame's reward and whether the episode has ended, reading game memory only, with the agreed starting sizes (`docs/notes/design.md`). The hook now decides every `ai_decide_every` game frames (default 2) and holds the action in between. A test mode, `ai_playthrough`, plays Stage 1 straight through: it starts section 1's episode at the start, each next section's episode when it's ready, and a new episode in the same section after a death. Between sections (the boss's entrance and dialogue) it taps Z, since holding Z doesn't advance the dialogue. Every frame's reward goes to `<log>.rewards`, one row per frame. `tools/pc/check_episodes.py` runs it and summarises the file. Shared block version 14.
+
+**Checked, all verified on real runs:**
+
+- **A whole stage, invincible, random weights** (`episodes-check-1`): four episodes, ending where they should. Section 1 ended when the midboss appeared (frame 2,421), section 2 when it left (4,853), section 3 at the 5,400 cut-off, and the boss section when the boss left (12,402), with +20 for beating it. The random player beat every phase, since it was invincible.
+- **Damage adds up to the bosses' HP.** Midboss: counters summed to 16,106, and its phases take 7,000 + 1,300 × 7 = 16,100. Boss: 43,040 rewarded against 43,100 from its four phases (9,800 + 1,500 × 7 + 9,500 + 1,900 × 7); the 2,472 left out fell while the boss was invulnerable or between phases.
+- **Phase bonuses:** working each phase's start back from its bonus lands on the frame the previous phase ended, for all six phases.
+- **Timeouts** (seen in the trace run below): the midboss's first phase timed out at exactly 1,440 frames, gave no bonus (a non-spell), and the midboss left without its spell card, ending the section. The boss's first phase timed out at exactly 2,100 frames.
+- **Deaths** (`episodes-check-2`, invincibility off): three deaths, each ending its episode on the frame of the hit with -34 (section 1), each followed by a new episode.
+- **Decisions every 2 frames:** half the frames are decisions, and the action never changes between them.
+- **Gameplay unchanged:** a full-stage trace (13,000 frames) with the AI, the inputs and the episodes all running was identical to one without. The trace replaces the AI's keys with its own, so this checks that the new code only reads. A first attempt differed from frame 0 because the AI was on before the trace started recording and moved the player; the fixed check turns the AI on once recording starts.
+
+**Speed with the real inputs** (12 copies, `mute nosound`, no drawing, random weights, 20 s each, one run per setting, `tools/pc/speed_switches.ps1`):
+
+| Setting | Total real frames/s (median) | Per copy |
+|---|---|---|
+| No AI | 119,699 | 11,210 |
+| Everything on, a decision every 2 frames | 103,302 | 8,310 |
+| Everything on, a decision every frame | 66,285 | 5,222 |
+| No look-ahead | 109,954 | 9,071 |
+| No count of every bullet | 100,796 | 7,967 |
+
+The inputs are built only on decision frames, so deciding every 2 frames instead of every frame is worth about half again in speed. Everything on costs about 14% against no AI. Look-ahead costs about 6%; the count of every bullet costs nothing measurable (the difference is within one run's noise). A first attempt at these runs was invalid: the speed test's cleanup stopped only the launcher, which had already exited, so copies 3-12 of each run kept running into the next. `speedtest.ps1` now also stops each game by its own pid, and every run after the fix ended with no copies left.
+
+**Found, not fixed:** after the third death, at game over, the game crashed in its own code (`0x44bec3`, reading address `0xc`) while the AI kept pressing random keys. Training never reaches game over, since a death ends the episode and the next starts from a snapshot. Cause **unknown**.
+
 ### Built what the AI sees, checked against screenshots
 
 `native/observe.c` builds the agreed input vector, 589 numbers with the defaults: player (6), section (5), the 64 most threatening bullets (6 each), a count of every bullet by direction and distance band (24), look-ahead (18), the 8 nearest lasers (7 each), the 16 nearest enemies (4 each), the boss (8), and the 8 nearest items (3 each). Bullet count, look-ahead, the summary, ranking by distance and the old density grid are settings (`ai_bullets`, `ai_flags`), so the planned comparison round needs no new code. `ai.c` now only decides; the shared block is at version 13.
