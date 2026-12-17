@@ -118,6 +118,13 @@ Every section also ends at the first death (player state 4). The game itself gua
 - **Variety:** the game's random number state is reseeded from the hook's own random numbers after each restore, so the same snapshot doesn't replay the same bullets. The game does the same thing at a stage start, but this still needs checking with a trace before relying on it.
 - **Snapshot slots:** 16 per copy, of which 12 are used (4 per section for sections 2 to 4).
 
+**Decided 2026-12-16, for building:**
+
+- **Section 1 also starts from snapshots** saved at the stage start during the setup pass, then the 0-60 frame warm-up. A restore takes about 1.5 ms against about 35 ms for a restart. Evaluation still starts section 1 from a true restart.
+- **The setup pass is played by the random AI with invincibility on**, using the play-through test mode, which reached every section and beat every phase in its first run (power about 1.8 at the boss, against 1.9-2.4 for the scripted tracking player). Each copy uses its own seed. 4 snapshots per section, at 0, 20, 40 and 60 frames after the section starts: all 16 slots. Invincibility becomes reversible (the patch puts the original byte back) and is off for every recorded step.
+- **3 copies per section, fixed**, for the first runs. Shifting copies toward the hardest section comes later, from clear rates. (Replaces the rotation below for now.)
+- **The episode loop runs in the hook:** end, restore a random snapshot of the copy's section, reseed the gameplay random number (`0x4db510`), warm up (section 1 only), start. No round trip to Python.
+
 **Which section a copy plays:** switching to a different snapshot costs a full 20-25 ms copy, while restoring the same one again costs about 1.5 ms. So each copy stays on one section for a block of about 50 episodes before switching, picking a random snapshot within its section each episode (only the pages that differ get copied, so this stays cheap; to measure). To start with, every section gets an equal share of copies. Later, weight toward the sections with the lowest clear rate.
 
 ## 5. Moving data between the hook and Python
