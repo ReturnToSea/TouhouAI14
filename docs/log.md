@@ -4,6 +4,43 @@ Newest first.
 
 ## 2026-12-16
 
+### Evaluation against the baselines
+
+`tools/train/evaluate.py` scores a checkpoint against three baselines, on starting points training never sees.
+
+**How it works:**
+- For each seed (1001, 1002 and 1003; training copies use random seeds), it launches one copy per section. Each copy plays its own setup pass, so its snapshots are new to the network.
+- Then it plays every policy in turn on that copy, 100 episodes each. Before each policy, a restart request makes the hook start the same sequence of episode starts again. **Verified:** all five policies got identical snapshot slots and bullet seeds, in the same order.
+- Section 1 starts at the stage start with no warm-up, as a real run would.
+- The checkpoint's weights go in their own shared block (`Local\TouhouAI14_weights_<tag>`), so training carries on beside it.
+
+**Policies** (new hook setting `ai_policy`; shared block version 22):
+- greedy: the network's most likely action;
+- sample: the network as in training;
+- random: uniform over the 18 actions;
+- still: shooting, no movement;
+- dodge: the action whose look-ahead input stays clear longest, with ties going to standing still.
+
+**Gameplay unchanged:** a 13,000-frame trace with the new hook was identical to the reference.
+
+**Building while copies run:** `native/build.bat` takes an output folder (for example `build-next`), and the tools launch `native/$TH14_BUILD` or `--build`, because running copies keep `native/build` locked. **To do before training restarts:** rebuild into `native/build`, since the Python tools now expect version 22.
+
+**Result, checkpoint update 809** (about 25 minutes of training). Means over 3 seeds × 100 episodes. "Clear" is reaching the section's end alive, or beating the boss in section 4.
+
+| Section | greedy clear | greedy return | best baseline clear | best baseline return |
+|---|---|---|---|---|
+| 1. Opening enemies | **92%** | **129.0** | dodge 71% | dodge 99.2 |
+| 2. Midboss | 96% | **173.5** | **dodge 100%** | dodge 32.6 |
+| 3. Second stretch | 100% | **19.4** | dodge 100% | dodge 12.2 |
+| 4. Boss | **97%** | **482.2** | dodge 16% | dodge 305.6 |
+
+- Random and standing still never cleared sections 1, 2 or 4.
+- The network's most likely action beats sampling everywhere (for example a 92% against 79% clear rate in section 1), as expected once exploration is off.
+- **The dodger is a strong survivor.** It cleared the midboss every time and died in only 1% of boss episodes, but it deals little damage: the boss times out of its spell cards, and it beat the boss in only 16% of episodes. On the midboss it beats the network's clear rate (100% against 96%) while dealing a fifth of the damage.
+- **Section 3 is too short to tell policies apart:** 283 frames on average. The network and the dodger both clear it every time, and even random clears 63%.
+
+**Against the v1.0.0 bar** ("clearly beats all three baselines in every section"): the network beats every baseline on return in every section, and on clear rate in sections 1 and 4. It doesn't on clear rate in section 2 (96% against the dodger's 100%) or section 3 (tied at 100%). **Open:** whether the bar should be measured by return, the training objective (survival, damage and phases together), or by clear rate.
+
 ### A lost graphics device paused every copy
 
 **What happened:**

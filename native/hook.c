@@ -846,7 +846,14 @@ static unsigned long g_weights_loaded = 0; // the update loaded, 0 for the start
 static const BYTE *weights_block(void)
 {
     if (!g_weights) {
-        HANDLE mapping = OpenFileMappingA(FILE_MAP_READ, FALSE, WEIGHTS_NAME);
+        char name[64];
+        if (g_shared->ai_weights_tag) {
+            _snprintf(name, sizeof(name), "%s_%lu", WEIGHTS_NAME, g_shared->ai_weights_tag);
+        } else {
+            _snprintf(name, sizeof(name), "%s", WEIGHTS_NAME);
+        }
+        name[sizeof(name) - 1] = 0;
+        HANDLE mapping = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
         if (mapping) {
             g_weights = (const BYTE *)MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
         }
@@ -908,9 +915,16 @@ static unsigned int hook_random(void)
 }
 
 // Restores a random snapshot of the section, reseeds the game, and picks the warm-up.
+static int g_policy = POLICY_SAMPLE; // the policy playing, taken up at the start and at restarts
+static unsigned long g_restart_seen = 0;
+
 static int train_restore(int section)
 {
+    int eval_start = g_shared->ai_eval && section == SECTION_OPENING;
     g_train_slot = section * 4 + (int)(hook_random() % 4);
+    if (eval_start) {
+        g_train_slot = section * 4; // the stage start
+    }
     if (!snapshot_restore(g_train_slot, 0, &g_train_restore)) {
         log_line("episode loop: restore of slot %d FAILED, stopping", g_train_slot);
         return 0;
@@ -918,6 +932,9 @@ static int train_restore(int section)
     g_train_seed = hook_random() & 0xFFFF;
     *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
     g_train_warmup_length = section == SECTION_OPENING ? (long)(hook_random() % 61) : 0;
+    if (eval_start) {
+        g_train_warmup_length = 0;
+    }
     g_train_warmup = g_train_warmup_length;
     g_train_section_start = g_shared->setup_frame[section * 4];
     g_train_restored_lives = READ_INT(ADDR_LIVES);
@@ -937,15 +954,30 @@ static void train_frame(long game_frame, unsigned long *input)
         if (g_episodes_file) {
             fprintf(g_episodes_file, "episode,section,slot,seed,warmup,start_frame,frames,decisions,end,return,"
                                      "damage,survival,death,power,phase,clear,restore_us,restore_pages,restore_full,"
-                                     "lives_start,state_start,lives_end,state_end,missed\n");
+                                     "lives_start,state_start,lives_end,state_end,missed,policy\n");
         }
         g_hook_random = g_shared->ai_seed ? g_shared->ai_seed : (GetCurrentProcessId() * 2654435761u) ^ GetTickCount();
         if (!g_hook_random) g_hook_random = 1;
         ai_seed(hook_random());
+        g_policy = (int)g_shared->ai_policy;
+        g_restart_seen = g_shared->ai_restart;
+        g_shared->ai_restart_done = g_restart_seen;
         load_new_weights();
         ai_buffer_reset();
         log_line("episode loop: section %d, seed %lu, weights update %lu", section, g_shared->ai_seed,
                  g_weights_loaded);
+    }
+    if (g_shared->ai_restart != g_restart_seen) {
+        // Evaluation: drop the episode in progress (it's never written) and start the same
+        // sequence of starts again, with the policy now asked for.
+        g_restart_seen = g_shared->ai_restart;
+        g_hook_random = g_shared->ai_seed ? g_shared->ai_seed : 1;
+        ai_seed(hook_random());
+        g_policy = (int)g_shared->ai_policy;
+        g_episode = 0;
+        g_train_need_restore = 1;
+        log_line("episode loop: restarted with policy %d, seed %lu", g_policy, g_shared->ai_seed);
+        g_shared->ai_restart_done = g_restart_seen;
     }
     if (g_train_need_restore) {
         if (!train_restore(section)) {
@@ -1001,7 +1033,7 @@ static void train_frame(long game_frame, unsigned long *input)
         if (g_shared->ai_sync && ai_buffer_full()) {
             wait_for_weights(section, game_frame - g_train_section_start);
         }
-        g_ai_last_input = ai_step(section, game_frame - g_train_section_start, g_train_index);
+        g_ai_last_input = ai_step(section, game_frame - g_train_section_start, g_train_index, g_policy);
         g_shared->ai_decisions++;
         g_train_decisions++;
     }
@@ -1041,12 +1073,12 @@ static void train_frame(long game_frame, unsigned long *input)
     }
     ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
     if (g_episodes_file) {
-        fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d\n",
+        fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d,%d\n",
                 g_train_index, section, g_train_slot, g_train_seed, g_train_warmup_length, g_train_start_frame,
                 g_episode_frames, g_train_decisions, end, g_episode_return, g_train_sum.damage, g_train_sum.survival,
                 g_train_sum.death, g_train_sum.power, g_train_sum.phase, g_train_sum.clear, g_train_restore.micros,
                 g_train_restore.pages, g_train_restore.full, g_train_lives_start, g_train_state_start, lives, state,
-                missed);
+                missed, g_policy);
         fflush(g_episodes_file); // keeps the file current for anyone reading a run
     }
     g_train_index++;
@@ -1104,7 +1136,7 @@ static void update_ai(unsigned long *input)
         long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
         int decided = 0;
         if (frames_since_decision % every == 0) {
-            g_ai_last_input = ai_step((int)section, game_frame - section_start, g_episode_index);
+            g_ai_last_input = ai_step((int)section, game_frame - section_start, g_episode_index, POLICY_SAMPLE);
             g_shared->ai_decisions++;
             decided = 1;
         }

@@ -31,7 +31,7 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 21
+SHARED_VERSION = 22
 SNAP_TAKE = 1  # shared.h SNAP_*
 SNAP_RESTORE = 2
 FIELDS = [
@@ -117,6 +117,11 @@ FIELDS = [
     "pause_blocked",
     "device_resets",
     "test_device_reset",
+    "ai_policy",
+    "ai_restart",
+    "ai_restart_done",
+    "ai_eval",
+    "ai_weights_tag",
 ]
 SIGNED_FIELDS = {
     "difficulty",

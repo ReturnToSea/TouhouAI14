@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 21
+#define SHARED_VERSION 22
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -159,7 +159,25 @@ typedef struct {
     // Set by Python, for testing: the device's next N checks report "lost, needs reset", so the
     // game runs its own full reset path. Counts down.
     volatile unsigned long test_device_reset;
+    // Evaluation (tools/train/evaluate.py). ai_policy is the policy to play (POLICY_*); the episode
+    // loop takes it up at the start and at each restart request. Changing ai_restart drops the
+    // current episode, reseeds the episode-start random numbers from ai_seed and takes up
+    // ai_policy, so every policy faces the same starts; the hook copies it to ai_restart_done.
+    volatile unsigned long ai_policy;
+    volatile unsigned long ai_restart;
+    volatile unsigned long ai_restart_done;
+    // 1: section 1 starts at the stage start (its first snapshot) with no warm-up, as a real run.
+    volatile unsigned long ai_eval;
+    // Set before the AI starts: 0 reads the training weights (WEIGHTS_NAME); otherwise the block
+    // WEIGHTS_NAME "_<tag>", so an evaluation copy can play a checkpoint while training goes on.
+    volatile unsigned long ai_weights_tag;
 } SharedBlock;
+
+#define POLICY_SAMPLE 0 // the network, sampling its action (training)
+#define POLICY_GREEDY 1 // the network's most likely action
+#define POLICY_RANDOM 2 // uniform over the 18 actions
+#define POLICY_STILL 3  // no movement, unfocused, shooting
+#define POLICY_DODGE 4  // the action whose look-ahead stays clear longest; ties to the first
 
 // Step buffer, one per game copy: shared memory "Local\TouhouAI14_<pid>_steps", made by the hook
 // when the AI starts. A 64-byte header, then `capacity` steps of `step_bytes` each: a StepRecord,

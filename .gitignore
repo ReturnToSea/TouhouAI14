@@ -18,5 +18,6 @@ site/
 
 # Native build output
 native/build/
+native/build-*/
 .venv/
 __pycache__/

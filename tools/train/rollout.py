@@ -75,9 +75,11 @@ class Steps:
 class Weights:
     """The weights block every copy reads. Made here; it lasts as long as this object."""
 
-    def __init__(self, model):
+    def __init__(self, model, tag=0):
+        """tag 0 is the block training copies read; another tag makes WEIGHTS_NAME_<tag>, which only
+        copies with that ai_weights_tag read (evaluation)."""
         self.size = len(weight_block(model))
-        self.memory = mmap.mmap(-1, self.size, tagname=WEIGHTS_NAME)
+        self.memory = mmap.mmap(-1, self.size, tagname=WEIGHTS_NAME if not tag else f"{WEIGHTS_NAME}_{tag}")
         self.update = 0
 
     def publish(self, model, update):

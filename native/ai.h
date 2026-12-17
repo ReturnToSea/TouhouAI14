@@ -11,7 +11,7 @@
 int ai_init(int hidden, int bullets, unsigned flags);
 
 // Builds what the AI sees, runs the networks, stores the step, and returns the keys to press.
-unsigned long ai_step(int section, long section_frames, long episode);
+unsigned long ai_step(int section, long section_frames, long episode, int policy);
 
 // The shared step buffer (layout in shared.h). A full buffer starts over at the next ai_step,
 // unless the caller waits for new weights and calls ai_buffer_reset first.

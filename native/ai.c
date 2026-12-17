@@ -177,7 +177,29 @@ const float *ai_last_inputs(ObsInfo *info)
     return g_last_inputs;
 }
 
-unsigned long ai_step(int section, long section_frames, long episode)
+// The action a policy other than sampling picks. log_probability is left at 0 for these.
+static int pick_action(int policy, const float *logits, const float *inputs)
+{
+    int best = 0;
+    if (policy == POLICY_GREEDY) {
+        for (int a = 1; a < ACTIONS; a++) {
+            if (logits[a] > logits[best]) best = a;
+        }
+    } else if (policy == POLICY_RANDOM) {
+        best = (int)(random_unit() * ACTIONS);
+        if (best >= ACTIONS) best = ACTIONS - 1;
+    } else if (policy == POLICY_DODGE) {
+        // The look-ahead: for each action, the first frame holding it would touch something, as a
+        // fraction of the horizon (1 = nothing). Ties go to the lowest action: staying still first.
+        const float *ahead = inputs + g_layout.lookahead;
+        for (int a = 1; a < ACTIONS; a++) {
+            if (ahead[a] > ahead[best]) best = a;
+        }
+    }
+    return best; // POLICY_STILL: action 0
+}
+
+unsigned long ai_step(int section, long section_frames, long episode, int policy)
 {
     static const unsigned long DIRECTIONS[9] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
 
@@ -194,7 +216,12 @@ unsigned long ai_step(int section, long section_frames, long episode)
     g_last_inputs = inputs;
     net_run(&g_actor, inputs, logits, g_scratch);
     net_run(&g_critic, inputs, &header->value, g_scratch);
-    header->action = net_sample(logits, ACTIONS, random_unit(), &header->log_probability);
+    if (policy == POLICY_SAMPLE) {
+        header->action = net_sample(logits, ACTIONS, random_unit(), &header->log_probability);
+    } else {
+        header->action = pick_action(policy, logits, inputs);
+        header->log_probability = 0.0f;
+    }
     header->reward = 0.0f;
     header->end = 0;
     header->end_value = 0.0f;

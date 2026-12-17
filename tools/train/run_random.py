@@ -17,6 +17,7 @@ Stops every copy it started when it ends, and if a copy dies or stalls, records 
 import argparse
 import copy
 import json
+import os
 import re
 import subprocess
 import sys
@@ -44,12 +45,16 @@ def desktop(*args):
                           capture_output=True, text=True).stdout
 
 
+# Which build to launch: native/build, or native/$TH14_BUILD (a build made while copies run).
+BUILD = REPO / "native" / os.environ.get("TH14_BUILD", "build")
+
+
 def launch(job):
     if (REPO / "runs" / job).exists():
         # desktop.ps1 refuses an existing job, and the old stdout.log would give a stale pid.
         raise RuntimeError(f"job folder already exists: {job}")
-    desktop("-Action", "start", "-Job", job, "-Exe", str(REPO / "native" / "build" / "launch.exe"), "-Cwd", str(REPO),
-            "-ArgLine", f'"{GAME}" "{REPO / "native" / "build" / "th14hook.dll"}" "{REPO / "runs" / job / "hook.log"}" '
+    desktop("-Action", "start", "-Job", job, "-Exe", str(BUILD / "launch.exe"), "-Cwd", str(REPO),
+            "-ArgLine", f'"{GAME}" "{BUILD / "th14hook.dll"}" "{REPO / "runs" / job / "hook.log"}" '
             "mute nosound")
     log = REPO / "runs" / job / "stdout.log"
     for _ in range(100):

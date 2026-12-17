@@ -189,7 +189,22 @@ A standard reset and step interface in Python.
 
 ## Phase 5: climb the game
 
-Each step starts from the last good policy.
+**Decided (2026-12-16): all stages at once, after one check per stage.** This replaces climbing stage by stage from the last policy, which was the earlier plan.
+
+1. Finish Stage 1 (v1.0.0).
+2. Map the sections of Stages 2 to 6, as was done for Stage 1: when the midboss and boss appear, where each dialogue starts, and the cut-offs before them. Check that the setup pass reaches each one.
+3. **One run from scratch per stage**, about an hour each, with the same settings, each evaluated against the baselines. This shows whether each stage can be learned at all, isolates its problems (a missing input, a mechanic the inputs don't show, a reward that doesn't fit), and gives each stage a reference result.
+4. Adjust whatever those runs show.
+5. **One combined run over every section of the game**, with more copies on the weakest sections. It starts fresh if the network's size or inputs change, or from the best network so far if they don't. Later stages start with realistic power and lives, set at the section start (the agreed fallback), because a network that can't clear earlier stages yet can't supply its own snapshots for later ones.
+6. **Full-run tests** go into evaluation: play from the start of Stage 1 with no restores, record where it dies and with how many lives it reaches each stage, and send more training to the sections that end runs.
+
+**Why:** a combined run is simpler (nothing to forget, as every section stays in the mix) and its variety tends to give more general skills. Six stages will probably need the 256-unit network or new inputs anyway, which means a fresh start regardless. The per-stage runs keep the one advantage of climbing: problems show up in isolation.
+
+**Inputs:** the section part of the inputs has 4 slots, one per Stage 1 section (`native/observe.c`). Going from the Stage 1 network to more stages means widening it: copy every existing weight and start the new slots' weights at zero, so the network starts out behaving exactly as before. Left as is for now, rather than laid out for the whole game, so the current run doesn't need restarting.
+
+**Each copy holds at most 8 snapshots** (about 103 MB each in a 32-bit process). With 24 or more sections, copies take turns on sections in blocks, and a switch costs one full restore (about 30 ms).
+
+The earlier climbing plan, kept for reference: each step started from the last good policy.
 
 | Step | Segment | Bar |
 |---|---|---|
