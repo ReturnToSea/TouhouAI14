@@ -45,6 +45,9 @@ def desktop(*args):
 
 
 def launch(job):
+    if (REPO / "runs" / job).exists():
+        # desktop.ps1 refuses an existing job, and the old stdout.log would give a stale pid.
+        raise RuntimeError(f"job folder already exists: {job}")
     desktop("-Action", "start", "-Job", job, "-Exe", str(REPO / "native" / "build" / "launch.exe"), "-Cwd", str(REPO),
             "-ArgLine", f'"{GAME}" "{REPO / "native" / "build" / "th14hook.dll"}" "{REPO / "runs" / job / "hook.log"}" '
             "mute nosound")

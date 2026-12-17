@@ -1,0 +1,321 @@
+"""PPO training on the real game: 12 copies (3 per section), synchronous rounds, no time limit.
+
+    .venv\\Scripts\\python tools/train/train.py --name NAME [--resume] [--copies 12]
+
+Start it as a desktop.ps1 job so it outlives the terminal. It runs until runs/NAME/stop exists,
+then saves a checkpoint and stops every copy it started. --resume carries on from
+runs/NAME/checkpoints/latest.pt (networks, optimizer, update count): the copies are new, and redo
+their setup passes. Settings and their reasons are in docs/notes/design.md.
+
+Each round: wait for every copy's step buffer to fill, work out advantages (GAE, with the value at
+cut-offs and at the end of each buffer), normalize them per section, run the PPO update on the
+GPU, and publish the new weights. A copy that dies or stalls is dropped and recorded; the run
+carries on with the rest.
+
+Writes to runs/NAME/: status.json (rewritten as it goes), rounds.jsonl (one line per round:
+timings, losses, and per-section episode stats from the copies' own episode files), events.jsonl
+(dropped copies, checkpoints, stops), copies.json, and checkpoints/.
+"""
+
+import argparse
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from net import PolicyValue  # noqa: E402
+from rollout import END_CUTOFF, END_NONE, Steps, Weights  # noqa: E402
+from run_random import REPO, Run, alive, check, launch, setup_copy, stop  # noqa: E402
+
+SETTINGS = {
+    "gamma": 0.995,          # per decision (design.md)
+    "lam": 0.95,
+    "reward_scale": 0.01,    # the critic learns returns / 100
+    "lr": 3e-4,
+    "clip": 0.2,
+    "epochs": 4,
+    "minibatch": 8192,
+    "entropy": 0.01,
+    "value_weight": 0.5,
+    "max_grad_norm": 0.5,
+    "hidden": 128,
+    "checkpoint_minutes": 5,
+    "keep_checkpoint_minutes": 30,
+}
+
+
+def advantages(records, tail_value, gamma, lam, scale):
+    """GAE over one copy's buffer, in order. Deaths and boss ends are terminal; a cut-off continues
+    with the value of the state reached (end_value); the buffer's last step with the tail value."""
+    n = len(records)
+    reward = records["reward"].astype(np.float64) * scale
+    value = records["value"].astype(np.float64)
+    end = records["end"]
+    adv = np.zeros(n)
+    running = 0.0
+    for t in range(n - 1, -1, -1):
+        if end[t] == END_NONE:
+            next_value = value[t + 1] if t + 1 < n else tail_value
+            delta = reward[t] + gamma * next_value - value[t]
+            running = delta + gamma * lam * running
+        else:
+            next_value = records["end_value"][t] if end[t] == END_CUTOFF else 0.0
+            running = reward[t] + gamma * next_value - value[t]
+        adv[t] = running
+    return adv, adv + value
+
+
+class EpisodeTail:
+    """Reads the episodes a copy's hook has written since the last call."""
+
+    def __init__(self, path):
+        self.path, self.offset, self.header = path, 0, None
+
+    def new(self):
+        if not self.path.exists():
+            return []
+        with open(self.path, "rb") as f:
+            f.seek(self.offset)
+            data = f.read()
+        cut = data.rfind(b"\n") + 1  # complete lines only; the rest is still being written
+        self.offset += cut
+        complete = data[:cut].decode(errors="replace").split("\n")[:-1]
+        rows = []
+        for line in complete:
+            fields = line.strip().split(",")
+            if self.header is None:
+                self.header = fields
+                continue
+            if len(fields) == len(self.header):
+                rows.append(dict(zip(self.header, fields)))
+        return rows
+
+
+def section_stats(rows):
+    if not rows:
+        return {"episodes": 0}
+    f = lambda k: np.array([float(r[k]) for r in rows])  # noqa: E731
+    end = f("end")
+    return {
+        "episodes": len(rows),
+        "return": round(float(f("return").mean()), 2),
+        "frames": round(float(f("frames").mean()), 1),
+        "damage": round(float(f("damage").mean()), 2),
+        "phase_bonus": round(float(f("phase").mean()), 3),
+        "deaths": int((end == 1).sum()),
+        "cutoffs": int((end == 2).sum()),
+        "boss_done": int((end == 3).sum()),
+        "boss_beaten": int((f("clear") > 0).sum()),
+    }
+
+
+def ppo_update(model, optimizer, batch, s, device):
+    inputs = torch.from_numpy(batch["inputs"]).to(device)
+    actions = torch.from_numpy(batch["action"]).long().to(device)
+    old_logp = torch.from_numpy(batch["log_probability"]).to(device)
+    adv = torch.from_numpy(batch["adv"]).float().to(device)
+    returns = torch.from_numpy(batch["returns"]).float().to(device)
+    n = len(actions)
+    stats = {"policy_loss": [], "value_loss": [], "entropy": [], "kl": [], "clipped": []}
+    for _ in range(s["epochs"]):
+        order = torch.randperm(n, device=device)
+        for start in range(0, n, s["minibatch"]):
+            i = order[start:start + s["minibatch"]]
+            logits, value = model(inputs[i])
+            dist = torch.distributions.Categorical(logits=logits)
+            logp = dist.log_prob(actions[i])
+            ratio = torch.exp(logp - old_logp[i])
+            a = adv[i]
+            policy_loss = -torch.min(ratio * a, torch.clamp(ratio, 1 - s["clip"], 1 + s["clip"]) * a).mean()
+            value_loss = 0.5 * ((value - returns[i]) ** 2).mean()
+            entropy = dist.entropy().mean()
+            loss = policy_loss + s["value_weight"] * value_loss - s["entropy"] * entropy
+            optimizer.zero_grad()
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), s["max_grad_norm"])
+            optimizer.step()
+            with torch.no_grad():
+                stats["policy_loss"].append(policy_loss.item())
+                stats["value_loss"].append(value_loss.item())
+                stats["entropy"].append(entropy.item())
+                stats["kl"].append((old_logp[i] - logp).mean().item())
+                stats["clipped"].append(((ratio - 1).abs() > s["clip"]).float().mean().item())
+    out = {k: round(float(np.mean(v)), 5) for k, v in stats.items()}
+    with torch.no_grad():
+        values = torch.cat([model(inputs[j:j + 16384])[1] for j in range(0, n, 16384)])
+        out["explained_variance"] = round(float(1 - torch.var(returns - values) / (torch.var(returns) + 1e-8)), 4)
+    return out
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--copies", type=int, default=12)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--seed", type=int, default=0)
+    args = parser.parse_args()
+    s = SETTINGS
+    run = Run(args.name)
+    checkpoints = run.dir / "checkpoints"
+    checkpoints.mkdir(exist_ok=True)
+    stop_file = run.dir / "stop"
+    if stop_file.exists():
+        stop_file.unlink()
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+
+    def event(**values):
+        values["time"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        with open(run.dir / "events.jsonl", "a") as f:
+            f.write(json.dumps(values) + "\n")
+
+    copies, launched = [], []
+    model = optimizer = None
+    update = 0
+    totals = {"steps": 0, "episodes": 0, "rounds": 0}
+    try:
+        run.set(phase="launching", settings=s, device=device, error=None, th14_left=None)
+        session = time.strftime("%m%d-%H%M%S")  # new copy names each start, so a resume never reuses a job
+        for n in range(args.copies):
+            job = f"{args.name}-{session}-c{n + 1}"
+            copies.append({"job": job, "section": n % 4 + 1, "pid": launch(job)})
+            launched.append(copies[-1])
+            time.sleep(1)
+        (run.dir / "copies.json").write_text(json.dumps([{k: c[k] for k in ("job", "pid", "section")} for c in copies],
+                                                         indent=1))
+        run.set(phase="setup")
+        errors = []
+        weights_ready = threading.Event()
+        threads = [threading.Thread(target=setup_copy, args=(c, weights_ready, errors)) for c in copies]
+        for t in threads:
+            t.start()
+        deadline = time.monotonic() + 180
+        while True:
+            try:
+                first = Steps(copies[0]["pid"])
+                break
+            except (RuntimeError, OSError, ValueError):
+                if time.monotonic() > deadline:
+                    raise RuntimeError("no step buffer from the first copy")
+                time.sleep(0.2)
+        torch.manual_seed(args.seed)
+        model = PolicyValue(first.inputs, s["hidden"]).to(device)
+        optimizer = torch.optim.Adam(model.parameters(), lr=s["lr"], eps=1e-5)
+        if args.resume:
+            saved = torch.load(checkpoints / "latest.pt", map_location=device)
+            model.load_state_dict(saved["model"])
+            optimizer.load_state_dict(saved["optimizer"])
+            update, totals = saved["update"], saved["totals"]
+            event(kind="resumed", update=update)
+        weights = Weights(model)
+        update += 1
+        weights.publish(model, update)
+        weights_ready.set()
+        for t in threads:
+            t.join()
+        for e in errors:
+            event(kind="setup failed", detail=e)
+        copies = [c for c in copies if "hook" in c and not any(e.startswith(c["job"] + ":") for e in errors)]
+        for c in copies:
+            c["steps"] = Steps(c["pid"])
+            c["episodes"] = EpisodeTail(REPO / "runs" / c["job"] / "hook.log.episodes")
+        run.set(phase="running", copies_alive=len(copies))
+        started = last_checkpoint = last_kept = time.monotonic()
+        last = started
+
+        def save(tag="latest"):
+            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
+                        "totals": totals, "settings": s}, checkpoints / f"{tag}.pt")
+
+        while not stop_file.exists() and copies:
+            # Every live copy's buffer, full with this round's weights.
+            filled = {}
+            deadline = time.monotonic() + 120
+            while len(filled) < len(copies):
+                for c in copies:
+                    if c["job"] not in filled and c["steps"].full() and c["steps"].header()["update"] == update:
+                        filled[c["job"]] = time.monotonic()
+                if len(filled) < len(copies) and time.monotonic() > deadline:
+                    for c in [c for c in copies if c["job"] not in filled]:
+                        event(kind="copy dropped", job=c["job"], section=c["section"], alive=alive(c["pid"]),
+                              update=update)
+                        stop(c["job"], c["pid"])
+                    copies = [c for c in copies if c["job"] in filled]
+                    break
+                time.sleep(0.002)
+            if not copies:
+                break
+            all_full = time.monotonic()
+            parts, problems = [], {}
+            for c in copies:
+                records, header = c["steps"].take()
+                p = check(records)
+                if p:
+                    problems[c["job"]] = p
+                adv, ret = advantages(records, header["tail_value"], s["gamma"], s["lam"], s["reward_scale"])
+                parts.append((records, adv, ret))
+            batch = {k: np.concatenate([p[0][k] for p in parts]) for k in ("inputs", "action", "log_probability",
+                                                                              "section")}
+            batch["adv"] = np.concatenate([p[1] for p in parts])
+            batch["returns"] = np.concatenate([p[2] for p in parts])
+            for sec in np.unique(batch["section"]):
+                m = batch["section"] == sec
+                batch["adv"][m] = (batch["adv"][m] - batch["adv"][m].mean()) / (batch["adv"][m].std() + 1e-8)
+            gathered = time.monotonic()
+            losses = ppo_update(model, optimizer, batch, s, device)
+            trained = time.monotonic()
+            update += 1
+            weights.publish(model, update)
+            published = time.monotonic()
+            per_section = {}
+            for c in copies:
+                per_section.setdefault(c["section"], []).extend(c["episodes"].new())
+            sections = {str(k): section_stats(v) for k, v in sorted(per_section.items())}
+            totals["steps"] += len(batch["action"])
+            totals["episodes"] += sum(v["episodes"] for v in sections.values())
+            totals["rounds"] += 1
+            row = {"update": update - 1, "time": time.strftime("%H:%M:%S"),
+                   "collect_s": round(all_full - last, 3), "gather_s": round(gathered - all_full, 3),
+                   "train_s": round(trained - gathered, 3), "copies": len(copies),
+                   "steps": len(batch["action"]), **losses, "sections": sections, "problems": problems}
+            run.round(row)
+            last = published
+            now = time.monotonic()
+            if now - last_checkpoint > s["checkpoint_minutes"] * 60:
+                save()
+                last_checkpoint = now
+                if now - last_kept > s["keep_checkpoint_minutes"] * 60:
+                    save(f"update-{update - 1}")
+                    last_kept = now
+                event(kind="checkpoint", update=update - 1)
+            run.set(update=update - 1, totals=totals, copies_alive=len(copies),
+                    elapsed_min=round((now - started) / 60, 1), last=row)
+        save()
+        event(kind="stopped", update=update - 1, reason="stop file" if stop_file.exists() else "no copies left")
+        run.set(phase="stopped")
+    except Exception as e:  # noqa: BLE001 - recorded in status
+        if model is not None and optimizer is not None and update > 1:
+            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
+                        "totals": totals, "settings": s}, checkpoints / "latest.pt")
+        run.set(phase="failed", error=repr(e))
+        event(kind="failed", error=repr(e))
+        raise
+    finally:
+        for c in launched:
+            if "hook" in c:
+                try:
+                    c["hook"].set("ai_sync", 0)
+                except Exception:  # noqa: BLE001
+                    pass
+        for c in launched:
+            stop(c["job"], c["pid"])
+        run.set(th14_left=sum(alive(c["pid"]) for c in launched))
+
+
+if __name__ == "__main__":
+    main()

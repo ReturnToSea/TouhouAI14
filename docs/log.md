@@ -4,6 +4,41 @@ Newest first.
 
 ## 2026-12-16
 
+### PPO training, first trial
+
+`tools/train/train.py` is the PPO loop, built on the random-policy run. It has no time limit: it runs until a `stop` file appears in `runs/NAME/`, then saves a checkpoint and stops every copy it started. `--resume` carries on from `checkpoints/latest.pt` (networks, optimizer, update count). A checkpoint is saved every 5 minutes, and a kept copy every 30. A copy that dies or stalls for 120 s is dropped and recorded in `events.jsonl`, and the run carries on without it.
+
+**Settings** (standard PPO values; design decisions are in `design.md`):
+- discount 0.995 per decision, GAE λ 0.95;
+- the critic learns returns divided by 100;
+- advantages normalized per section;
+- Adam, learning rate 3e-4;
+- clip 0.2, 4 passes in batches of 8,192;
+- entropy 0.01, value weight 0.5, gradients capped at 0.5.
+
+Deaths and boss ends are terminal; a cut-off continues with the value of the state reached; the end of each buffer continues with the hook's tail value. The advantage function was checked by hand on a small made-up buffer.
+
+**Verified, 4 minutes and 157 updates, 12 copies (3 per section):**
+- **Timing:** a GPU update takes about 0.12 s and gathering the buffers about 0.16 s. A round takes about 1.2 s of play, so the copies wait about 0.3 s of every 1.5 s.
+- **Health:** no problems in any buffer. Entropy fell from 2.88 (uniform over 18 actions) to 2.33. The critic's explained variance rose from 0.42 to 0.93. The policy moved a steady KL of about 0.004-0.006 per update, with about 5% of steps clipped.
+
+**Training numbers, first 10 rounds vs. last 20** (exploration on; not yet an evaluation):
+
+| Section | Return | Frames per episode | Damage | Ending in death |
+|---|---|---|---|---|
+| 1. Opening enemies | -18.6 → 37.2 | 162 → 1,192 | 13.8 → 55.8 | 100% → 90% |
+| 2. Midboss | -87.5 → 123.4 | 371 → 1,557 | 12.5 → 138.7 | 100% → 29% |
+| 3. Second stretch | -0.3 → 23.2 | 332 → 352 | 11.6 → 19.6 | 45% → 0% |
+| 4. Boss | -77.2 → 446.8 | 306 → 3,552 | 22.8 → 400.4 | 100% → 12%; boss beaten in 123 of 139 |
+
+**Unknown:** episodes start from only 3-4 snapshots per section with reseeded bullets, so this may partly be learning those starting situations rather than general dodging. Nobody has watched it play yet. Evaluation from unseen snapshots, and watching it, come next.
+
+**Two bugs found by the resume test:**
+- **Python created the step buffer.** Python's `mmap` with a tag name creates the mapping when it doesn't exist yet. When Python polled before the hook had made its buffer, the hook's own `CreateFileMapping` found Python's small mapping and failed to map the full buffer, so the copy never had one. The first trial got lucky with the timing. `Steps` now checks with `OpenFileMappingW`, which only opens, and retries until the hook has made it.
+- **A resume reused the old jobs.** `desktop.ps1` refuses a job whose folder exists, and `launch()` then read the previous game's pid from the old log. Copy names now include the start time, and `launch()` refuses an existing folder.
+
+**Resume verified:** stopped at update 157, resumed at 158 and ran to 196. Its first round was already at the trained level (entropy 2.35; section 1 at about 1,150 frames), and all copies were stopped afterwards.
+
 ### 12 copies, random policy, synchronous rollouts
 
 `tools/train/run_random.py` is the training loop's skeleton without learning. Run as a `desktop.ps1` job, it launches 12 copies (3 per section), runs each one's setup pass, publishes weights, and then each round waits for every copy's buffer to fill, checks every step, and publishes the next update (slightly changed random weights standing in for learning). It writes `status.json`, `rounds.jsonl` and `copies.json` to `runs/NAME/`, and stops every copy it started at the end.

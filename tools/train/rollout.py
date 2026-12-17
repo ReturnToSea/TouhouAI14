@@ -3,6 +3,7 @@
 Layouts are in native/shared.h (StepsHeader, StepRecord) and native/net.h (the weight block).
 """
 
+import ctypes
 import mmap
 import struct
 
@@ -20,12 +21,28 @@ UPDATE_OFFSET = 24  # the weight block header's `update`, written last
 END_NONE, END_DEATH, END_CUTOFF, END_BOSS_DONE = 0, 1, 2, 3
 
 
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.OpenFileMappingW.restype = ctypes.c_void_p
+_kernel32.OpenFileMappingW.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p)
+_kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+FILE_MAP_ALL_ACCESS = 0x000F001F
+
+
 class Steps:
     """One game copy's step buffer, which the hook makes when its AI starts."""
 
     def __init__(self, pid):
         name = f"Local\\TouhouAI14_{pid}_steps"
-        head = mmap.mmap(-1, STEPS_HEADER_BYTES, tagname=name)
+        # mmap with a tag name creates the mapping when it doesn't exist yet. If Python got there
+        # first, the hook's own CreateFileMapping would find this small one and fail to map its
+        # buffer. So open only: until the hook has made it, say so and let the caller retry.
+        handle = _kernel32.OpenFileMappingW(FILE_MAP_ALL_ACCESS, False, name)
+        if not handle:
+            raise FileNotFoundError(f"no step buffer yet for {pid}")
+        try:
+            head = mmap.mmap(-1, STEPS_HEADER_BYTES, tagname=name)
+        finally:
+            _kernel32.CloseHandle(handle)
         magic, version, inputs, capacity, step_bytes, record_bytes = struct.unpack_from("<6I", head)
         head.close()
         if magic != STEPS_MAGIC or version != STEPS_VERSION:

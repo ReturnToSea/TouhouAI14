@@ -32,7 +32,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [ ] **Watchdog** — detect a crashed or frozen copy by its frame counter, and restart it
 - [ ] **Memory leak check** — memory rose about 3 MB over 200 restarts. Run many thousands and track it over time
 - [ ] **One-hour unattended run** — 12 copies, with restarts, no one at the PC
-- [ ] **PC idle sleep** — confirmed at exactly 4 hours (14400s) on AC power as of 2026-12-16. Needs changing before any run longer than that (ask first)
+- [ ] **PC idle sleep** — confirmed at exactly 4 hours (14400s) on AC power as of 2026-12-16. Needs changing before any run longer than that. **The user will change it in Windows settings themselves** (decided 2026-12-16). The game doesn't keep the PC awake: it never calls `SetThreadExecutionState` or `PowerSetRequest` (checked in the exe)
 
 ### Training infrastructure
 
@@ -61,8 +61,8 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 ### PPO training loop (phase 4)
 
-- [ ] PPO implemented in PyTorch on the GPU, reading data the hook collected
-- [ ] New weights copied out to every game copy after each update
+- [x] **PPO implemented in PyTorch on the GPU** (2026-12-16): `tools/train/train.py`. No time limit, a stop file, checkpoints and resume, dropped copies recorded. A 4-minute trial improved every section (training numbers in the log); resume verified
+- [x] **New weights copied out to every game copy after each update**: about 0.3 s of waiting per round
 - [ ] Evaluation: a separate game, no exploration, on checkpoints saved regularly
 - [ ] Baselines built to compare against: random, standing still, a simple hand-written dodger
 
