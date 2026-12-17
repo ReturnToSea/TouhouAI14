@@ -4,6 +4,20 @@ Newest first.
 
 ## 2026-12-16
 
+### One unattended hour
+
+The main run ran from 20:14 to 21:14 with no one at the PC: 12 copies (5/3/1/3), from update 1,831 to 4,015.
+
+- **Clean:** 2,184 rounds, no problems in any buffer, no copy replaced, no stall, no failure. Median round 1.33 s.
+- **Memory flat in every training copy:** private memory changed by -0.1 to +0.2 MB over the hour (about 673-684 MB each), across thousands of restores.
+- **The viewer's memory did grow:** +50 MB in the hour (685 to 736 MB). It's the only copy that draws, so its graphics resources are the likely cause. Not a problem at this rate, since it starts a new copy if it dies, but worth knowing for very long viewing.
+- **Learning has slowed** (training numbers, exploration on, first 20 rounds after the resume against the last 20):
+  - section 1 return 117.5 → 118.5, deaths 8% → 6%;
+  - midboss return 165 → 173, deaths 9% → 6%;
+  - boss return 452 → 449, deaths 12% → 15%.
+  - Entropy fell only from 2.37 to 2.28, and the critic explains 99% of the variance in returns, so the value side has caught up and the policy is changing slowly.
+  - **Unknown:** whether this is a plateau of this setup or slow progress that an evaluation without exploration would show; checkpoint 809 already played much better with exploration off than its training numbers.
+
 ### Watchdog, rebalanced copies, and one weights block per run
 
 **Watchdog in `train.py`:**
