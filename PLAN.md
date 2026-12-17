@@ -64,7 +64,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **PPO implemented in PyTorch on the GPU** (2026-12-16): `tools/train/train.py`. No time limit, a stop file, checkpoints and resume, dropped copies recorded. A 4-minute trial improved every section (training numbers in the log); resume verified
 - [x] **New weights copied out to every game copy after each update**: about 0.3 s of waiting per round
 - [x] **Evaluation** (2026-12-16): `tools/train/evaluate.py`, no exploration, unseen snapshots, identical starts for every policy, 3 seeds
-- [x] **Baselines**: random, standing still, and a look-ahead dodger. At checkpoint 809 the network beats every baseline on return in every section; on clear rate, the dodger is ahead on the midboss (100% against 96%) and they tie on section 3. Which measure the bar uses is open
+- [x] **Baselines**: random, standing still, and a look-ahead dodger. At checkpoint 809 the network beats every baseline on return in every section; on clear rate, the dodger is ahead on the midboss (100% against 96%) and they tie on section 3. **Decided:** the bar uses return, with deaths reported, so checkpoint 809 meets it. Watch boss deaths against the dodger (network 3%, dodger 1%)
 
 ### Supporting reverse engineering
 

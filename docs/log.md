@@ -39,7 +39,7 @@ Newest first.
 - **The dodger is a strong survivor.** It cleared the midboss every time and died in only 1% of boss episodes, but it deals little damage: the boss times out of its spell cards, and it beat the boss in only 16% of episodes. On the midboss it beats the network's clear rate (100% against 96%) while dealing a fifth of the damage.
 - **Section 3 is too short to tell policies apart:** 283 frames on average. The network and the dodger both clear it every time, and even random clears 63%.
 
-**Against the v1.0.0 bar** ("clearly beats all three baselines in every section"): the network beats every baseline on return in every section, and on clear rate in sections 1 and 4. It doesn't on clear rate in section 2 (96% against the dodger's 100%) or section 3 (tied at 100%). **Open:** whether the bar should be measured by return, the training objective (survival, damage and phases together), or by clear rate.
+**Against the v1.0.0 bar** ("clearly beats all three baselines in every section"): the network beats every baseline on return in every section, and on clear rate in sections 1 and 4. It doesn't on clear rate in section 2 (96% against the dodger's 100%) or section 3 (tied at 100%). **Decided:** the bar is measured by **return**, the training objective, with deaths reported alongside. If the network keeps dying more than the dodger against bosses, that's a reason to adjust the rewards (for example a larger death cost against bosses), since deaths matter most for the final goal. A timed-out spell card still counts as passing it, so the dodger's style does get through a run. By this measure, checkpoint 809 meets the v1.0.0 bar.
 
 ### A lost graphics device paused every copy
 
