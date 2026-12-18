@@ -170,6 +170,8 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 
 **Live:** in a Stage 1 boss screenshot, logged bullets fell within 2 to 13 game units of all 7 large bullets measured. Bullets are moving and the timing isn't exact, so that's about as close as this method can get.
 
+**The game's circle test (`0x44efa0`) hits when distance² < player radius² + radius²,** not when distance < player radius + radius. **Read from the disassembly.** For a circle bullet, the radius is `+0xbe0` × the scale at `+0x13bc` (`0x416de9`). **Read.** The player's radius is the float at `+4` in its shot data (`+0x688`), times `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set. **Read.** The look-ahead input (`native/observe.c`) still uses the sum of the radii and ignores the scale, so it marks some moves as hits that the game doesn't count.
+
 **Hitbox sizes seen:** 2.4, 4, 7 and 8.5. Almost every bullet used the circle test, with `+0xbe0` as its radius (flag `0x10`). **Live** for the sizes, **Read** for the radius.
 
 ### Converting to screen position
@@ -188,7 +190,9 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **`+0x1234`, `+0x1238`:** position. **Live:** lined up with the boss in screenshots, and it's what the enemy contact code uses.
 - **`+0x1278`, `+0x127c`:** the position set when spawning. **Read.**
 - **Non-physical entries:** the list also contains entries with no real body, such as ones at (0, 0) with the flags `0x10020`. These look like script runners rather than enemies, and need filtering out. **Inferred.**
-- **`+0x130c`:** radius used for contact with the player, probably. **Inferred.**
+- **`+0x1300` to `+0x130c`:** four sizes, all 24 when an enemy is made (`0x422b96`). **Read.** Stage 1 fairies had 24, 24, 16, 16. **Live.**
+- **Contact with the player: radius = `+0x1308` × 0.5.** The enemy update (`0x423d8d`) passes that, with the position at `+0x1234`, to the game's circle test `0x44efa0`, the same one circle bullets use. Skipped while the flags at `+0x5244` have `0x22` or `0x4000000`, or while the int at `+0x51f4` is above 0. With flag `0x1000`, a rotated box test of length `+0x130c` is used instead. **Read.** Stage 1 fairies: radius 8. **Live.** Deaths logged with no bullet near had an enemy's centre 3-12 pixels from the player's. **Live.**
+- **`+0x1268`, `+0x126c`: velocity, in pixels per frame.** Matched the change in `+0x1234`, `+0x1238` from one frame to the next in 94% of 14,188 moving enemy frame pairs. The rest are probably enemies moved another way (the block at `+0x12bc` also has a velocity, at `+0x12ac`, `+0x12b0`). **Live.** `+0x1290` and `+0x1294` looked like speed and angle (0.5 and -3.08 for a fairy moving left). **Live, not checked further.**
 - **`+0x5150` to `+0x515c`:** a box, but it isn't the normal hitbox. It was 0 by 0 for most enemies, and sizes like 280 by 64 for others. **Purpose unknown.**
 - **Hitbox for player shots: unknown.**
 - **Boss:** the enemy manager's `+0x5c` points to the boss enemy, and is 0 when there's no boss. One enemy for the whole fight. **Live:** set when Stage 1's midboss and boss appeared, cleared when they left. The game also uses it for the boss's position. Other slots after it were 0 in Stage 1; `+0xa0` onward are other manager fields, not bosses.
