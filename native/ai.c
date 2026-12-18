@@ -26,6 +26,8 @@ static ObsInfo g_last_info;
 static int g_last_action = 0;
 static unsigned int g_random_state = 0x9E3779B9u;
 static float *g_scratch = NULL;
+static const unsigned char *g_replay = NULL; // POLICY_REPLAY: the recorded actions
+static long g_replay_count = 0, g_replay_next = 0;
 
 // The AI's own random numbers. The game's must stay untouched, or gameplay would change.
 static unsigned int next_random(void)
@@ -218,6 +220,11 @@ unsigned long ai_step(int section, long section_frames, long episode, int policy
     net_run(&g_critic, inputs, &header->value, g_scratch);
     if (policy == POLICY_SAMPLE) {
         header->action = net_sample(logits, ACTIONS, random_unit(), &header->log_probability);
+    } else if (policy == POLICY_REPLAY) {
+        // Past the end of the recording: stand still.
+        header->action = g_replay_next < g_replay_count ? g_replay[g_replay_next] % ACTIONS : 0;
+        g_replay_next++;
+        header->log_probability = 0.0f;
     } else {
         header->action = pick_action(policy, logits, inputs);
         header->log_probability = 0.0f;
@@ -233,4 +240,27 @@ unsigned long ai_step(int section, long section_frames, long episode, int policy
     int direction = header->action % 9;
     int focused = header->action >= 9;
     return 0x1 | DIRECTIONS[direction] | (focused ? 0x8 : 0);
+}
+
+void ai_reset_history(void)
+{
+    g_last_action = 0;
+    observe_reset();
+}
+
+int ai_last_action(void)
+{
+    return g_last_action;
+}
+
+unsigned ai_flags(void)
+{
+    return g_flags;
+}
+
+void ai_set_replay(const unsigned char *actions, long count)
+{
+    g_replay = actions;
+    g_replay_count = count;
+    g_replay_next = 0;
 }

@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 22
+#define SHARED_VERSION 23
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -171,6 +171,27 @@ typedef struct {
     // Set before the AI starts: 0 reads the training weights (WEIGHTS_NAME); otherwise the block
     // WEIGHTS_NAME "_<tag>", so an evaluation copy can play a checkpoint while training goes on.
     volatile unsigned long ai_weights_tag;
+    // Evaluation, fixed starts: set with the setup pass, before Python asks for a restart. The hook
+    // holds still until that restart, then on its first frame sets both game random numbers from
+    // ai_seed (as a trace does) and starts the setup pass there. So a seed always gives the same
+    // snapshots, whichever launch or checkpoint.
+    volatile unsigned long ai_fixed_start;
+    // Evaluation: 1 writes each death to <log>.deaths (DeathHeader below).
+    volatile unsigned long ai_death_log;
+    // Replay: Python writes an episode's actions (one byte per decision) to <log>.replay, sets the
+    // slot and gameplay seed it started from, and raises ai_replay by one. The hook plays that
+    // episode again from the snapshot (no warm-up) and sets ai_replay_done to match when it ends,
+    // with ai_replay_frames its length and ai_replay_end its END_* reason.
+    volatile unsigned long ai_replay;
+    volatile unsigned long ai_replay_done;
+    volatile unsigned long ai_replay_slot;
+    volatile unsigned long ai_replay_seed;
+    volatile unsigned long ai_replay_frames;
+    volatile unsigned long ai_replay_end;
+    // During a replay: when the episode has played ai_hold_frame frames, the hook sets
+    // ai_hold_done to it and holds the game until Python changes ai_hold_frame, for a screenshot.
+    volatile unsigned long ai_hold_frame;
+    volatile unsigned long ai_hold_done;
 } SharedBlock;
 
 #define POLICY_SAMPLE 0 // the network, sampling its action (training)
@@ -178,6 +199,7 @@ typedef struct {
 #define POLICY_RANDOM 2 // uniform over the 18 actions
 #define POLICY_STILL 3  // no movement, unfocused, shooting
 #define POLICY_DODGE 4  // the action whose look-ahead stays clear longest; ties to the first
+#define POLICY_REPLAY 5 // the actions of a recorded episode (ai_replay)
 
 // Step buffer, one per game copy: shared memory "Local\TouhouAI14_<pid>_steps", made by the hook
 // when the AI starts. A 64-byte header, then `capacity` steps of `step_bytes` each: a StepRecord,
@@ -222,6 +244,49 @@ typedef struct {
 } InputsDumpHeader;
 #define INPUTS_DUMP_MAGIC 0x53424F54ul
 #define INPUTS_DUMP_VERSION 1
+
+// One death, written to <log>.deaths by an evaluation copy (ai_death_log). tools/train/deaths.py
+// has to match. Followed by `steps` DeathSteps (oldest first, each followed by `inputs` floats),
+// then `nearby` NearObjects, then `actions` bytes: every action of the episode, one per decision.
+#define DEATH_MAGIC 0x48544454ul // "TDTH"
+#define DEATH_VERSION 1
+#define DEATH_WINDOW 90 // decisions kept before a death: 3 s at one decision per 2 frames
+#define DEATH_MAX_ACTIONS 16384
+typedef struct {
+    unsigned long magic, version;
+    long episode, section, slot;
+    unsigned long seed; // the gameplay random number the episode started from
+    long policy, warmup;
+    long start_frame, death_frame; // game frames
+    long episode_frames, decisions;
+    long inputs, steps, nearby, actions;
+    float player_x, player_y, player_radius;
+    long player_state, lives;
+    unsigned long weights_update;
+    long lookahead, bullets, bullet_count, lasers, enemies, boss; // where each input group starts
+    long reserved[4];
+} DeathHeader;
+typedef struct {
+    long game_frame, episode_frame, action;
+    float player_x, player_y;
+} DeathStep;
+
+// One object near the player, read from game memory at the moment of a death.
+#define NEAR_BULLET 1
+#define NEAR_LASER 2
+#define NEAR_ENEMY 3
+#define NEAR_BOSS 4
+typedef struct {
+    long type;
+    float x, y;       // relative to the player
+    float vx, vy;     // bullets: velocity; lasers: direction
+    float size_a, size_b; // bullets: width and height; lasers: length and width; enemies: 0
+    float gap;        // distance to the player's hitbox edge (enemies: to its centre)
+    long rank;        // bullets: place in the network's threat order (0 = first); -1 otherwise
+    unsigned long flags; // bullets: the game's flags
+    long id;          // bullets: slot address, to match across frames; 0 otherwise
+} NearObject;
+#define NEAR_MAX 24
 
 // One sample of a profile. tools/pc/profile_report.py has to match this.
 typedef struct {

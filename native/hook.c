@@ -163,6 +163,9 @@ static int g_snap_test_taken = 0;
 static unsigned long g_snap_item_count = 0;
 static unsigned long g_snap_item_hash = 0;
 static unsigned long g_restart_ask_frame = 0;
+// Fixed starts (ai_fixed_start): 0 waiting for the restart, 1 restart asked, 2 started.
+static int g_fixed_state = 0;
+static unsigned long g_fixed_ask_frame = 0;
 static HANDLE g_main_thread = NULL;
 static int g_profile_started = 0;
 static char g_profile_path[MAX_PATH] = "";
@@ -918,8 +921,169 @@ static unsigned int hook_random(void)
 static int g_policy = POLICY_SAMPLE; // the policy playing, taken up at the start and at restarts
 static unsigned long g_restart_seen = 0;
 
+// Death log (ai_death_log): the last DEATH_WINDOW decisions, each a DeathStep and its inputs, and
+// every action of the episode, written to <log>.deaths when the episode ends in a death.
+static BYTE *g_death_ring = NULL;
+static size_t g_death_entry = 0; // bytes per ring entry
+static long g_death_next = 0, g_death_count = 0;
+static unsigned char *g_episode_actions = NULL;
+static long g_episode_action_count = 0;
+static FILE *g_deaths_file = NULL;
+// Replay (ai_replay).
+static unsigned char *g_replay_actions = NULL;
+static unsigned long g_replay_seen = 0;
+static int g_replay_pending = 0; // the next restore is the replay's
+static int g_replay_active = 0;  // the episode playing is a replay
+
+static int death_log_ready(void)
+{
+    if (!g_death_ring) {
+        g_death_entry = sizeof(DeathStep) + (size_t)ai_input_count() * sizeof(float);
+        // Outside the game's heap region, so snapshot restores never touch it.
+        g_death_ring = (BYTE *)VirtualAlloc(NULL, g_death_entry * DEATH_WINDOW, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        g_episode_actions = (unsigned char *)VirtualAlloc(NULL, DEATH_MAX_ACTIONS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!g_death_ring || !g_episode_actions) {
+            log_line("death log: no memory, turned off");
+            g_shared->ai_death_log = 0;
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static void death_log_reset(void)
+{
+    g_death_next = 0;
+    g_death_count = 0;
+    g_episode_action_count = 0;
+}
+
+// After each decision: keeps its inputs in the ring and its action in the episode's list.
+static void death_log_decision(long game_frame)
+{
+    if (!death_log_ready()) return;
+    ObsInfo info;
+    const float *inputs = ai_last_inputs(&info);
+    BYTE *entry = g_death_ring + g_death_entry * (size_t)g_death_next;
+    DeathStep *step = (DeathStep *)entry;
+    step->game_frame = game_frame;
+    step->episode_frame = g_episode_frames;
+    step->action = ai_last_action();
+    step->player_x = info.player_x;
+    step->player_y = info.player_y;
+    memcpy(entry + sizeof(DeathStep), inputs, (size_t)ai_input_count() * sizeof(float));
+    g_death_next = (g_death_next + 1) % DEATH_WINDOW;
+    if (g_death_count < DEATH_WINDOW) g_death_count++;
+    if (g_episode_action_count < DEATH_MAX_ACTIONS) {
+        g_episode_actions[g_episode_action_count++] = (unsigned char)step->action;
+    }
+}
+
+static void death_log_write(long game_frame, long state, long lives)
+{
+    if (!death_log_ready()) return;
+    if (!g_deaths_file) {
+        char path[MAX_PATH];
+        _snprintf(path, sizeof(path) - 1, "%s.deaths", g_log_path);
+        path[sizeof(path) - 1] = 0;
+        g_deaths_file = fopen(path, "ab");
+        if (!g_deaths_file) {
+            log_line("death log: can't open %s", path);
+            g_shared->ai_death_log = 0;
+            return;
+        }
+    }
+    static NearObject nearby[NEAR_MAX];
+    const ObsLayout *layout = ai_layout();
+    int near_count = observe_near(layout->bullet_count, ai_flags(), nearby, NEAR_MAX);
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    BYTE *shot = player ? READ_PTR(player + 0x688) : NULL;
+    DeathHeader h;
+    memset(&h, 0, sizeof(h));
+    h.magic = DEATH_MAGIC;
+    h.version = DEATH_VERSION;
+    h.episode = g_train_index;
+    h.section = (long)g_shared->ai_setup - 1;
+    h.slot = g_train_slot;
+    h.seed = g_train_seed;
+    h.policy = g_policy;
+    h.warmup = g_train_warmup_length;
+    h.start_frame = g_train_start_frame;
+    h.death_frame = game_frame;
+    h.episode_frames = g_episode_frames;
+    h.decisions = g_train_decisions;
+    h.inputs = ai_input_count();
+    h.steps = g_death_count;
+    h.nearby = near_count;
+    h.actions = g_episode_action_count;
+    h.player_x = player ? *(float *)(player + 0x5E0) : 0.0f;
+    h.player_y = player ? *(float *)(player + 0x5E4) : 0.0f;
+    h.player_radius = shot ? *(float *)(shot + 4) : 0.0f;
+    h.player_state = state;
+    h.lives = lives;
+    h.weights_update = g_weights_loaded;
+    h.lookahead = layout->lookahead;
+    h.bullets = layout->bullets;
+    h.bullet_count = layout->bullet_count;
+    h.lasers = layout->lasers;
+    h.enemies = layout->enemies;
+    h.boss = layout->boss;
+    fwrite(&h, sizeof(h), 1, g_deaths_file);
+    long first = (g_death_next - g_death_count + DEATH_WINDOW) % DEATH_WINDOW;
+    for (long i = 0; i < g_death_count; i++) {
+        fwrite(g_death_ring + g_death_entry * (size_t)((first + i) % DEATH_WINDOW), g_death_entry, 1, g_deaths_file);
+    }
+    fwrite(nearby, sizeof(NearObject), (size_t)near_count, g_deaths_file);
+    fwrite(g_episode_actions, 1, (size_t)g_episode_action_count, g_deaths_file);
+    fflush(g_deaths_file);
+}
+
+// Reads <log>.replay (one action per decision) and asks for that episode to be played again.
+static void start_replay(void)
+{
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path) - 1, "%s.replay", g_log_path);
+    path[sizeof(path) - 1] = 0;
+    if (!g_replay_actions) {
+        g_replay_actions = (unsigned char *)VirtualAlloc(NULL, DEATH_MAX_ACTIONS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    }
+    FILE *f = fopen(path, "rb");
+    long count = (f && g_replay_actions) ? (long)fread(g_replay_actions, 1, DEATH_MAX_ACTIONS, f) : -1;
+    if (f) fclose(f);
+    if (count < 0) {
+        log_line("replay: can't read %s", path);
+        g_shared->ai_replay_frames = 0;
+        g_shared->ai_replay_end = 0xFFFFFFFF;
+        g_shared->ai_replay_done = g_replay_seen;
+        return;
+    }
+    ai_set_replay(g_replay_actions, count);
+    g_policy = POLICY_REPLAY;
+    g_replay_pending = 1;
+    g_episode = 0;
+    g_train_need_restore = 1;
+    log_line("replay: %ld actions from slot %lu, seed %lu", count, g_shared->ai_replay_slot, g_shared->ai_replay_seed);
+}
+
 static int train_restore(int section)
 {
+    if (g_replay_pending) {
+        // A replay starts exactly as the recorded episode did: its slot and seed, no warm-up.
+        g_replay_pending = 0;
+        g_replay_active = 1;
+        g_train_slot = (int)g_shared->ai_replay_slot;
+        if (!snapshot_restore(g_train_slot, 0, &g_train_restore)) {
+            log_line("replay: restore of slot %d FAILED, stopping", g_train_slot);
+            return 0;
+        }
+        g_train_seed = g_shared->ai_replay_seed & 0xFFFF;
+        *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
+        g_train_warmup_length = g_train_warmup = 0;
+        g_train_section_start = g_shared->setup_frame[section * 4];
+        g_train_restored_lives = READ_INT(ADDR_LIVES);
+        g_episode = 0;
+        return 1;
+    }
     int eval_start = g_shared->ai_eval && section == SECTION_OPENING;
     g_train_slot = section * 4 + (int)(hook_random() % 4);
     if (eval_start) {
@@ -979,6 +1143,10 @@ static void train_frame(long game_frame, unsigned long *input)
         log_line("episode loop: restarted with policy %d, seed %lu", g_policy, g_shared->ai_seed);
         g_shared->ai_restart_done = g_restart_seen;
     }
+    if (g_shared->ai_replay != g_replay_seen) {
+        g_replay_seen = g_shared->ai_replay;
+        start_replay();
+    }
     if (g_train_need_restore) {
         if (!train_restore(section)) {
             g_shared->ai_train = 0;
@@ -1027,6 +1195,21 @@ static void train_frame(long game_frame, unsigned long *input)
         BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
         g_train_lives_start = READ_INT(ADDR_LIVES);
         g_train_state_start = player ? READ_INT(player + PLAYER_STATE) : -1;
+        death_log_reset();
+        if (g_shared->ai_eval) {
+            // Evaluation: nothing from before the episode (such as the episodes played before a
+            // restart request, for however long Python took) may change its inputs. Training
+            // leaves this as it was.
+            ai_reset_history();
+        }
+    }
+    if (g_replay_active && g_shared->ai_hold_frame && g_episode_frames == (long)g_shared->ai_hold_frame) {
+        // Holds the game for a screenshot: the window shows the frame drawn after this many.
+        unsigned long held = g_shared->ai_hold_frame;
+        g_shared->ai_hold_done = held;
+        while (g_shared->ai_hold_frame == held && g_shared->ai_train) {
+            Sleep(5);
+        }
     }
     long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
     if (g_train_since_decision % every == 0) {
@@ -1036,6 +1219,9 @@ static void train_frame(long game_frame, unsigned long *input)
         g_ai_last_input = ai_step(section, game_frame - g_train_section_start, g_train_index, g_policy);
         g_shared->ai_decisions++;
         g_train_decisions++;
+        if (g_shared->ai_death_log) {
+            death_log_decision(game_frame);
+        }
     }
     g_train_since_decision++;
     RewardFrame r;
@@ -1072,6 +1258,9 @@ static void train_frame(long game_frame, unsigned long *input)
         return;
     }
     ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
+    if (end == END_DEATH && g_shared->ai_death_log && !g_replay_active) {
+        death_log_write(game_frame, state, lives);
+    }
     if (g_episodes_file) {
         fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d,%d\n",
                 g_train_index, section, g_train_slot, g_train_seed, g_train_warmup_length, g_train_start_frame,
@@ -1087,6 +1276,14 @@ static void train_frame(long game_frame, unsigned long *input)
     g_shared->ai_last_return = (long)(g_episode_return * 1000.0);
     g_episode = 0;
     g_train_need_restore = 1;
+    if (g_replay_active) {
+        g_replay_active = 0;
+        g_policy = (int)g_shared->ai_policy;
+        g_shared->ai_replay_frames = (unsigned long)g_episode_frames;
+        g_shared->ai_replay_end = (unsigned long)end;
+        log_line("replay: ended after %ld frames, reason %d", g_episode_frames, end);
+        g_shared->ai_replay_done = g_replay_seen;
+    }
 }
 
 // Decides on frames where the game advanced, not on the empty frames during loading.
@@ -1123,6 +1320,23 @@ static void update_ai(unsigned long *input)
     }
     if (game_frame > 0 && game_frame != g_ai_last_game_frame) {
         g_ai_last_game_frame = game_frame;
+        if (g_shared->ai_fixed_start && g_fixed_state != 2) {
+            // Holds still, deciding nothing, until the restart Python asked for. On its first
+            // frame (the same moment a trace starts), sets both random numbers from the seed and
+            // starts the setup pass, so a seed always plays out the same.
+            BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+            if (g_fixed_state != 1 || g_shared->frame == g_fixed_ask_frame || !player) {
+                g_ai_last_input = 0;
+                *input = 0;
+                return;
+            }
+            unsigned int mix = (unsigned int)g_shared->ai_seed * 2654435761u;
+            *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)(mix & 0xFFFF);
+            *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)(mix >> 16);
+            g_fixed_state = 2;
+            log_line("fixed start at game frame %ld: random numbers %u and %u from seed %lu", game_frame,
+                     mix & 0xFFFF, mix >> 16, g_shared->ai_seed);
+        }
         if (g_shared->ai_playthrough && !g_rewards_file) {
             open_rewards();
             begin_episode(SECTION_OPENING, game_frame);
@@ -1630,6 +1844,10 @@ static void handle_restart(void)
     }
     g_shared->restart_done = g_shared->restart;
     g_restart_ask_frame = g_shared->frame;
+    if (g_shared->ai_fixed_start && g_fixed_state == 0) {
+        g_fixed_state = 1;
+        g_fixed_ask_frame = g_shared->frame;
+    }
     if (g_shared->trace_frames && !g_trace_rows) {
         g_trace_rows = (TraceRow *)VirtualAlloc(NULL, g_shared->trace_frames * sizeof(TraceRow),
                                                 MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);

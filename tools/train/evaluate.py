@@ -4,9 +4,11 @@
         [--episodes 100] [--seeds 1001,1002,1003] [--sections 1,2,3,4]
         [--policies greedy,sample,random,still,dodge]
 
-Start it as a desktop.ps1 job. For each seed it launches one copy per section. Each copy plays
-its setup pass with that seed (training copies use random seeds, so these snapshots are new),
-then plays every policy in turn on the same copy. Before each policy the hook restarts the
+Start it as a desktop.ps1 job. For each seed it launches one copy per section. Each copy restarts
+the stage and sets the game's random numbers from the seed on its first frame, then plays the
+setup pass (the untrained random network, invincible). So a seed always gives the same snapshots,
+whatever the launch or checkpoint (--no-fixed-starts turns this off). Then it plays every policy
+in turn on the same copy. Before each policy the hook restarts the
 sequence of episode starts from the seed, so every policy faces the same snapshots and bullet
 seeds. Section 1 starts at the stage start with no warm-up. The checkpoint's weights go in their
 own shared block, so training can carry on.
@@ -14,8 +16,10 @@ own shared block, so training can carry on.
 Policies: greedy (the network's most likely action), sample (the network as in training),
 random, still (shooting, no movement), dodge (the action whose look-ahead stays clear longest).
 
-Writes runs/NAME/results.json (every episode's numbers by seed, section and policy, and the
-summary) and runs/NAME/results.md (the summary table), and status.json as it goes.
+Writes runs/NAME/results.json (every episode's numbers by seed, section and policy, the
+snapshots' game frames and power, the copies' jobs, and the summary) and runs/NAME/results.md
+(the summary table), and status.json as it goes. Each copy writes every death to
+runs/<copy job>/hook.log.deaths (--no-death-log turns this off), for tools/train/deaths.py.
 """
 
 import argparse
@@ -34,7 +38,7 @@ from net import PolicyValue  # noqa: E402
 from rollout import Weights  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
-from th14_control import Hook, MODE_AI, SPEEDS, start_game  # noqa: E402
+from th14_control import Hook, MODE_AI, SPEEDS, request_restart, start_game  # noqa: E402
 
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
@@ -56,6 +60,7 @@ def read_rows(path):
 def episode_numbers(row, section):
     end, clear = int(row["end"]), float(row["clear"])
     return {
+        "episode": int(row["episode"]),  # the copy's episode number, as in its death log
         "frames": int(row["frames"]),
         "return": float(row["return"]),
         "damage": float(row["damage"]),
@@ -74,6 +79,8 @@ def play_copy(copy_info, args, tag, results, errors):
         hook.set("ai_weights_tag", tag)
         hook.set("ai_seed", seed)
         hook.set("ai_eval", 1)
+        hook.set("ai_fixed_start", 0 if args.no_fixed_starts else 1)
+        hook.set("ai_death_log", 0 if args.no_death_log else 1)
         hook.set("ai_policy", POLICIES["sample"])
         hook.set("ai_sync", 0)
         hook.set("ai_hidden", 128)
@@ -82,11 +89,19 @@ def play_copy(copy_info, args, tag, results, errors):
         hook.set("ai_playthrough", 1)
         hook.set("ai_setup", section)
         hook.set("speed", SPEEDS["no-draw"])
+        if not args.no_fixed_starts:
+            # The hook holds still until this restart, then seeds the game from ai_seed on its
+            # first frame and starts the setup pass there.
+            request_restart(hook)
         deadline = time.monotonic() + 300
         while not hook.get("setup_done"):
             if time.monotonic() > deadline or not alive(copy_info["pid"]):
                 raise TimeoutError("setup pass didn't finish")
             time.sleep(0.1)
+        # Where the snapshots were saved, to check that two evaluations faced the same starts.
+        slots = range((section - 1) * 4, section * 4)
+        copy_info["starts"] = {"frames": [hook.get(f"setup_frame_{i}") for i in slots],
+                               "power": [hook.get(f"setup_power_{i}") for i in slots]}
         path = REPO / "runs" / copy_info["job"] / "hook.log.episodes"
         for name in args.policies.split(","):
             policy = POLICIES[name]
@@ -109,7 +124,7 @@ def play_copy(copy_info, args, tag, results, errors):
                 if time.monotonic() - started > args.policy_minutes * 60:
                     raise TimeoutError(f"{name}: only {len(rows)} episodes in {args.policy_minutes} minutes")
                 time.sleep(0.5)
-            results.append({"seed": seed, "section": section, "policy": name,
+            results.append({"seed": seed, "section": section, "policy": name, "starts": copy_info["starts"],
                             "episodes": [episode_numbers(r, section) for r in rows[:args.episodes]],
                             "seconds": round(time.monotonic() - started, 1)})
     except Exception as e:  # noqa: BLE001 - recorded
@@ -165,6 +180,9 @@ def main():
     parser.add_argument("--policies", default="greedy,sample,random,still,dodge")
     parser.add_argument("--policy-minutes", type=float, default=20)
     parser.add_argument("--build", default="build", help="native/<folder> to launch, e.g. build-next")
+    parser.add_argument("--no-fixed-starts", action="store_true",
+                        help="save the snapshots wherever the launch happens to be, as before 2026-12-18")
+    parser.add_argument("--no-death-log", action="store_true")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
     run = Run(args.name)
@@ -202,6 +220,8 @@ def main():
         (run.dir / "results.json").write_text(json.dumps({"checkpoint": str(checkpoint_path),
                                                           "update": saved["update"], "args": vars(args),
                                                           "errors": errors, "summary": summary,
+                                                          "copies": [{k: c[k] for k in ("job", "seed", "section")}
+                                                                     for c in launched],
                                                           "results": results}, indent=1))
         (run.dir / "results.md").write_text(table(summary, policies, title))
         run.set(phase="done" if not errors else "done with errors", errors=errors)

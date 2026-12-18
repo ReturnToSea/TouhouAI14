@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "observe.h"
+#include "shared.h"
 
 // Game addresses, for th14.exe v1.00b.
 #define ADDR_FRAME_OBJECT 0x4DB558
@@ -79,6 +80,7 @@
 
 typedef struct {
     float x, y, vx, vy, radius, key;
+    BYTE *ptr; // the game's bullet, for the death log
 } Bullet;
 
 static Bullet g_bullets[MAX_BULLETS];
@@ -159,6 +161,7 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags)
             o->vy = v[4];
             float w = READ_FLOAT(b + BULLET_SIZE), h = READ_FLOAT(b + BULLET_SIZE + 4);
             o->radius = (READ_INT(b + BULLET_FLAGS) & 0x10) ? w : 0.5f * (w > h ? w : h);
+            o->ptr = b;
             if (flags & OBS_RANK_BY_DISTANCE) {
                 o->key = sqrtf(o->x * o->x + o->y * o->y);
             } else {
@@ -484,4 +487,104 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
             if (cx >= 0 && cx < GRID_SIZE && cy >= 0 && cy < GRID_SIZE) grid[cy * GRID_SIZE + cx] += 0.25f;
         }
     }
+}
+
+void observe_reset(void)
+{
+    g_calls = 0;
+    g_item_count = 0;
+    g_phase_boss = NULL;
+    g_phase_last_timer = -1;
+    g_phase_start_hp = 1;
+}
+
+// Keeps the `max` entries with the smallest gap, sorted, in `out`.
+static void keep_nearest(NearObject *out, int *count, int max, const NearObject *o)
+{
+    int n = *count;
+    if (n == max && o->gap >= out[n - 1].gap) return;
+    int i = n < max ? n : max - 1;
+    while (i > 0 && out[i - 1].gap > o->gap) {
+        out[i] = out[i - 1];
+        i--;
+    }
+    out[i] = *o;
+    if (n < max) *count = n + 1;
+}
+
+int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
+{
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    if (!player || max <= 0) return 0;
+    float px = READ_FLOAT(player + PLAYER_X), py = READ_FLOAT(player + PLAYER_Y);
+    BYTE *shot = READ_PTR(player + PLAYER_SHOT_DATA);
+    float pr = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    int kept = 0;
+    NearObject o;
+
+    int count = read_bullets(px, py, pr, flags);
+    for (int i = 0; i < count; i++) {
+        const Bullet *b = &g_bullets[i];
+        memset(&o, 0, sizeof(o));
+        o.type = NEAR_BULLET;
+        o.x = b->x;
+        o.y = b->y;
+        o.vx = b->vx;
+        o.vy = b->vy;
+        o.size_a = READ_FLOAT(b->ptr + BULLET_SIZE);
+        o.size_b = READ_FLOAT(b->ptr + BULLET_SIZE + 4);
+        o.gap = sqrtf(b->x * b->x + b->y * b->y) - b->radius - pr;
+        o.flags = (unsigned long)READ_INT(b->ptr + BULLET_FLAGS);
+        o.id = (long)(size_t)b->ptr;
+        int rank = 0; // the network sees the bullet_count with the smallest keys
+        for (int j = 0; j < count; j++) {
+            if (g_bullets[j].key < b->key || (g_bullets[j].key == b->key && j < i)) rank++;
+        }
+        o.rank = rank;
+        keep_nearest(out, &kept, max, &o);
+    }
+    (void)bullet_count;
+
+    static float laser_rows[OBS_LASERS * 7];
+    static Segment segments[256];
+    int lasers = read_lasers(laser_rows, segments, px, py);
+    for (int i = 0; i < lasers; i++) {
+        const Segment *g = &segments[i];
+        float length = sqrtf(g->dx * g->dx + g->dy * g->dy);
+        memset(&o, 0, sizeof(o));
+        o.type = NEAR_LASER;
+        o.x = g->x;
+        o.y = g->y;
+        o.vx = length > 1e-6f ? g->dx / length : 1.0f;
+        o.vy = length > 1e-6f ? g->dy / length : 0.0f;
+        o.size_a = length;
+        o.size_b = 2.0f * g->half_width;
+        o.gap = segment_distance(g, 0.0f, 0.0f) - g->half_width - pr;
+        o.rank = -1;
+        keep_nearest(out, &kept, max, &o);
+    }
+
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    BYTE *boss = manager ? READ_PTR(manager + ENEMY_BOSS) : NULL;
+    BYTE *node = manager ? READ_PTR(manager + ENEMY_LIST) : NULL;
+    int seen = 0;
+    while (node && seen < MAX_LIST) {
+        BYTE *e = READ_PTR(node);
+        if (e) {
+            float x = READ_FLOAT(e + ENEMY_X) - px, y = READ_FLOAT(e + ENEMY_Y) - py;
+            if (e == boss || (!(READ_INT(e + ENEMY_FLAGS) & 0x20) && !(x == -px && y == -py))) {
+                memset(&o, 0, sizeof(o));
+                o.type = e == boss ? NEAR_BOSS : NEAR_ENEMY;
+                o.x = x;
+                o.y = y;
+                o.gap = sqrtf(x * x + y * y); // the enemy's hitbox size isn't mapped yet
+                o.rank = -1;
+                o.flags = (unsigned long)READ_INT(e + ENEMY_FLAGS);
+                keep_nearest(out, &kept, max, &o);
+            }
+        }
+        seen++;
+        node = READ_PTR(node + 4);
+    }
+    return kept;
 }

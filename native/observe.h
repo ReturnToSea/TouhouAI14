@@ -3,6 +3,8 @@
 #ifndef OBSERVE_H
 #define OBSERVE_H
 
+#include "shared.h"
+
 // Settings that change what's built. Zero values give the agreed baseline.
 #define OBS_NO_LOOKAHEAD 0x1    // look-ahead values all left at 1 (no hit seen)
 #define OBS_NO_SUMMARY 0x2      // the count of every bullet left at 0
@@ -40,5 +42,13 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *layout);
 // Fills `out` (layout->total floats).
 void observe_build(const ObsLayout *layout, unsigned flags, const ObsContext *context, float *out,
                    ObsInfo *info);
+
+// Forgets what earlier frames left behind (the item scan's timing, the boss phase's starting HP),
+// so the inputs from here on depend only on the game from here on.
+void observe_reset(void);
+
+// For the death log: the `max` bullets, lasers and enemies nearest the player's hitbox, read from
+// game memory now, nearest first. Returns how many were filled. NearObject is in shared.h.
+int observe_near(int bullet_count, unsigned flags, NearObject *out, int max);
 
 #endif

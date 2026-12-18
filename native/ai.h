@@ -37,4 +37,16 @@ const ObsLayout *ai_layout(void);
 // The inputs of the latest step, and the positions they were built from.
 const float *ai_last_inputs(ObsInfo *info);
 
+// Forgets the previous action (the "focused" input) and what observe.c keeps between frames, so
+// an episode's inputs depend only on the game from its start. Evaluation uses it for exact repeats.
+void ai_reset_history(void);
+
+// The action of the latest step (0 to 17), and the OBS_* flags the AI was started with.
+int ai_last_action(void);
+unsigned ai_flags(void);
+
+// POLICY_REPLAY plays these actions, one per decision, from the next ai_step on. The caller keeps
+// the array alive.
+void ai_set_replay(const unsigned char *actions, long count);
+
 #endif

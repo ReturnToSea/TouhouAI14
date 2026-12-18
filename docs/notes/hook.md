@@ -141,6 +141,9 @@ All of these go through the same shared memory block.
 | `tools/train/train.py` | PPO training: 12 copies, no time limit (stop with `runs/NAME/stop`), `--resume` from `checkpoints/latest.pt`. Writes `status.json`, `rounds.jsonl` (losses, timings, per-section episode stats), `events.jsonl`, `checkpoints/` |
 | `tools/pc/memory_log.py` | Logs every game copy's working set and private memory every N seconds to a CSV, to check for leaks in long runs |
 | `tools/train/watch.py` | One extra copy that plays a training run's current policy at normal speed, to watch; screenshots every N seconds; starts a new copy if its copy dies |
+| `tools/train/evaluate.py` | Scores a checkpoint against the baselines. Fixed starts by default (`ai_fixed_start`: the copy restarts the stage and seeds both random numbers from the seed on its first frame, so a seed always gives the same snapshots), and every death logged (`ai_death_log`) |
+| `tools/train/deaths.py` | Sorts an evaluation's deaths by type from the copies' `hook.log.deaths` (`DeathHeader` in `shared.h`: the last 90 decisions with their inputs, the 24 objects nearest the player at the death, and every action of the episode). Writes `deaths.json` and `deaths.md` |
+| `tools/train/replay.py` | Plays chosen deaths again in a drawing copy (`ai_replay`, from the recorded actions, slot and gameplay seed) and screenshots their last frames (`ai_hold_frame` holds the game for each). Writes `replays/` in the evaluation's folder, with a contact sheet per death |
 | `tools/train/check_device_reset.py` | Forces a device reset in a copy in the episode loop, and checks that the pause is blocked and play goes on |
 | `tools/train/run_random.py` | 12 copies with the random policy and synchronous rounds, without learning: the training loop's skeleton. Writes `status.json`, `rounds.jsonl`, `copies.json` |
 | `tools/train/rollout.py` | Python side of the step buffers and the weights block |

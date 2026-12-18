@@ -4,6 +4,46 @@ Newest first.
 
 ## 2026-12-18
 
+### Fixed evaluation starts, death logging and replays
+
+Three tools for working out why the network still dies. The hook changes only act in evaluation and replay copies; training runs as before. Shared block version 23.
+
+**Fixed starts** (`ai_fixed_start`, on by default in `evaluate.py`):
+- The copy restarts the stage after the menus. On the restart's first frame, the hook sets both game random numbers from the evaluation seed, the same way a trace does, and starts the setup pass there. Until then it holds still and decides nothing.
+- **A second cause of differences, found by the first test:** the network's inputs carried history from before the episode:
+  - whether the last action was focused;
+  - the timing of the item scan, every 8th decision;
+  - the boss phase's starting HP.
+
+  Before the first restart request the copy plays sampling episodes for however long Python takes, so this history differed between runs. Evaluation copies now reset it at every episode start (`ai_reset_history`); training doesn't.
+- **Verified:** two evaluations of the same checkpoint (seed 1001; sections 1, 3 and 4; greedy, sample and dodge, 30 episodes each) matched exactly, episode by episode, snapshots included.
+
+**Death logging** (`ai_death_log`, on by default in `evaluate.py`):
+- Each death goes to the copy's `hook.log.deaths` (`DeathHeader` in `shared.h`):
+  - the last 90 decisions (3 s), each with its inputs, action and player position;
+  - the 24 bullets, lasers and enemies nearest the player's hitbox at the death, with each bullet's place in the network's threat order;
+  - every action of the episode.
+- **Timing found while checking:** the hook notices a death on the frame after the hit, and may also make a decision on that frame with the player already hit. `deaths.py` ignores such decisions.
+- `tools/train/deaths.py` sorts each death into one type:
+  - doomed;
+  - enemy contact;
+  - missed by look-ahead;
+  - wrong choice;
+  - boxed in;
+  - no clear action in 3 s.
+- **Enemy contact** means no bullet or laser touching, and an enemy's centre within 16 pixels. The enemy hitbox isn't mapped yet; the contact deaths seen had the enemy's centre 3-12 pixels from the player's, with the nearest bullet 10-50 pixels away.
+
+**Replays** (`ai_replay`, `ai_hold_frame`):
+- `tools/train/replay.py` sets up a drawing copy with the same fixed start, then plays a death's recorded actions from its slot and gameplay seed.
+- It holds the game every few frames over the last 90 for a screenshot, and makes a contact sheet per death.
+- **Verified:** 8 of 8 replayed deaths reproduced exactly, with the same length, ending in a death.
+
+**First look, on the small test (30 episodes per policy):**
+- The dodger's 21 section 1 deaths: 13 enemy contact, 7 boxed in, 1 missed by look-ahead. The dodger only reads the look-ahead, which ignores enemy bodies. The replay shows it drifting to the top of the screen into a row of fairies.
+- The network's 5 deaths (sample policy, sections 3 and 4) were all wrong choices. Each was a bullet that flew in a straight line, as the look-ahead assumes, into a move the look-ahead had marked blocked, at a decision where a clear move existed.
+
+**Gameplay unchanged:** a 13,000-frame trace with the new hook was identical to the reference.
+
 ### Evaluation of the final checkpoint (update 8,040)
 
 Same settings as the checkpoint 809 evaluation (seeds 1001-1003, 100 episodes per policy per section, exploration off for greedy), with greedy, sample and dodge only. Random and still never cleared sections 1, 2 or 4 last time. Took 9 minutes. Results are in `runs/eval-7996-run/results.md`, which is not committed.
@@ -20,12 +60,13 @@ Same settings as the checkpoint 809 evaluation (seeds 1001-1003, 100 episodes pe
 - **The exploring policy ("sample") improved more:** section 1 clear 79% → 95%, midboss 84% → 93%.
 - **So it was still learning in sections 1, 2 and 4,** even though the training numbers looked flat.
 
-**The two evaluations did not face the same starts. Found here, and explained by the code:**
+**The two evaluations did not face the same starts:**
 - Dodge was expected to reproduce its old numbers exactly, but didn't: section 1 went 71% → 76%, and section 3's average length went 283 → 866 frames.
-- **Cause:** each copy's setup pass, which saves the snapshots, is played by the checkpoint being evaluated (`play_copy` sets the sample policy). A different network reaches each section in a different state, so the snapshots differ.
+- **Cause, found in the hook logs:** each launch reaches the stage at a slightly different game frame. Seed 1001's section 1 snapshot was saved at frame 156 in one evaluation and 158 in the other. The game's random numbers are also not set at the start. So the same seed and slot gave a death in one evaluation and a clear in the other.
+- **Not the cause:** the network being evaluated. The setup pass is played by the untrained random network with invincibility on, in training and in evaluation alike, as designed. The hook loads trained weights only when the episode loop starts (logged as "weights update" after the snapshots). An earlier version of this entry got that wrong.
 - Within one evaluation every policy still faces the same starts, so the comparisons against the baselines hold. Comparisons between checkpoints are only approximate.
 - **Section 3 shows this most:** its starts in this evaluation are about 3 times longer, and one seed's are much harder (greedy clears 66% on it). Greedy dies more than dodge there: 0.12 against 0.04 per episode. That is the first section where the network is worse than the dodger on deaths, although their returns are equal. Training runs only one copy on section 3 since the rebalance, so this needs checking with fixed starts before blaming the network.
-- **Needed:** a fixed set of starts for comparing checkpoints. For example, play the setup pass with one reference policy (dodge, or a fixed checkpoint) instead of the one being evaluated.
+- **Planned fix:** fixed starts. The evaluation copy restarts the stage and sets both random numbers at its first frame, as traces do, so the same seed always gives the same snapshots.
 
 ## 2026-12-16
 
