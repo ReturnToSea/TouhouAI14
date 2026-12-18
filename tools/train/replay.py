@@ -43,6 +43,8 @@ def set_up(copy_info):
     hook.set("ai_fixed_start", 1)
     hook.set("ai_policy", POLICY_STILL)  # between replays
     hook.set("ai_sync", 0)
+    hook.set("ai_flags", copy_info.get("ai_flags", 0))
+    hook.set("ai_death_log", 1 if copy_info.get("log_deaths") else 0)
     hook.set("ai_hidden", 128)
     hook.set("mode", MODE_AI)
     hook.set("ai_train", 1)
@@ -141,6 +143,10 @@ def main():
     parser.add_argument("--frames", type=int, default=90, help="how far before the death to start")
     parser.add_argument("--every", type=int, default=6)
     parser.add_argument("--build", default="build")
+    parser.add_argument("--legacy-inputs", action="store_true",
+                        help="give the replay copy the inputs from before 2026-12-18 (gameplay is the same either way)")
+    parser.add_argument("--log-deaths", action="store_true",
+                        help="write the replayed deaths to the replay copy's hook.log.deaths, with its own inputs")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
     sys.path.insert(0, str(HERE))
@@ -171,7 +177,8 @@ def main():
     try:
         for seed, section in sorted({(d["seed"], d["section"]) for d in chosen}):
             job = f"{args.eval}-replay-{time.strftime('%m%d-%H%M%S')}-s{seed}-{section}"
-            copy_info = {"job": job, "seed": seed, "section": section, "pid": launch(job)}
+            copy_info = {"job": job, "seed": seed, "section": section, "pid": launch(job),
+                         "ai_flags": 0x10 if args.legacy_inputs else 0, "log_deaths": args.log_deaths}
             launched.append(copy_info)
             set_up(copy_info)
             same = copy_info["starts"] == starts.get((seed, section))
@@ -179,7 +186,7 @@ def main():
                 name = f"{section}-{d['policy']}-{d['type'].replace(' ', '-')}-e{d['episode']}"
                 (out / name).mkdir(exist_ok=True)
                 entry = {"name": name, "death": {k: v for k, v in d.items() if k != "actions_list"},
-                         "same_starts": same}
+                         "same_starts": same, "job": job}
                 try:
                     shots, outcome = replay(copy_info, d, args.frames, args.every, out / name)
                     contact_sheet(shots, d["episode_frames"], out / f"{name}.png")

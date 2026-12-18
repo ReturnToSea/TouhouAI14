@@ -174,9 +174,10 @@ typedef struct {
     // Evaluation, fixed starts: set with the setup pass, before Python asks for a restart. The hook
     // holds still until that restart, then on its first frame sets both game random numbers from
     // ai_seed (as a trace does) and starts the setup pass there. So a seed always gives the same
-    // snapshots, whichever launch or checkpoint.
+    // snapshots, whichever launch or checkpoint. The setup pass then plays random moves from the
+    // seed rather than the untrained network, so the snapshots don't depend on the inputs either.
     volatile unsigned long ai_fixed_start;
-    // Evaluation: 1 writes each death to <log>.deaths (DeathHeader below).
+    // Evaluation and replays: 1 writes each death to <log>.deaths (DeathHeader below).
     volatile unsigned long ai_death_log;
     // Replay: Python writes an episode's actions (one byte per decision) to <log>.replay, sets the
     // slot and gameplay seed it started from, and raises ai_replay by one. The hook plays that
@@ -249,7 +250,7 @@ typedef struct {
 // has to match. Followed by `steps` DeathSteps (oldest first, each followed by `inputs` floats),
 // then `nearby` NearObjects, then `actions` bytes: every action of the episode, one per decision.
 #define DEATH_MAGIC 0x48544454ul // "TDTH"
-#define DEATH_VERSION 1
+#define DEATH_VERSION 2 // 2: gaps use the game's circle test, enemies carry their contact radius
 #define DEATH_WINDOW 90 // decisions kept before a death: 3 s at one decision per 2 frames
 #define DEATH_MAX_ACTIONS 16384
 typedef struct {
@@ -280,8 +281,8 @@ typedef struct {
     long type;
     float x, y;       // relative to the player
     float vx, vy;     // bullets: velocity; lasers: direction
-    float size_a, size_b; // bullets: width and height; lasers: length and width; enemies: 0
-    float gap;        // distance to the player's hitbox edge (enemies: to its centre)
+    float size_a, size_b; // bullets: width and height; lasers: length and width; enemies: contact radius
+    float gap;        // how far from touching, by the game's test (below 0: touching)
     long rank;        // bullets: place in the network's threat order (0 = first); -1 otherwise
     unsigned long flags; // bullets: the game's flags
     long id;          // bullets: slot address, to match across frames; 0 otherwise

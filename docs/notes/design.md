@@ -30,14 +30,14 @@ All positions relative to the player, scaled to about -1 to 1. One input vector,
 | Bullets | the 64 most threatening: position, velocity, hitbox radius, and a present/absent flag; ranked by how soon each comes closest to the player, empty slots zeroed | 64 × 6 |
 | Bullet summary | every bullet, counted by direction (8) and distance band (3) | 24 |
 | Lasers | the nearest 8: position, angle, length, width, and a present flag | 8 × 6 |
-| Enemies | the nearest 16: position, HP as a fraction of max, and a present flag | 16 × 4 |
-| Boss | present, position, HP left in this phase as a fraction, phase time left, spell card or not, invulnerable or not | 7 |
+| Enemies | the nearest 16: position, HP as a fraction of max, a present flag, and velocity (added 2026-12-18) | 16 × 6 |
+| Boss | present, position, HP left in this phase as a fraction, phase time left, spell card or not, invulnerable or not, a phase-active flag, and velocity (added 2026-12-18) | 10 |
 | Items | the nearest 8: position and a present flag | 8 × 3 |
 | Look-ahead | see below | 18 |
 
 **Decided: bullets are seen three ways, together the baseline.**
 
-- **Look-ahead values, from every bullet:** for each of the 18 actions, how many frames (up to about 30) the player could keep making that move before touching a bullet, if every bullet kept going straight. Expected to help learning the most, because they hand the network the answer to "which moves are safe" instead of making it work that out from deaths. Weakness: curving or accelerating bullets make them wrong, which is why the raw list stays too. The cost hasn't been measured; it gets measured once built.
+- **Look-ahead values, from every bullet and every enemy body:** for each of the 18 actions, how many frames (up to about 30) the player could keep making that move before touching a bullet, an enemy or a laser, if bullets and enemies kept going straight. Enemy bodies were added on 2026-12-18, after about half of the trained network's deaths turned out to be contact with an enemy or the boss. At the same time the touch test became the game's own: distance² < player radius² + radius², with circle bullets' radius scaled by `+0x13bc`. It had used distance < player radius + radius, which is larger. The older inputs stay available as the setting `OBS_LEGACY` (589 inputs), for evaluating networks trained on them. Expected to help learning the most, because they hand the network the answer to "which moves are safe" instead of making it work that out from deaths. Weakness: curving or accelerating bullets make them wrong, which is why the raw list stays too. The cost hasn't been measured; it gets measured once built.
 - **The 64 most threatening bullets,** for exact positions: threading tight gaps, and correcting where look-ahead is wrong. Ranking by threat instead of distance costs nothing extra, and keeps fast bullets that are still far away.
 - **A count of every bullet** by direction and distance band, so a dense wall past the 64th bullet isn't invisible. Expected to matter least; cheap insurance.
 

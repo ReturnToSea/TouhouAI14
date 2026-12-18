@@ -13,8 +13,9 @@ would touch a bullet or laser (1 = nothing within 30 frames). It assumes bullets
 velocity and lasers stay put, and ignores enemy bodies.
 
 - doomed: died within 30 frames of the start, or no action was clear at any decision since the start.
-- enemy contact: no bullet or laser touching the hitbox, and an enemy's centre within 16 pixels.
-  The look-ahead ignores enemy bodies, and their hitbox size isn't mapped yet.
+- enemy contact: no bullet or laser touching the hitbox, and an enemy touching it by the game's
+  test, within 2 pixels (death logs from 2026-12-18 on: version 2). Older logs: an enemy's centre
+  within 16 pixels.
 - missed by look-ahead: at the last decision, the action taken was predicted to stay clear for
   longer than the player actually lived. Something the look-ahead doesn't model hit it.
 - wrong choice: at the last decision with any clear action, the action taken wasn't clear, and no
@@ -99,7 +100,13 @@ def classify(d):
     if frames <= HORIZON or (from_start and not clear.any()):
         return "doomed"
     touching = any(n["type"] in (1, 2) and n["gap"] < 0 for n in d["near"])
-    if not touching and any(n["type"] in (3, 4) and n["gap"] < CONTACT for n in d["near"]):
+    if d["version"] >= 2:
+        # Gaps by the game's own test, enemies with their real contact radius. Positions are read
+        # a frame after the hit, so an enemy may have moved a little since.
+        contact = any(n["type"] in (3, 4) and n["gap"] < 2.0 for n in d["near"])
+    else:
+        contact = any(n["type"] in (3, 4) and n["gap"] < CONTACT for n in d["near"])
+    if not touching and contact:
         return "enemy contact"
     last = steps[-1]
     predicted = ahead[-1][last["action"]] * HORIZON  # first hit frame for the action taken (30 = none seen)

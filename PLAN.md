@@ -71,6 +71,9 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Evaluation** (2026-12-16): `tools/train/evaluate.py`, no exploration, unseen snapshots, identical starts for every policy, 3 seeds
 - [x] **Fixed evaluation starts** (2026-12-18): the same seed gives the same snapshots and the same episodes in every evaluation, so checkpoints can be compared exactly. Verified by two runs matching row for row
 - [x] **Death logging, sorting and replays** (2026-12-18): `tools/train/deaths.py` and `tools/train/replay.py`. 8 of 8 replayed deaths reproduced exactly
+- [x] **Enemies in the look-ahead, the game's own hit test, enemy and boss velocities** (2026-12-18): 623 inputs; the old 589 kept as `OBS_LEGACY` for older checkpoints. Trace identical; 18 of 18 replayed deaths reproduced, and the new look-ahead flags every contact death
+- [~] **Fresh training run with the new inputs** (`stage1-run2-train`, 2026-12-18), compared with the first run's checkpoints at the same updates on fixed starts
+- [ ] **Snapshots spread through each section** (proposed 2026-12-18, after the comparison): episodes start only in each section's first second now, so long boss phases and the end of section 3 get little practice. Up to 8 snapshots per copy fit
 - [x] **Baselines**: random, standing still, and a look-ahead dodger. At checkpoint 809 the network beats every baseline on return in every section; on clear rate, the dodger is ahead on the midboss (100% against 96%) and they tie on section 3. **Decided:** the bar uses return, with deaths reported, so checkpoint 809 meets it. Watch boss deaths against the dodger (network 3%, dodger 1%)
 
 ### Supporting reverse engineering

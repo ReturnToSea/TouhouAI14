@@ -743,6 +743,9 @@ static void begin_episode(int section, long game_frame)
     log_line("episode %ld: section %d starts at game frame %ld", g_episode_index, section, game_frame);
 }
 
+// Fixed-start setup passes keep the player below this line (y runs 0 to 448, down the screen).
+#define SETUP_LINE_Y 270.0f
+
 // Setup pass: saves this section's snapshots in its first episode, 20 frames apart.
 #define SETUP_PER_SECTION 4
 #define SETUP_SPACING 20
@@ -762,9 +765,11 @@ static void setup_tick(long game_frame)
     }
     SnapshotStats stats = {0};
     int ok = snapshots_allowed() && snapshot_take(slot, &stats);
-    log_line("setup: slot %d (section %d, frame %ld into it) at game frame %ld, power %ld: %s, %lu us", slot,
-             g_episode_section, g_episode_frames, game_frame, (long)READ_INT(0x4F5858), ok ? "ok" : "FAILED",
-             stats.micros);
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    log_line("setup: slot %d (section %d, frame %ld into it) at game frame %ld, power %ld, player at %.1f, %.1f: "
+             "%s, %lu us", slot, g_episode_section, g_episode_frames, game_frame, (long)READ_INT(0x4F5858),
+             player ? *(float *)(player + 0x5E0) : 0.0f, player ? *(float *)(player + 0x5E4) : 0.0f,
+             ok ? "ok" : "FAILED", stats.micros);
     if (!ok) {
         g_shared->ai_setup = 0;
         return;
@@ -1258,7 +1263,7 @@ static void train_frame(long game_frame, unsigned long *input)
         return;
     }
     ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
-    if (end == END_DEATH && g_shared->ai_death_log && !g_replay_active) {
+    if (end == END_DEATH && g_shared->ai_death_log) {
         death_log_write(game_frame, state, lives);
     }
     if (g_episodes_file) {
@@ -1334,6 +1339,9 @@ static void update_ai(unsigned long *input)
             *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)(mix & 0xFFFF);
             *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)(mix >> 16);
             g_fixed_state = 2;
+            // The setup pass then plays random moves from this seed, without the network, so the
+            // snapshots don't depend on the inputs' layout or the starting weights either.
+            ai_seed(mix | 1);
             log_line("fixed start at game frame %ld: random numbers %u and %u from seed %lu", game_frame,
                      mix & 0xFFFF, mix >> 16, g_shared->ai_seed);
         }
@@ -1350,7 +1358,16 @@ static void update_ai(unsigned long *input)
         long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
         int decided = 0;
         if (frames_since_decision % every == 0) {
-            g_ai_last_input = ai_step((int)section, game_frame - section_start, g_episode_index, POLICY_SAMPLE);
+            int setup_policy = g_shared->ai_fixed_start ? POLICY_RANDOM : POLICY_SAMPLE;
+            g_ai_last_input = ai_step((int)section, game_frame - section_start, g_episode_index, setup_policy);
+            if (setup_policy == POLICY_RANDOM) {
+                // Random moves can strand the player high up, where bosses arrive: above the
+                // line, moving up is dropped, so the player stays in the bottom 40% of the area.
+                BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+                if (player && *(float *)(player + 0x5E4) < SETUP_LINE_Y) {
+                    g_ai_last_input &= ~0x10ul;
+                }
+            }
             g_shared->ai_decisions++;
             decided = 1;
         }

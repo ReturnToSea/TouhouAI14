@@ -30,11 +30,17 @@
 #define BULLET_DATA 0xBC0 // x, y, z, vx, vy, vz
 #define BULLET_SIZE 0xBE0 // width (radius for circles), height
 #define BULLET_STATE 0xC0E // 16-bit, 0 empty
+#define BULLET_SCALE 0x13BC // hitbox scale: a circle's radius is width times this
 
 #define ENEMY_LIST 0xD0
 #define ENEMY_BOSS 0x5C
 #define ENEMY_X 0x1234
 #define ENEMY_Y 0x1238
+#define ENEMY_VX 0x1268 // velocity, pixels per frame
+#define ENEMY_VY 0x126C
+#define ENEMY_CONTACT 0x1308 // contact with the player: radius is half of this
+#define ENEMY_BOX_LENGTH 0x130C // with flag 0x1000 the game tests a rotated box this long instead
+#define ENEMY_NO_CONTACT 0x51F4 // above 0: no contact test
 #define ENEMY_TIMER 0x14B0
 #define ENEMY_HP 0x5164
 #define ENEMY_MAX_HP 0x5168
@@ -83,6 +89,33 @@ typedef struct {
     BYTE *ptr; // the game's bullet, for the death log
 } Bullet;
 
+// The game's circle test (0x44efa0) hits when distance^2 < player radius^2 + radius^2. This is
+// the distance between centres at which a circle of `radius` touches the player.
+static float touch_distance(float radius, float player_radius)
+{
+    return sqrtf(radius * radius + player_radius * player_radius);
+}
+
+// OBS_LEGACY: the inputs as they were before 2026-12-18 (the sum of the radii, no bullet scale, no
+// enemy bodies in the look-ahead, no enemy or boss velocities), for evaluating older networks.
+static float touch_distance_for(unsigned flags, float radius, float player_radius)
+{
+    return (flags & OBS_LEGACY) ? radius + player_radius : touch_distance(radius, player_radius);
+}
+
+// A bullet's radius for the game's test (a box: half its longer side).
+static float bullet_radius(BYTE *b)
+{
+    float w = READ_FLOAT(b + BULLET_SIZE), h = READ_FLOAT(b + BULLET_SIZE + 4);
+    long bullet_flags = READ_INT(b + BULLET_FLAGS);
+    if (bullet_flags & 0x10) return w * READ_FLOAT(b + BULLET_SCALE);
+    return 0.5f * (w > h ? w : h) * ((bullet_flags & 0x40) ? READ_FLOAT(b + BULLET_SCALE) : 1.0f);
+}
+
+// Enemy bodies, for the look-ahead: circles that move, like bullets.
+#define MAX_BODIES 128
+static Bullet g_bodies[MAX_BODIES];
+
 static Bullet g_bullets[MAX_BULLETS];
 static int g_order[MAX_BULLETS];
 static float g_items[256][2];
@@ -104,8 +137,9 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *l)
     l->summary = n;   n += 24;
     l->lookahead = n; n += 18;
     l->lasers = n;    n += OBS_LASERS * 7;
-    l->enemies = n;   n += OBS_ENEMIES * 4;
-    l->boss = n;      n += 8;
+    int legacy = (flags & OBS_LEGACY) != 0;
+    l->enemies = n;   n += OBS_ENEMIES * (legacy ? 4 : 6);
+    l->boss = n;      n += legacy ? 8 : 10;
     l->items = n;     n += OBS_ITEMS * 3;
     l->grid = n;      n += (flags & OBS_GRID) ? GRID_SIZE * GRID_SIZE : 0;
     l->total = n;
@@ -159,8 +193,12 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags)
             o->y = v[1] - py;
             o->vx = v[3];
             o->vy = v[4];
-            float w = READ_FLOAT(b + BULLET_SIZE), h = READ_FLOAT(b + BULLET_SIZE + 4);
-            o->radius = (READ_INT(b + BULLET_FLAGS) & 0x10) ? w : 0.5f * (w > h ? w : h);
+            if (flags & OBS_LEGACY) {
+                float w = READ_FLOAT(b + BULLET_SIZE), h = READ_FLOAT(b + BULLET_SIZE + 4);
+                o->radius = (READ_INT(b + BULLET_FLAGS) & 0x10) ? w : 0.5f * (w > h ? w : h);
+            } else {
+                o->radius = bullet_radius(b); // as the game's test (0x416de9); a box approximated
+            }
             o->ptr = b;
             if (flags & OBS_RANK_BY_DISTANCE) {
                 o->key = sqrtf(o->x * o->x + o->y * o->y);
@@ -177,7 +215,7 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags)
                     float e = sqrtf(cx * cx + cy * cy) + SPEED_FAST * T[k];
                     if (e < best) best = e;
                 }
-                o->key = best - o->radius - player_radius;
+                o->key = best - touch_distance_for(flags, o->radius, player_radius);
             }
             g_order[count] = count;
             count++;
@@ -217,10 +255,10 @@ static float segment_distance(const Segment *s, float px, float py)
 }
 
 // For each of the 18 actions: the first frame (out of OBS_LOOKAHEAD_FRAMES) at which holding it
-// would touch a bullet or laser, as a fraction; 1 when nothing is touched. Bullets are assumed to
-// keep their velocity and lasers to stay put. Positions here are relative to the player.
-static void build_lookahead(float *out, int count, const Segment *lasers, int laser_count, float px,
-                            float py, float player_radius)
+// would touch a bullet, an enemy's body or a laser, as a fraction; 1 when nothing is touched.
+// Bullets and enemies are assumed to keep their velocity and lasers to stay put. Positions here are relative to the player.
+static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
+                            const Segment *lasers, int laser_count, float px, float py, float player_radius)
 {
     static const float DIR[9][2] = {{0, 0},           {0, -1},          {0, 1},
                                     {-1, 0},          {1, 0},           {-0.70710678f, -0.70710678f},
@@ -239,10 +277,11 @@ static void build_lookahead(float *out, int count, const Segment *lasers, int la
             path_y[a][t] = clamp(py + d[1] * speed * t, AREA_TOP, AREA_BOTTOM) - py;
         }
     }
-    for (int i = 0; i < count; i++) {
-        const Bullet *b = &g_bullets[i];
+    for (int i = 0; i < count + body_count; i++) {
+        // Bullets, then enemy bodies: both are circles assumed to keep their velocity.
+        const Bullet *b = i < count ? &g_bullets[i] : &bodies[i - count];
         float reach = (SPEED_FAST + sqrtf(b->vx * b->vx + b->vy * b->vy)) * H;
-        float hit = b->radius + player_radius;
+        float hit = touch_distance_for(flags, b->radius, player_radius);
         if (sqrtf(b->x * b->x + b->y * b->y) - hit > reach) {
             continue; // can't get close enough within the look-ahead
         }
@@ -314,7 +353,36 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
     return count;
 }
 
-static void build_enemies(float *out, BYTE *boss, float px, float py)
+// Every enemy (the boss included) the game would test for contact with the player now, as circles
+// relative to the player. Mirrors the enemy update's test (0x423d86).
+static int read_bodies(Bullet *out, int max, float px, float py)
+{
+    int count = 0, seen = 0;
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    BYTE *node = manager ? READ_PTR(manager + ENEMY_LIST) : NULL;
+    while (node && count < max && seen < MAX_LIST) {
+        BYTE *e = READ_PTR(node);
+        if (e) {
+            long flags = READ_INT(e + ENEMY_FLAGS);
+            if (!(flags & 0x22) && !(flags & 0x4000000) && READ_INT(e + ENEMY_NO_CONTACT) < 1) {
+                Bullet *o = &out[count++];
+                o->x = READ_FLOAT(e + ENEMY_X) - px;
+                o->y = READ_FLOAT(e + ENEMY_Y) - py;
+                o->vx = READ_FLOAT(e + ENEMY_VX);
+                o->vy = READ_FLOAT(e + ENEMY_VY);
+                // A rotated box (flag 0x1000) is approximated by a circle of half its length.
+                o->radius = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
+                o->key = 0.0f;
+                o->ptr = e;
+            }
+        }
+        seen++;
+        node = READ_PTR(node + 4);
+    }
+    return count;
+}
+
+static void build_enemies(float *out, int legacy, BYTE *boss, float px, float py)
 {
     static float keys[512][1];
     static BYTE *enemies[512];
@@ -342,15 +410,19 @@ static void build_enemies(float *out, BYTE *boss, float px, float py)
     for (int i = 0; i < kept; i++) {
         BYTE *e = enemies[order[i]];
         long hp = READ_INT(e + ENEMY_HP), max_hp = READ_INT(e + ENEMY_MAX_HP);
-        float *row = out + i * 4;
+        float *row = out + i * (legacy ? 4 : 6);
         row[0] = (READ_FLOAT(e + ENEMY_X) - px) * POS_SCALE;
         row[1] = (READ_FLOAT(e + ENEMY_Y) - py) * POS_SCALE;
         row[2] = max_hp > 0 ? clamp((float)hp / (float)max_hp, 0.0f, 1.0f) : 0.0f;
         row[3] = 1.0f;
+        if (!legacy) {
+            row[4] = READ_FLOAT(e + ENEMY_VX) * 0.125f; // same scale as bullet velocities
+            row[5] = READ_FLOAT(e + ENEMY_VY) * 0.125f;
+        }
     }
 }
 
-static void build_boss(float *out, BYTE *boss, float px, float py)
+static void build_boss(float *out, int legacy, BYTE *boss, float px, float py)
 {
     if (!boss) {
         g_phase_boss = NULL;
@@ -383,6 +455,10 @@ static void build_boss(float *out, BYTE *boss, float px, float py)
     }
     out[5] = (READ_INT(boss + ENEMY_SPELL_MODE) & 1) ? 1.0f : 0.0f;
     out[6] = READ_INT(boss + ENEMY_INVULNERABLE) > 0 ? 1.0f : 0.0f;
+    if (!legacy) {
+        out[8] = READ_FLOAT(boss + ENEMY_VX) * 0.125f;
+        out[9] = READ_FLOAT(boss + ENEMY_VY) * 0.125f;
+    }
 }
 
 // Scanning every item slot is expensive, so the list is only refreshed every few frames.
@@ -468,13 +544,15 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     if (flags & OBS_NO_LOOKAHEAD) {
         for (int a = 0; a < 18; a++) out[l->lookahead + a] = 1.0f;
     } else {
-        build_lookahead(out + l->lookahead, count, segments, laser_count, px, py, player_radius);
+        int bodies = (flags & OBS_LEGACY) ? 0 : read_bodies(g_bodies, MAX_BODIES, px, py);
+        build_lookahead(out + l->lookahead, flags, count, g_bodies, bodies, segments, laser_count, px, py,
+                        player_radius);
     }
 
     BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
     BYTE *boss = manager ? READ_PTR(manager + ENEMY_BOSS) : NULL;
-    build_enemies(out + l->enemies, boss, px, py);
-    build_boss(out + l->boss, boss, px, py);
+    build_enemies(out + l->enemies, (flags & OBS_LEGACY) != 0, boss, px, py);
+    build_boss(out + l->boss, (flags & OBS_LEGACY) != 0, boss, px, py);
 
     if (g_calls++ % ITEM_SCAN_INTERVAL == 0) scan_items();
     build_items(out + l->items, px, py);
@@ -522,6 +600,8 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
     int kept = 0;
     NearObject o;
 
+    // The real radii, whatever inputs the network has: this is for judging what hit the player.
+    // (The threat order, and so `rank`, still follows the network's own inputs.)
     int count = read_bullets(px, py, pr, flags);
     for (int i = 0; i < count; i++) {
         const Bullet *b = &g_bullets[i];
@@ -533,7 +613,7 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
         o.vy = b->vy;
         o.size_a = READ_FLOAT(b->ptr + BULLET_SIZE);
         o.size_b = READ_FLOAT(b->ptr + BULLET_SIZE + 4);
-        o.gap = sqrtf(b->x * b->x + b->y * b->y) - b->radius - pr;
+        o.gap = sqrtf(b->x * b->x + b->y * b->y) - touch_distance(bullet_radius(b->ptr), pr);
         o.flags = (unsigned long)READ_INT(b->ptr + BULLET_FLAGS);
         o.id = (long)(size_t)b->ptr;
         int rank = 0; // the network sees the bullet_count with the smallest keys
@@ -572,14 +652,19 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
         BYTE *e = READ_PTR(node);
         if (e) {
             float x = READ_FLOAT(e + ENEMY_X) - px, y = READ_FLOAT(e + ENEMY_Y) - py;
-            if (e == boss || (!(READ_INT(e + ENEMY_FLAGS) & 0x20) && !(x == -px && y == -py))) {
+            long enemy_flags = READ_INT(e + ENEMY_FLAGS);
+            if (!(enemy_flags & 0x22) && !(enemy_flags & 0x4000000) && READ_INT(e + ENEMY_NO_CONTACT) < 1) {
                 memset(&o, 0, sizeof(o));
                 o.type = e == boss ? NEAR_BOSS : NEAR_ENEMY;
                 o.x = x;
                 o.y = y;
-                o.gap = sqrtf(x * x + y * y); // the enemy's hitbox size isn't mapped yet
+                o.vx = READ_FLOAT(e + ENEMY_VX);
+                o.vy = READ_FLOAT(e + ENEMY_VY);
+                float radius = 0.5f * READ_FLOAT(e + ((enemy_flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
+                o.size_a = radius;
+                o.gap = sqrtf(x * x + y * y) - touch_distance(radius, pr);
                 o.rank = -1;
-                o.flags = (unsigned long)READ_INT(e + ENEMY_FLAGS);
+                o.flags = (unsigned long)enemy_flags;
                 keep_nearest(out, &kept, max, &o);
             }
         }

@@ -170,7 +170,7 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 
 **Live:** in a Stage 1 boss screenshot, logged bullets fell within 2 to 13 game units of all 7 large bullets measured. Bullets are moving and the timing isn't exact, so that's about as close as this method can get.
 
-**The game's circle test (`0x44efa0`) hits when distance² < player radius² + radius²,** not when distance < player radius + radius. **Read from the disassembly.** For a circle bullet, the radius is `+0xbe0` × the scale at `+0x13bc` (`0x416de9`). **Read.** The player's radius is the float at `+4` in its shot data (`+0x688`), times `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set. **Read.** The look-ahead input (`native/observe.c`) still uses the sum of the radii and ignores the scale, so it marks some moves as hits that the game doesn't count.
+**The game's circle test (`0x44efa0`) hits when distance² < player radius² + radius²,** not when distance < player radius + radius. **Read from the disassembly.** For a circle bullet, the radius is `+0xbe0` × the scale at `+0x13bc` (`0x416de9`). **Read.** The player's radius is the float at `+4` in its shot data (`+0x688`), times `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set. **Read.** The look-ahead input (`native/observe.c`) uses this test, with the scale, since 2026-12-18 (before that it used the sum of the radii, which marked some safe moves as hits).
 
 **Hitbox sizes seen:** 2.4, 4, 7 and 8.5. Almost every bullet used the circle test, with `+0xbe0` as its radius (flag `0x10`). **Live** for the sizes, **Read** for the radius.
 

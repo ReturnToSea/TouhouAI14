@@ -74,20 +74,27 @@ def main():
         x1, y1 = x0 + cos_a * length * 400 * scale, y0 + sin_a * length * 400 * scale
         d.line([x0, y0, x1, y1], fill=(255, 0, 255), width=max(int(width * 32 * scale / 2), 2))
 
+    # Enemy rows were 4 values (x, y, hp, present) and became 6 (plus velocity) on 2026-12-18.
+    per_enemy = (boss - enemies) // 16
     for i in range(16):
-        ex, ey, hp, present = v[enemies + i * 4: enemies + i * 4 + 4]
+        row = v[enemies + i * per_enemy: enemies + (i + 1) * per_enemy]
+        ex, ey, hp, present = row[:4]
         if not present:
             break
         cx, cy = rel(ex, ey)
         d.rectangle([cx - 14, cy - 14, cx + 14, cy + 14], outline=(60, 120, 255), width=2)
         d.text((cx + 16, cy - 8), f"{hp:.2f}", fill=(60, 120, 255))
+        if per_enemy >= 6:  # velocity, drawn as 10 frames of movement
+            d.line([cx, cy, cx + row[4] * 8 * 10 * scale, cy + row[5] * 8 * 10 * scale], fill=(60, 120, 255), width=2)
 
-    b = v[boss: boss + 8]
+    b = v[boss: items]
     if b[0]:
         cx, cy = rel(b[1], b[2])
         d.rectangle([cx - 30, cy - 30, cx + 30, cy + 30], outline=(180, 60, 255), width=3)
         d.text((cx + 34, cy - 20), f"hp {b[3]:.2f} time {b[4]:.2f}\nspell {b[5]:.0f} invuln {b[6]:.0f} phase {b[7]:.0f}",
                fill=(220, 160, 255))
+        if len(b) >= 10:
+            d.line([cx, cy, cx + b[8] * 8 * 10 * scale, cy + b[9] * 8 * 10 * scale], fill=(180, 60, 255), width=3)
 
     for i in range(8):
         ix, iy, present = v[items + i * 3: items + i * 3 + 3]

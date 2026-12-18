@@ -40,6 +40,8 @@ import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
 from th14_control import Hook, MODE_AI, SPEEDS, request_restart, start_game  # noqa: E402
 
+OBS_LEGACY = 0x10  # native/observe.h
+LEGACY_INPUTS = 589
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
 
@@ -83,7 +85,8 @@ def play_copy(copy_info, args, tag, results, errors):
         hook.set("ai_death_log", 0 if args.no_death_log else 1)
         hook.set("ai_policy", POLICIES["sample"])
         hook.set("ai_sync", 0)
-        hook.set("ai_hidden", 128)
+        hook.set("ai_flags", args.ai_flags)  # before the AI starts: it fixes the input layout
+        hook.set("ai_hidden", args.hidden)
         hook.set("mode", MODE_AI)
         hook.set("ai_train", 1)
         hook.set("ai_playthrough", 1)
@@ -98,6 +101,13 @@ def play_copy(copy_info, args, tag, results, errors):
             if time.monotonic() > deadline or not alive(copy_info["pid"]):
                 raise TimeoutError("setup pass didn't finish")
             time.sleep(0.1)
+        # The checkpoint must have loaded: a network with a different input count is refused by
+        # the hook, which would then play its random starting weights.
+        deadline = time.monotonic() + 30
+        while hook.get("weights_update") != 1:
+            if time.monotonic() > deadline:
+                raise RuntimeError("the checkpoint's weights didn't load (wrong input count for this hook build?)")
+            time.sleep(0.05)
         # Where the snapshots were saved, to check that two evaluations faced the same starts.
         slots = range((section - 1) * 4, section * 4)
         copy_info["starts"] = {"frames": [hook.get(f"setup_frame_{i}") for i in slots],
@@ -194,6 +204,9 @@ def main():
     inputs = saved["model"]["actor.0.weight"].shape[1]
     hidden = saved["settings"]["hidden"]
     model = PolicyValue(inputs, hidden)
+    # Networks from before 2026-12-18 have 589 inputs: the hook rebuilds those exactly (OBS_LEGACY).
+    args.ai_flags = OBS_LEGACY if inputs == LEGACY_INPUTS else 0
+    args.hidden = hidden
     model.load_state_dict(saved["model"])
     tag = int(time.time()) % 1000000 + 1
     weights = Weights(model, tag)
@@ -218,7 +231,8 @@ def main():
                 stop(c["job"], c["pid"])
             run.set(seeds_done=seed, results_so_far=len(results), errors=errors)
         summary = summarize(results, policies)
-        title = f"Evaluation of {args.run}, checkpoint {args.checkpoint} (update {saved['update']})"
+        title = f"Evaluation of {args.run}, checkpoint {args.checkpoint} (update {saved['update']})" + \
+            (", with the old inputs" if args.ai_flags & OBS_LEGACY else "")
         (run.dir / "results.json").write_text(json.dumps({"checkpoint": str(checkpoint_path),
                                                           "update": saved["update"], "args": vars(args),
                                                           "errors": errors, "summary": summary,

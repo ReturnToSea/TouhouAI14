@@ -4,6 +4,38 @@ Newest first.
 
 ## 2026-12-18
 
+### Enemies in the look-ahead, the game's own hit test, and a new baseline for 8,040
+
+**The input change** (`native/observe.c`, 589 → 623 inputs):
+- **The look-ahead now includes enemy and boss bodies,** as circles moving at their current velocity (`+0x1268`, `+0x126c`). Radius `+0x1308` × 0.5 (or `+0x130c` × 0.5 with flag `0x1000`). Enemies the game skips for contact are skipped too: flags `0x22` or `0x4000000`, or `+0x51f4` above 0.
+- **The touch test is now the game's:** distance² < player radius² + radius². Circle bullets are scaled by `+0x13bc`, and boxes too when their flag `0x40` is set.
+- **Enemy rows gained velocity** (16 × 4 → 16 × 6), and so did the boss row (8 → 10). Both are scaled by 0.125, like bullet velocities.
+- **The old inputs are kept as the setting `OBS_LEGACY` (0x10).** `evaluate.py` picks it whenever a checkpoint has 589 inputs, and checks that the weights loaded. 8,040's evaluation with it started normally (589 inputs, weights update 1).
+- **Death logs (version 2)** use the real radii whatever the network's inputs. `deaths.py` counts contact when an enemy's gap under the game's test is below 2 pixels.
+- **Traces:** the 13,000-frame trace was identical to the reference after each of the three rebuilds (verified).
+- **Input dumps with screenshots** (`runs/inputs-enemies`, frames 1,780-1,860 and 9,300): enemy markers sit on the fairies, and the velocity lines point the way they fly (checked by eye).
+
+**Fixed starts no longer depend on the network.** The evaluation's setup pass used to be played by the untrained network. Its moves would have changed with the input count, so the old and new networks wouldn't have got the same starts. It now plays random moves from the seed.
+- **First attempt, unconstrained random moves** (`runs/eval-8040-legacy-run`): seed 1002 left all 4 boss snapshots with the player at y ≈ 108, high on the screen where the boss arrives. 8,040 died within 20 frames in 282 episodes there; the boss clear rate was 63%.
+- **Fix:** in the fixed-start setup pass, moving up is dropped while the player is above y = 270, so it stays in the bottom 40% of the play area. The 16 snapshots of every seed now start between y = 300 and 412. Training's setup pass is unchanged (decided: measure first). Every setup snapshot now logs the player's position, so bad training starts can be counted later.
+
+**New baseline: 8,040 with the old inputs on these starts** (`runs/eval-8040-legacy2-run`, seeds 1001-1003, 100 episodes per policy and section):
+
+| Section | Greedy clear | Greedy deaths per episode | Sample clear | Dodge clear |
+|---|---|---|---|---|
+| 1. Opening enemies | 98% | 0.02 | 97% | 48% |
+| 2. Midboss | 99% | 0.01 | 91% | 100% |
+| 3. Second stretch | 83% | 0.17 | 70% | 87% |
+| 4. Boss (beaten) | 94% | 0.06 | 79% | 6% |
+
+- **Greedy's deaths:** section 1, 7, all enemy contact; midboss, 2 wrong choices; section 3, 51 (39 wrong choice, 11 boxed in, 1 contact); boss, 18 (13 wrong choice, 5 contact).
+- **Section 3 is now the weakest.** Its new starts differ from the earlier evaluation's, so this is a harder set of starts, not a regression.
+
+**The new look-ahead on the logged deaths:** 18 of greedy's deaths, replayed with the new inputs (`replay.py --log-deaths`). 18 of 18 reproduced.
+- **In all 7 contact deaths,** the old look-ahead rated the chosen move fully safe (1.0, 30 frames) right up to the hit. The new one drops it to 0.13 at 4 frames before the hit and 0.07 at 2: exactly the frames left. A move rated 1.0 existed every time.
+- **In several wrong-choice deaths, the best move's rating rose,** for example from 0.27-0.57 to 1.0, because the smaller real hit test opens gaps the old one counted as closed. Two "boxed in" deaths become "wrong choice" for the same reason.
+- **The old network can't use any of this, though.** The test is whether a network trained on the new inputs stops dying this way.
+
 ### Deaths of checkpoint 8,040, sorted, and the enemy contact test mapped
 
 **Full evaluation with fixed starts and death logging** (`runs/eval-8040-fixed-run`): seeds 1001-1003, 100 episodes per policy and section.

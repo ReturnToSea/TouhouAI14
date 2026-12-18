@@ -10,6 +10,7 @@
 #define OBS_NO_SUMMARY 0x2      // the count of every bullet left at 0
 #define OBS_RANK_BY_DISTANCE 0x4 // pick the nearest bullets instead of the most threatening
 #define OBS_GRID 0x8            // add the old 24 x 24 bullet density grid at the end
+#define OBS_LEGACY 0x10         // the inputs before 2026-12-18 (589 with 64 bullets), for older networks
 
 #define OBS_DEFAULT_BULLETS 64
 #define OBS_MAX_BULLETS 128
