@@ -127,6 +127,8 @@ def play_copy(copy_info, args, tag, results, errors):
             results.append({"seed": seed, "section": section, "policy": name, "starts": copy_info["starts"],
                             "episodes": [episode_numbers(r, section) for r in rows[:args.episodes]],
                             "seconds": round(time.monotonic() - started, 1)})
+        # The copy keeps playing until the slowest copy is done; its deaths aren't scored.
+        hook.set("ai_death_log", 0)
     except Exception as e:  # noqa: BLE001 - recorded
         errors.append(f"seed {seed} section {section}: {e!r}")
 
