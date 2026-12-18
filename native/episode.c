@@ -10,6 +10,8 @@
 #define ADDR_PLAYER_PTR 0x4DB67C
 #define ADDR_ENEMY_MANAGER_PTR 0x4DB544
 #define ADDR_POWER 0x4F5858
+#define ADDR_GUI_PTR 0x4DB550
+#define GUI_DIALOGUE 0x194 // the running dialogue script, or 0 (th14-map.md, "Dialogue")
 #define PLAYER_STATE 0x684
 #define MANAGER_DAMAGE_A 0x24 // damage to all enemies in the last enemy update, zeroed each update
 #define MANAGER_DAMAGE_B 0x28
@@ -30,9 +32,14 @@
 #define PHASE_SPEED 10.0f
 #define SPELL_TIMEOUT 3.0f
 #define BOSS_BEATEN 20.0f
-static const float DEATH[4] = {-34.0f, -100.0f, -34.0f, -100.0f};
-// Section 3 (the second stretch) ends here, safely before the boss dialogue, which started at
-// game frames 5,700 to 6,350 in the runs seen so far.
+static const float DEATH[4] = {-34.0f, -200.0f, -34.0f, -200.0f};
+// Section 3 (the second stretch) ends when the boss dialogue starts. The stage clock waits for the
+// midboss, so the stretch has the same length whenever the midboss leaves (1,561 frames, one run).
+// SECOND_LIMIT is only a safety net in case no dialogue comes: the midboss leaves by about frame
+// 5,500 at the latest, so the dialogue should start by about 7,100.
+#define SECOND_LIMIT 8000L
+// The boss section's snapshots wait for this frame as well as the first phase, as before, so the
+// boss section's starts are unchanged.
 #define SECOND_CUTOFF 5400L
 
 #define READ_INT(a) (*(volatile LONG *)(a))
@@ -69,6 +76,12 @@ static void read_phase(BYTE *boss, Phase *p)
     }
     p->timer = READ_INT(boss + ENEMY_TIMER);
     p->spell = READ_INT(boss + ENEMY_SPELL_MODE) & 1;
+}
+
+static int dialogue_running(void)
+{
+    BYTE *gui = READ_PTR(ADDR_GUI_PTR);
+    return gui && READ_PTR(gui + GUI_DIALOGUE) != NULL;
 }
 
 static BYTE *current_boss(void)
@@ -152,7 +165,8 @@ int episode_frame(long game_frame, RewardFrame *out)
         end = END_CUTOFF;
     } else if (g_section == SECTION_MIDBOSS && !boss && g_last_boss) {
         end = END_CUTOFF;
-    } else if (g_section == SECTION_SECOND && game_frame >= SECOND_CUTOFF) {
+    } else if (g_section == SECTION_SECOND && (dialogue_running() || game_frame >= SECOND_LIMIT)) {
+        if (!dialogue_running()) out->events |= EVENT_SECOND_LIMIT;
         end = END_CUTOFF;
     } else if (g_section == SECTION_BOSS && !boss && g_last_boss) {
         if (g_last_phase_beaten) r->clear = BOSS_BEATEN;

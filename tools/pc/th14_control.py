@@ -387,7 +387,12 @@ def start_game(hook, skip="", invincible=True):
     # The title menu ignores keys for a while after launch. Starting the script at frame ~32 made the
     # first Z miss, so the Down presses moved the title cursor to Extra Start. Every run that worked
     # started at frame 165 or later.
+    # A copy can freeze at startup, before its first frames (seen twice, under heavy load), so this
+    # wait has a limit: callers can stop the copy and launch another.
+    deadline = time.monotonic() + 120
     while hook.get("frame") < MENU_READY_FRAME:
+        if time.monotonic() > deadline:
+            raise TimeoutError(f"the game never reached the title menu (frame {hook.get('frame')})")
         time.sleep(0.05)
     run_script(hook, START_LUNATIC_REIMU_A)
     started = {f: hook.get(f) for f in ("difficulty", "character", "shot", "stage", "player_state")}

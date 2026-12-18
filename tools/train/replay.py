@@ -123,10 +123,12 @@ def contact_sheet(shots, length, target, columns=8):
     sheet.save(target)
 
 
-def pick(deaths, per_type, policies):
+def pick(deaths, per_type, policies, types=None):
     chosen, counts = [], {}
     for d in deaths:
         if policies and d["policy"] not in policies:
+            continue
+        if types and d["type"] not in types:
             continue
         key = (d["section"], d["type"])
         if counts.get(key, 0) < per_type:
@@ -140,6 +142,7 @@ def main():
     parser.add_argument("--eval", required=True)
     parser.add_argument("--per-type", type=int, default=2, help="deaths per section and type")
     parser.add_argument("--policies", default="greedy,sample")
+    parser.add_argument("--types", default="", help="only these death types, comma-separated, e.g. 'missed by look-ahead'")
     parser.add_argument("--frames", type=int, default=90, help="how far before the death to start")
     parser.add_argument("--every", type=int, default=6)
     parser.add_argument("--build", default="build")
@@ -157,7 +160,8 @@ def main():
     if results["args"].get("no_fixed_starts", True):
         raise SystemExit("this evaluation didn't use fixed starts, so its deaths can't be replayed")
     rows = json.loads((folder / "deaths.json").read_text())
-    chosen = pick(rows, args.per_type, set(args.policies.split(",")) if args.policies else None)
+    chosen = pick(rows, args.per_type, set(args.policies.split(",")) if args.policies else None,
+                  set(t.strip() for t in args.types.split(",") if t.strip()) or None)
     # The full action lists are in the copies' death logs.
     logs = {}
     for d in chosen:

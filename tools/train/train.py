@@ -33,7 +33,7 @@ sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
 from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
 import run_random  # noqa: E402
-from run_random import REPO, Run, alive, check, launch, setup_copy, stop  # noqa: E402
+from run_random import REPO, Run, alive, check, desktop, launch, setup_copy, stop  # noqa: E402
 
 SETTINGS = {
     "gamma": 0.995,          # per decision (design.md)
@@ -211,6 +211,13 @@ def main():
     parser.add_argument("--max-replacements", type=int, default=3,
                         help="replacements per section within an hour before a failing copy is dropped instead")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--eval-updates", type=int, default=0,
+                        help="every N updates, keep that checkpoint and evaluate it (greedy, fixed starts, "
+                             "--eval-seeds) as its own desktop job, one at a time; tools/train/evals.py tabulates them")
+    parser.add_argument("--eval-seeds", default="1001,1002,1003,1004,1005,1007")
+    parser.add_argument("--refresh-updates", type=int, default=0,
+                        help="give each copy fresh start points every N updates, staggered across copies: a new "
+                             "copy for the same section plays its own setup pass, joins, and the old one stops (0: off)")
     parser.add_argument("--seed", type=int, default=0)
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
@@ -298,24 +305,7 @@ def main():
         pending, failures = [], {}
         replacement_count = [0]
 
-        def replace(old, reason, state=None):
-            stop(old["job"], old["pid"])
-            now = time.monotonic()
-            recent = [t for t in failures.get(old["section"], []) if now - t < 3600]
-            if len(recent) >= args.max_replacements:
-                event(kind="copy dropped", job=old["job"], section=old["section"], reason=reason,
-                      detail=f"{len(recent)} replacements for this section in the last hour", state=state,
-                      update=update)
-                failures[old["section"]] = recent
-                return
-            failures[old["section"]] = recent + [now]
-            replacement_count[0] += 1
-            new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
-                   "section": old["section"], "slot": old["slot"], "weights_tag": weights_tag(args.name)}
-            event(kind="copy replaced", job=old["job"], new_job=new["job"], section=old["section"], reason=reason,
-                  state=state, update=update)
-            run.set(replacements=replacement_count[0])
-
+        def start_copy(new):
             def work():
                 try:
                     new["pid"] = launch(new["job"])
@@ -333,6 +323,84 @@ def main():
             threading.Thread(target=work, daemon=True).start()
             pending.append(new)
 
+        # Fresh start points: copy slot i refreshes at updates i * N / copies + k * N, one at a time.
+        refresh_count = [0]
+        slots = sorted(c["slot"] for c in copies)
+        last_refresh = {slot: update for slot in slots}
+
+        def refresh_due():
+            n = args.refresh_updates
+            if n <= 0 or any(p.get("refreshes") for p in pending):
+                return None
+            # The slot that has waited longest goes first, so frequent refreshes can't starve any.
+            for i, slot in sorted(enumerate(slots), key=lambda kv: last_refresh[kv[1]] - kv[0] * n // len(slots)):
+                offset = i * n // len(slots)
+                # (and not again within half a period, e.g. right after the run starts)
+                due = update - offset >= 0 and (update - offset) // n > (last_refresh[slot] - offset) // n \
+                    and update - last_refresh[slot] >= n // 2
+                old = next((c for c in copies if c["slot"] == slot), None)
+                if due and old and not any(p["slot"] == slot for p in pending):
+                    return old
+            return None
+
+        def refresh(old):
+            last_refresh[old["slot"]] = update
+            refresh_count[0] += 1
+            new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": old["section"],
+                   "slot": old["slot"], "weights_tag": weights_tag(args.name), "refreshes": old["job"]}
+            event(kind="refresh started", job=old["job"], new_job=new["job"], section=old["section"], update=update)
+            start_copy(new)
+
+        def replace(old, reason, state=None):
+            stop(old["job"], old["pid"])
+            # A refresh already under way for this slot becomes the replacement.
+            refreshing = next((p for p in pending if p.get("refreshes") == old["job"]), None)
+            if refreshing:
+                refreshing["refreshes"] = None
+                event(kind="copy replaced", job=old["job"], new_job=refreshing["job"], section=old["section"],
+                      reason=reason + " (its refresh takes over)", state=state, update=update)
+                return
+            now = time.monotonic()
+            recent = [t for t in failures.get(old["section"], []) if now - t < 3600]
+            if len(recent) >= args.max_replacements:
+                event(kind="copy dropped", job=old["job"], section=old["section"], reason=reason,
+                      detail=f"{len(recent)} replacements for this section in the last hour", state=state,
+                      update=update)
+                failures[old["section"]] = recent
+                return
+            failures[old["section"]] = recent + [now]
+            replacement_count[0] += 1
+            new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
+                   "section": old["section"], "slot": old["slot"], "weights_tag": weights_tag(args.name)}
+            event(kind="copy replaced", job=old["job"], new_job=new["job"], section=old["section"], reason=reason,
+                  state=state, update=update)
+            run.set(replacements=replacement_count[0])
+            start_copy(new)
+
+        evaluating = [None]
+
+        def evaluate_due():
+            """Keeps update N's checkpoint and starts its evaluation, unless the last is still running."""
+            if args.eval_updates <= 0 or (update - 1) % args.eval_updates or update - 1 == 0:
+                return
+            tag = f"update-{update - 1}"
+            save(tag)
+            if evaluating[0]:
+                status = REPO / "runs" / evaluating[0] / "status.json"
+                try:
+                    phase = json.loads(status.read_text()).get("phase", "")
+                except (OSError, ValueError):
+                    phase = ""
+                if not phase.startswith("done") and phase != "failed":
+                    event(kind="evaluation skipped", checkpoint=tag, busy=evaluating[0], update=update - 1)
+                    return
+            name = f"{args.name}-eval-{update - 1}"
+            desktop("-Action", "start", "-Job", f"{name}-job", "-Exe", sys.executable, "-Cwd", str(REPO),
+                    "-ArgLine", f"tools\\train\\evaluate.py --name {name} --run {args.name} --checkpoint {tag} "
+                                f"--episodes 100 --seeds {args.eval_seeds} --policies greedy --build {args.build}")
+            evaluating[0] = name
+            event(kind="evaluation started", checkpoint=tag, name=name, update=update - 1)
+
         def save(tag="latest"):
             torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
                         "totals": totals, "settings": s}, checkpoints / f"{tag}.pt")
@@ -341,13 +409,26 @@ def main():
             for new in [p for p in pending if p.get("ready") or p.get("error")]:
                 pending.remove(new)
                 if new.get("ready"):
+                    old = next((c for c in copies if c["job"] == new.get("refreshes")), None)
+                    if old:
+                        copies.remove(old)
+                        stop(old["job"], old["pid"])
                     copies.append(new)
-                    event(kind="copy joined", job=new["job"], section=new["section"], update=update)
+                    event(kind="refreshed" if new.get("refreshes") else "copy joined", job=new["job"],
+                          replaced=new.get("refreshes"), section=new["section"], update=update)
                     write_copies()
+                elif new.get("refreshes"):
+                    # The old copy is still training: only this attempt is lost.
+                    event(kind="refresh failed", job=new["job"], section=new["section"], error=new["error"])
+                    if "pid" in new:
+                        stop(new["job"], new["pid"])
                 else:
                     event(kind="replacement failed", job=new["job"], section=new["section"], error=new["error"])
                     if "pid" in new:
                         replace(new, "replacement failed")
+            due = refresh_due()
+            if due:
+                refresh(due)
             if not copies:
                 time.sleep(0.5)
                 continue
@@ -426,6 +507,7 @@ def main():
                    "train_s": round(trained - gathered, 3), "copies": len(copies),
                    "steps": len(batch["action"]), **losses, "sections": sections, "problems": problems}
             run.round(row)
+            evaluate_due()
             last = published
             now = time.monotonic()
             if now - last_checkpoint > s["checkpoint_minutes"] * 60:

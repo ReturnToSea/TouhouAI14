@@ -211,6 +211,12 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **Spell cards:** a separate object, with its pointer at `0x4db534`. `+0x7c` bit 1 means active, `+0x28` counts frames, and `+0x80` is the current bonus. **Live:** the flags changed during boss fights and frames counted up, reaching 1,346. The bonus can go negative after a failed card.
 - **The spell-card object is one 192-byte (`0xc0`) allocation, made once and reused for every card** — its flags and bonus just toggle in place, the object itself is never recreated per card. **Read from the decompiled constructor.** Not yet confirmed: whether the same holds for a boss enemy's own HP-bar-per-phase across its spell cards, i.e. whether it's one persistent enemy-list entry for the whole fight or gets recreated between cards.
 
+## Dialogue
+
+**`[0x4db550] + 0x194` holds the running dialogue script, or 0.** `0x4db550` points to the GUI object (also the displayed stats). **Read:** `0x42eb30` loads the stage's `.msg` file (named in the stage table at `0x4d5988`, `0xcc` bytes per stage, the current entry pointed to by `0x4db69c`) into GUI `+0x198`. `0x432100` creates a `0x1b8`-byte script runner from it when a dialogue starts and stores it at `+0x194`; `0x430dda` and others free it and write 0 when it ends. The enemy update (`0x423ad7`) and several other places test it. **Live**, one Stage 1 play-through: 0 from the stage start through the midboss and the second stretch; nonzero from frame 6,273 (screenshot: the text box over an empty screen) to 10,676 (screenshot: the boss fight running), and again for the dialogue after the boss is beaten. The runner's first field was 0 for the dialogue before the boss and 1 for the one after.
+
+**The stage clock waits for the midboss.** In 9 evaluation starts the boss section began 1,791 to 1,890 game frames after the midboss left, whether it left at frame 3,864 or 5,082. In the play-through, the dialogue started 1,561 frames after the midboss left. **Live.**
+
 ## Lasers
 
 - **List:** starts at manager `+0x18`. Each laser holds the next one at `+0x8`, and has a vtable, because there are several laser types. **Read.**
@@ -273,4 +279,3 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - The enemy hitbox for player shots.
 - Item type meanings.
 - TH14's own systems, such as item cancels.
-- **A conversation/dialogue state.** There's a scripted dialogue scene before Stage 1's boss (portraits and a text box; first written as the midboss). Nothing in `game_mode` (`0x4d9648`, see "Restarting a run") seems to flag it — it stayed undocumented because nobody had looked at this part of the game before. **Live:** confirmed with a screenshot during a traced run. Not otherwise mapped: no known flag for "a conversation is active," and whether its *trigger* is purely time-scripted or conditional on something else isn't confirmed, only its rough frame range (see the [log](../log.md)).

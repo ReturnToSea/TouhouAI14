@@ -21,6 +21,7 @@
 #define EVENT_BOSS_ARRIVED 0x4
 #define EVENT_BOSS_LEFT 0x8
 #define EVENT_DAMAGE_MASKED 0x10 // the damage counters were ignored this frame
+#define EVENT_SECOND_LIMIT 0x20  // section 3 hit its safety limit without the boss dialogue starting
 
 typedef struct {
     float damage, survival, death, power, phase, clear;

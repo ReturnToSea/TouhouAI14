@@ -1262,6 +1262,13 @@ static void train_frame(long game_frame, unsigned long *input)
     if (end == END_NONE) {
         return;
     }
+    if (r.events & EVENT_SECOND_LIMIT) {
+        static int limit_logged = 0;
+        if (++limit_logged <= 20) {
+            log_line("episode loop: section 3 reached its safety limit at game frame %ld with no dialogue, episode %ld",
+                     game_frame, g_train_index);
+        }
+    }
     ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
     if (end == END_DEATH && g_shared->ai_death_log) {
         death_log_write(game_frame, state, lives);

@@ -27,7 +27,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 - [x] Restart speed measured: about 36 ms at full speed, correct game state every time
 - [x] 12-copy speed measured: about 124,000 real frames/s with no AI, about 104,000 with the 128-unit test network deciding every frame
-- [ ] **Copy freezing at startup** — one of 20 copies froze at frame 195 once, cause unknown. Launch 12 copies repeatedly and read the log of any that freeze
+- [~] **Copy freezing at startup** — one of 20 copies froze at frame 195 once, and an evaluation copy froze before its first frame on 2026-12-18 with about 25 copies running. Cause unknown. The title-menu wait now times out after 2 minutes, and evaluation relaunches the copy once
 - [ ] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog
 - [x] **Watchdog** (2026-12-16): exited copies (checked every 2 s) and stalled ones (30 s) are replaced with a new copy for the same section, which joins once its setup pass is done; at most 3 per section an hour. Verified by killing and by stalling a copy
 - [x] **Rebalanced copies** (2026-12-16): `--per-section 5,3,1,3`
@@ -72,7 +72,15 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Fixed evaluation starts** (2026-12-18): the same seed gives the same snapshots and the same episodes in every evaluation, so checkpoints can be compared exactly. Verified by two runs matching row for row
 - [x] **Death logging, sorting and replays** (2026-12-18): `tools/train/deaths.py` and `tools/train/replay.py`. 8 of 8 replayed deaths reproduced exactly
 - [x] **Enemies in the look-ahead, the game's own hit test, enemy and boss velocities** (2026-12-18): 623 inputs; the old 589 kept as `OBS_LEGACY` for older checkpoints. Trace identical; 18 of 18 replayed deaths reproduced, and the new look-ahead flags every contact death
-- [~] **Fresh training run with the new inputs** (`stage1-run2-train`, 2026-12-18), compared with the first run's checkpoints at the same updates on fixed starts
+- [x] **Fresh training run with the new inputs** (`stage1-run2-train`, 2026-12-18, stopped at update 3,031): at update 3,001, 55 deaths in 2,400 greedy evaluation episodes against 179 for the first run at 2,947, and no enemy contact deaths (first run: 38)
+- [x] **Section 3 ends at the boss dialogue** (2026-12-18, `native/build-next`): the fixed end at frame 5,400 cut the stretch short by a different amount each time. Verified: section 3 episodes 1,500-1,660 frames wherever the midboss left
+- [x] **Boss death cost -200** (2026-12-18, `native/build-next`; was -100)
+- [x] **Fresh start points during training** (`train.py --refresh-updates`, 2026-12-18): tested with 4 copies, each refresh about 24 s, no copy stops training
+- [x] **Automatic evaluation during training** (`train.py --eval-updates`, `tools/train/evals.py`, 2026-12-18)
+- [x] **Evaluation seeds 1001-1005 and 1007** (2026-12-18): 1006 can't be evaluated on the old build (its section 3 setup can't finish)
+- [x] **Decisiveness measured** (2026-12-18, `tools/train/decisiveness.py`): greedy play is barely decided when something threatens (see the log)
+- [ ] **Next run** with the dialogue end, -200, refreshes and automatic evaluation, copy counts rebalanced from a short measurement
+- [ ] **Deaths the look-ahead misses** (2026-12-18): 7 of 10 replayed were at the top of the screen, all by small bullets that moved 1.5-4 pixels off their straight line in the last 1-2 frames. Cause not known yet
 - [ ] **Snapshots spread through each section** (parked 2026-12-18): a surviving episode plays the whole section anyway, and the network kills bosses fast in real runs too, so it would mostly add practice on situations a real run rarely reaches. Revisit if deaths show up late in long phases, for example after a death in a full run
 - [x] **Baselines**: random, standing still, and a look-ahead dodger. At checkpoint 809 the network beats every baseline on return in every section; on clear rate, the dodger is ahead on the midboss (100% against 96%) and they tie on section 3. **Decided:** the bar uses return, with deaths reported, so checkpoint 809 meets it. Watch boss deaths against the dodger (network 3%, dodger 1%)
 

@@ -77,7 +77,17 @@ def play_copy(copy_info, args, tag, results, errors):
     try:
         hook = Hook(copy_info["pid"])
         copy_info["hook"] = hook
-        start_game(hook)
+        try:
+            start_game(hook)
+        except TimeoutError:
+            # Frozen at startup: one new copy in its place (the job name gets a suffix).
+            stop(copy_info["job"], copy_info["pid"])
+            copy_info["job"] += "-again"
+            copy_info["pid"] = launch(copy_info["job"])
+            print(f"{copy_info['job']}: relaunched after a startup freeze", flush=True)
+            hook = Hook(copy_info["pid"])
+            copy_info["hook"] = hook
+            start_game(hook)
         hook.set("ai_weights_tag", tag)
         hook.set("ai_seed", seed)
         hook.set("ai_eval", 1)
@@ -207,6 +217,8 @@ def main():
     # Networks from before 2026-12-18 have 589 inputs: the hook rebuilds those exactly (OBS_LEGACY).
     args.ai_flags = OBS_LEGACY if inputs == LEGACY_INPUTS else 0
     args.hidden = hidden
+    # Which fixed starts: 2 = the setup pass plays seeded random moves kept in the bottom 40% (2026-12-18).
+    args.starts_version = 2
     model.load_state_dict(saved["model"])
     tag = int(time.time()) % 1000000 + 1
     weights = Weights(model, tag)

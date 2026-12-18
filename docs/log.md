@@ -4,6 +4,65 @@ Newest first.
 
 ## 2026-12-18
 
+### New inputs against old, section 3's end, the boss death cost, and tools for the next run
+
+**The new inputs, against the old, at the same update counts.** Greedy play, fixed starts, seeds 1001-1005 and 1007, 600 episodes per section. Each cell: clear rate, deaths per episode.
+
+| Checkpoint | Section 1 | Midboss | Section 3 | Boss | Deaths in all |
+|---|---|---|---|---|---|
+| First run (old inputs), update 1,467 | 94%, 0.07 | 97%, 0.03 | 97%, 0.03 | 97%, 0.03 | 92 |
+| First run, update 2,947 | 97%, 0.03 | 99%, 0.01 | 81%, 0.19 | 92%, 0.07 | 179 |
+| First run, update 8,040 | 97%, 0.03 | 100%, 0.01 | 87%, 0.13 | 95%, 0.05 | 128 |
+| New run (new inputs), update 1,631 | 97%, 0.03 | 99%, 0.01 | 96%, 0.04 | 96%, 0.04 | 74 |
+| **New run, update 3,001** | **96%, 0.04** | **100%, 0.00** | **97%, 0.03** | **98%, 0.02** | **55** |
+
+- **Enemy contact deaths: 38, 38 and 28 for the first run's checkpoints; 2, then 0, for the new run's.**
+- **The new run at 3,001 beats the first run at 2,947 and at 8,040 in every section but section 1** (96% against 97%, within noise).
+- **Look-ahead misses** went from 13 to 23 as the other deaths fell. They're now the main kind of death that isn't a wrong choice (see below).
+- **The first run got worse after about update 1,500** in section 3 (97%, then 81%) and on the boss (97%, then 92%). Section 3's likely cause is below. The new run hasn't shown it yet, but it stopped at 3,031.
+- The new run's checkpoints were copied when the 5-minute save passed the target, hence 1,631 and 3,001.
+- Section 3 here still ends at frame 5,400, for every checkpoint alike.
+
+**Section 3 was cut short in training.**
+- It ended at game frame 5,400, a number from the first probe runs. But the stage clock waits for the midboss: in 9 evaluation starts the boss section began 1,791-1,890 frames after the midboss left, wherever that was.
+- Training's setup passes usually let the midboss time out, so section 3 started at frames 4,722-5,264 and lasted 130-680 frames (337 on average in the first run's training) of a stretch about 1,560 long. The rest was trained in no section. The first run's section 3 episodes shrank from about 560 frames to 337 around update 2,000, which fits its section 3 getting worse.
+- When the midboss leaves after about frame 5,340, the setup pass can't save all its section 3 snapshots. Seed 1006 hit this, so the comparison seeds use 1007 in its place.
+
+**The fix: section 3 ends when the boss dialogue starts.**
+- **Found:** `[0x4db550] + 0x194`, the GUI's running dialogue script (read from the code, confirmed live with screenshots; details in [the game map](notes/th14-map.md#dialogue)).
+- Game frame 8,000 stays as a safety net, logged if reached. The boss section's starts are unchanged.
+- **Checked** in `native/build-next` with the new run's checkpoint: section 3 episodes now last 1,500-1,660 frames, whether the midboss left at frame 3,864 or 4,903. Before, seed 1002's would have lasted about 500. No safety-net ends.
+
+**Boss death cost -200** (midboss and boss; was -100). The first run's boss fights got shorter after update 1,500 while deaths rose, and returns stayed flat: risk paid for itself. **Checked:** 7,000+ random-policy deaths per section, -200 on sections 2 and 4, -34 on 1 and 3.
+
+**Trace:** `native/build-next` identical across 13,000 frames.
+
+**Fresh start points during training** (`train.py --refresh-updates N`):
+- Each copy used to train from the same 4 snapshots for the whole run; section 3 had 1 copy, so 4 start points.
+- Now every N updates, staggered by copy, a new copy for the same section plays its own setup pass (training setups aren't seeded, so the snapshots differ). It joins, and only then is the old copy stopped.
+- **Tested:** 4 copies, every 60 updates. All 4 refreshed in turn, each about every 60 updates, each refresh taking about 24 s (12 updates) while the old copy kept training. A first test, every 20 updates, showed the lowest slots always winning the one-at-a-time turn; fixed by serving the longest-waiting slot first.
+
+**Automatic evaluation** (`train.py --eval-updates N`, `tools/train/evals.py`): every N updates the checkpoint is kept and evaluated greedy on fixed starts as its own job, skipped if the last is still running. **Tested:** started at update 60, skipped at 120 and 180 while busy.
+- That evaluation then hung: its section 1 copy froze before the game's first frame, with about 25 copies running. That's the second startup freeze seen. The title-menu wait now gives up after 2 minutes, and evaluation relaunches the copy once (not yet seen working: no freeze since).
+
+**How decided greedy play is** (`tools/train/decisiveness.py`, new run at 3,001, seed 1001, 30,000 decisions per section, `build-next`):
+
+| Section | All 18 moves fully safe | Some move blocked | Under 6 moves fully safe |
+|---|---|---|---|
+| 1 | entropy 2.61, top move 16% | 2.38, 24%, top-two gap 0.10 | 1.28, 58%; top move fully safe 73% |
+| 2 | 2.38, 20% | 2.46, 19%, gap 0.06 | 1.98, 33%; fully safe 50% |
+| 3 | 2.64, 15% | 2.42, 23%, gap 0.09 | 1.38, 56%; fully safe 60% |
+| 4 | 2.15, 30% | 2.48, 20%, gap 0.07 | 1.86, 38%; fully safe 59% |
+
+- 2.89 is all 18 moves equally likely. "Fully safe" means the look-ahead's full 30 frames; a move that isn't can still be safe until the next decision 2 frames later, so the last column is strict.
+- **Reading:** when some move is blocked, which is most of play, the network is barely more decided than when nothing is near: its top move averages about 20%, 6-10 points ahead of the next. Only in tight spots does it commit, and there, in boss fights, its top move is fully safe only about half the time. That supports lowering the randomness later in training, after the section 3 and death cost changes have been measured.
+
+**The look-ahead misses, replayed** (the new run's 10 at update 1,631, all 10 reproduced):
+- 7 of 10 happened with the player at the top of the screen (y 32-79 of 448); the AI flies up there.
+- Every killer was a small bullet (radius 2.4-4) that overlapped the player by at most 1.3 pixels.
+- In the last 1-2 frames, the bullet moved 1.5-4 pixels away from where its velocity said, although its velocity didn't change. So these bullets aren't moving by the velocity field the look-ahead reads, at least at that moment.
+- A guess, not checked: bullets just fired by enemies the player is hugging at the top, in some spawning state that moves them differently. Next step: find which bullet field explains the extra movement.
+
 ### Enemies in the look-ahead, the game's own hit test, and a new baseline for 8,040
 
 **The input change** (`native/observe.c`, 589 → 623 inputs):

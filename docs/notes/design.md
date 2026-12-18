@@ -71,7 +71,7 @@ Lives aren't an input, since every episode ends at the first death. The bomb cou
 | Survival | 0.01 per frame, about 24 per section | — | — |
 | Phase beaten | — | 5, plus up to 10 for the share of the time limit left | the same |
 | Spell card survived to its timeout | — | 3 | the same |
-| Death | -34 (15 s at this section's measured damage rate, 3.8 a frame) | -100 (15 s at about 11 a frame) | -100 |
+| Death | -34 (15 s at this section's measured damage rate, 3.8 a frame) | -200 (was -100 until 2026-12-18) | -200 (was -100) |
 | Power | 0.02 per unit (power 100 to 400): full power worth 6, Stage 1 gives about 2-3.5 | the same | the same |
 | Beating the boss | — | — | +20 |
 
@@ -80,6 +80,8 @@ Resulting shares: damage about 80% of the reward in the enemy sections and 85-90
 **Why the boss sections differ:** the damage needed to beat a boss is the same however fast it's done (about 43,000 for the Stage 1 boss), so a per-frame survival reward there would pay the AI to deal damage slowly and finish each phase just before its time runs out. The enemy sections run on the stage's own clock, so they can't be stretched. The bonuses keep the order: beat a phase fast > beat it slowly > survive a spell card's timeout > die. A non-spell that times out isn't paid, since it means the AI didn't deal enough damage.
 
 **Why death is enough to keep it alive in boss fights:** death ends the episode, so it costs the penalty plus every reward the AI would have earned within the time it looks ahead. A penalty too small invites trading lives for damage; too large, and early training can settle on hiding and letting phases time out. So it starts at 10-20 seconds of damage, and the damage and survival curves decide whether it moves.
+
+**Raised to -200 for the midboss and the boss on 2026-12-18.** In the first run's training data, boss fights got shorter after update 1,500 (3,025 frames on average, down to about 2,650) while deaths per episode rose (0.10, up to 0.17), and the return stayed at about 440: risk paid for itself in speed. -200 makes that trade lose, while staying under half a fight's return, so letting phases time out still shouldn't pay. Watched: fight length and timeouts alongside deaths.
 
 **Why power is rewarded:** in section training, power the AI collects in one section doesn't carry into the next (later sections start from snapshots), so the indirect value of power (more damage later) nearly disappears. In a real run, low power weakens every boss. The reward only counts increases, so it can't be farmed. Setting power to a realistic range per section stays a fallback only, not the default.
 
@@ -99,10 +101,12 @@ Resulting shares: damage about 80% of the reward in the enemy sections and 85-90
 |---|---|---|
 | 1. Opening enemies | boss pointer becomes nonzero | none needed |
 | 2. Midboss | boss pointer back to 0 | none needed; the midboss leaves after its time limit |
-| 3. Second stretch | game frame 5,400, before the dialogue (built: `SECOND_CUTOFF` in `native/episode.c`) | none needed |
+| 3. Second stretch | the boss dialogue starts (`[0x4db550] + 0x194` nonzero; since 2026-12-18) | game frame 8,000 as a safety net, logged if reached |
 | 4. Boss | boss pointer back to 0 after the last phase | none needed; every phase has a time limit |
 
 Every section also ends at the first death (player state 4). The game itself guarantees each section ends, so no extra time limits are needed.
+
+**Section 3 used to end at game frame 5,400,** set from the first probe runs. But the stage clock waits for the midboss, so the stretch is about the same length whenever the midboss leaves, and a fixed end cut it short by a different amount each time. Training's setup passes usually let the midboss time out, so its section 3 episodes lasted 130 to 680 frames (337 on average in the first run) of a stretch about 1,560 long. The rest was trained in no section. When the midboss left after about frame 5,340, the setup pass couldn't even save all its snapshots (seen in an evaluation with seed 1006). With the dialogue as the end, evaluated section 3 episodes lasted 1,500 to 1,660 frames whether the midboss left at frame 3,864 or 4,903.
 
 **Built in `native/episode.c` (2026-12-16)** and checked with full-stage runs: see the log. Details settled while building:
 
