@@ -2,6 +2,31 @@
 
 Newest first.
 
+## 2026-12-18
+
+### Evaluation of the final checkpoint (update 8,040)
+
+Same settings as the checkpoint 809 evaluation (seeds 1001-1003, 100 episodes per policy per section, exploration off for greedy), with greedy, sample and dodge only. Random and still never cleared sections 1, 2 or 4 last time. Took 9 minutes. Results are in `runs/eval-7996-run/results.md`, which is not committed.
+
+**Greedy, checkpoint 809 → 8,040:**
+
+| Section | Clear rate | Deaths per episode | Return |
+|---|---|---|---|
+| 1, opening | 92% → 97% | 0.08 → 0.03 | 129 → 135 |
+| 2, midboss | 96% → 99% | 0.04 → 0.01 | 174 → 181 |
+| 3, second stretch | 100% → 88% | 0.00 → 0.12 | 19 → 56 |
+| 4, boss (beaten) | 97% → 98% | 0.03 → 0.02 | 482 → 491 |
+
+- **The exploring policy ("sample") improved more:** section 1 clear 79% → 95%, midboss 84% → 93%.
+- **So it was still learning in sections 1, 2 and 4,** even though the training numbers looked flat.
+
+**The two evaluations did not face the same starts. Found here, and explained by the code:**
+- Dodge was expected to reproduce its old numbers exactly, but didn't: section 1 went 71% → 76%, and section 3's average length went 283 → 866 frames.
+- **Cause:** each copy's setup pass, which saves the snapshots, is played by the checkpoint being evaluated (`play_copy` sets the sample policy). A different network reaches each section in a different state, so the snapshots differ.
+- Within one evaluation every policy still faces the same starts, so the comparisons against the baselines hold. Comparisons between checkpoints are only approximate.
+- **Section 3 shows this most:** its starts in this evaluation are about 3 times longer, and one seed's are much harder (greedy clears 66% on it). Greedy dies more than dodge there: 0.12 against 0.04 per episode. That is the first section where the network is worse than the dodger on deaths, although their returns are equal. Training runs only one copy on section 3 since the rebalance, so this needs checking with fixed starts before blaming the network.
+- **Needed:** a fixed set of starts for comparing checkpoints. For example, play the setup pass with one reference policy (dodge, or a fixed checkpoint) instead of the one being evaluated.
+
 ## 2026-12-16
 
 ### Stopped for now, and where to pick up
