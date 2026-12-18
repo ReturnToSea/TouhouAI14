@@ -4,6 +4,25 @@ Newest first.
 
 ## 2026-12-18
 
+### Deaths of checkpoint 8,040, sorted, and the enemy contact test mapped
+
+**Full evaluation with fixed starts and death logging** (`runs/eval-8040-fixed-run`): seeds 1001-1003, 100 episodes per policy and section.
+- **Greedy** (exploration off): clears 98% / 100% / 100% / 95% (boss beaten), deaths per episode 0.02 / 0.00 / 0.00 / 0.05.
+- These numbers can't be compared with the earlier evaluation of 8,040: its starts were different, and not fixed.
+
+**What killed greedy: 23 deaths.**
+- **Section 1: 7, all enemy contact.** Each time an enemy's centre was 6-10 pixels from the player's, with no bullet touching. All 7 came 1,770-1,880 frames into the section except one, so it's the same moment of the stage.
+- **Boss, 12 wrong choices:** a bullet flying straight into a move the look-ahead had marked blocked, at a decision where a clear move existed.
+- **Boss, 4 "missed by look-ahead":** the nearest object was the boss itself, 20-23 pixels from the player, all 2,940-3,060 frames into the fight. Almost certainly contact with the boss's body. The boss's contact radius hasn't been read live yet.
+- **So about half of greedy's deaths (11 of 23) are contact with an enemy or the boss,** which the look-ahead doesn't model.
+
+**The sampling policy's 73 deaths** were mostly wrong choices (69), which fits its random moves. **The dodger's 158** were mostly enemy contact in section 1 (116); it only reads the look-ahead.
+
+**Mapped, for adding enemies to the look-ahead** (details in [the game map](notes/th14-map.md#enemies)):
+- **Contact radius:** enemy `+0x1308` × 0.5, passed to the same circle test as bullets. Read from the code. Stage 1 fairies: 16, so radius 8 (live).
+- **Velocity:** enemy `+0x1268`, `+0x126c`. It matched the frame-to-frame change in position in 94% of 14,188 moving enemy frame pairs (live).
+- **The game's circle test** hits when distance² < player radius² + radius². The look-ahead uses distance < player radius + radius, which is larger, so it marks some safe moves as blocked. A circle bullet's radius is also scaled by `+0x13bc`, which the look-ahead ignores.
+
 ### Fixed evaluation starts, death logging and replays
 
 Three tools for working out why the network still dies. The hook changes only act in evaluation and replay copies; training runs as before. Shared block version 23.
