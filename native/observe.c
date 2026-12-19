@@ -422,24 +422,32 @@ static float segment_distance(const Segment *s, float px, float py)
 // For each of the 18 actions: the first frame (out of OBS_LOOKAHEAD_FRAMES) at which holding it
 // would touch a bullet, an enemy's body or a laser, as a fraction; 1 when nothing is touched.
 // Bullets and enemies are assumed to keep their velocity and lasers to stay put. Positions here are relative to the player.
+// Where the player would be t frames from now holding action a (0 still, then up, down, left,
+// right, up-left, up-right, down-left, down-right; 9 to 17 the same focused), kept inside the area
+// it can move in, as an offset from where it is now.
+static const float DIR[9][2] = {{0, 0},           {0, -1},          {0, 1},
+                                {-1, 0},          {1, 0},           {-0.70710678f, -0.70710678f},
+                                {0.70710678f, -0.70710678f},        {-0.70710678f, 0.70710678f},
+                                {0.70710678f, 0.70710678f}};
+
+static __forceinline void player_offset(int a, float px, float py, int t, float *dx, float *dy)
+{
+    float speed = a >= 9 ? SPEED_FOCUSED : SPEED_FAST;
+    const float *d = DIR[a % 9];
+    *dx = clamp(px + d[0] * speed * t, AREA_LEFT, AREA_RIGHT) - px;
+    *dy = clamp(py + d[1] * speed * t, AREA_TOP, AREA_BOTTOM) - py;
+}
+
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
                             const Segment *lasers, int laser_count, float px, float py, float player_radius)
 {
-    static const float DIR[9][2] = {{0, 0},           {0, -1},          {0, 1},
-                                    {-1, 0},          {1, 0},           {-0.70710678f, -0.70710678f},
-                                    {0.70710678f, -0.70710678f},        {-0.70710678f, 0.70710678f},
-                                    {0.70710678f, 0.70710678f}};
     const int H = OBS_LOOKAHEAD_FRAMES;
     int first[18];
     float path_x[18][OBS_LOOKAHEAD_FRAMES + 1], path_y[18][OBS_LOOKAHEAD_FRAMES + 1];
     for (int a = 0; a < 18; a++) {
         first[a] = H + 1;
-        float speed = a >= 9 ? SPEED_FOCUSED : SPEED_FAST;
-        const float *d = DIR[a % 9];
         for (int t = 1; t <= H; t++) {
-            // Where the player would be, kept inside the area it can move in.
-            path_x[a][t] = clamp(px + d[0] * speed * t, AREA_LEFT, AREA_RIGHT) - px;
-            path_y[a][t] = clamp(py + d[1] * speed * t, AREA_TOP, AREA_BOTTOM) - py;
+            player_offset(a, px, py, t, &path_x[a][t], &path_y[a][t]);
         }
     }
     for (int i = 0; i < count + body_count; i++) {
@@ -880,4 +888,43 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
         node = READ_PTR(node + 4);
     }
     return kept;
+}
+
+// For the look-ahead audit (audit.c): the look-ahead's own prediction for one bullet, as offsets
+// from where it is now for frames 0 to OBS_LOOKAHEAD_FRAMES, using bullet_path and bullet_offset
+// exactly as observe_build does. Borrows the top of the path pool and gives it back, so a frame's
+// observation is left as it was. Returns 0 when the bullet isn't in a state the look-ahead uses.
+int observe_audit_path(BYTE *b, float *dx, float *dy)
+{
+    SHORT state = READ_SHORT(b + BULLET_STATE);
+    if (state != 1 && state != SPAWN_STATE) return 0;
+    int saved = g_path_count;
+    const float *v = (const float *)(b + BULLET_DATA);
+    Bullet o;
+    memset(&o, 0, sizeof(o));
+    o.vx = v[3];
+    o.vy = v[4];
+    o.path = bullet_path(b, state);
+    for (int t = 0; t <= OBS_LOOKAHEAD_FRAMES; t++) {
+        bullet_offset(&o, (float)t, &dx[t], &dy[t]);
+    }
+    g_path_count = saved;
+    return 1;
+}
+
+// For the audit: whether the look-ahead counts this bullet as touching the player when its centre
+// is (dx, dy) from the player's, with the same radius and touch distance it uses; also the two.
+int observe_audit_touch(BYTE *b, float dx, float dy, float *radius, float *player_radius)
+{
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
+    *player_radius = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    *radius = bullet_radius(b);
+    return sqrtf(dx * dx + dy * dy) < touch_distance(*radius, *player_radius);
+}
+
+// For the audit: the look-ahead's offset of the player after t frames of action a, as above.
+void observe_audit_player(int action, float px, float py, int t, float *dx, float *dy)
+{
+    player_offset(action, px, py, t, dx, dy);
 }

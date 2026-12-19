@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "ai.h"
+#include "audit.h"
 #include "episode.h"
 #include "net.h"
 #include "region.h"
@@ -2368,6 +2369,9 @@ static void handle_snapshot_request(void)
     g_shared->snap_done = g_shared->snap_request;
 }
 
+static void update_audit(unsigned long *input);
+static void stop_audit_if_cleared(void);
+
 // Runs once per frame, in place of the game's input function, on the game's main thread.
 static void __cdecl hook_input(void)
 {
@@ -2388,6 +2392,7 @@ static void __cdecl hook_input(void)
     }
 
     if (g_shared->mode != MODE_AI) {
+        stop_audit_if_cleared();
         ((InputFunction)ADDR_INPUT_FUNCTION)();
         return;
     }
@@ -2399,8 +2404,41 @@ static void __cdecl hook_input(void)
     handle_snapshot_request();
     update_ai(&input);
     update_trace(&input);
+    update_audit(&input);
     *current = input;
     ((InputUpdate)ADDR_INPUT_UPDATE)(current);
+}
+
+// Look-ahead audit (audit.c): on while Python keeps `audit` set; the report is written when it's
+// cleared, and every minute of game time meanwhile. 1 running, -1 couldn't start.
+static int g_audit = 0;
+
+// Stops the audit once Python clears `audit`, whatever the mode, so the final report is written.
+static void stop_audit_if_cleared(void)
+{
+    if (g_shared->audit || g_audit == 0) return;
+    if (g_audit == 1) {
+        audit_stop();
+        g_shared->audit_reports = audit_reports();
+        log_line("audit: stopped after %lu frames, report written %lu times", audit_frames(), audit_reports());
+    }
+    g_audit = 0;
+}
+
+static void update_audit(unsigned long *input)
+{
+    stop_audit_if_cleared();
+    if (!g_shared->audit) return;
+    if (g_audit == 0) {
+        g_audit = audit_start(g_log_path, g_shared->audit_seed) ? 1 : -1;
+        log_line("audit: %s (seed %lu)", g_audit == 1 ? "started" : "could NOT start", g_shared->audit_seed);
+    }
+    if (g_audit != 1) return;
+    BYTE *game_object = READ_PTR(ADDR_GAME_OBJECT_PTR);
+    long frame = game_object ? READ_INT(game_object + GAME_OBJECT_FRAME) : -1;
+    *input = audit_frame(READ_INT(ADDR_STAGE), frame, *input);
+    g_shared->audit_frames = audit_frames();
+    g_shared->audit_reports = audit_reports();
 }
 
 static int create_shared_block(void)

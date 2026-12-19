@@ -90,6 +90,9 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 ### Supporting reverse engineering
 
+- [x] **Look-ahead audit** (`tools/train/audit.py`, 2026-12-19): checks the look-ahead against the game on every frame of stages 1 to 6. Run it for each new stage and after any look-ahead change; the goal is zero disagreements
+- [ ] Fix what the first audit found: unmodelled movement effects (`0x200000`, `0x80000000` chains, `0x4`, `0x10`, `0x1000`, `0x400000`, `0x4000000`, `0x100`), the Stage 4 boss turn case, the grown hitbox in Stage 6, and the movement oddities at stage starts
+- [ ] Audit laser hits, enemy contact and hit timing too
 - [ ] Trace coverage extended to everything the AI will read (bullet hitbox sizes, boss state, etc.), with other input patterns and deaths allowed
 - [ ] Normal speed compared against full speed across all six stages (only Stage 1 checked so far)
 - [x] **Speed with the real inputs** (2026-12-16): 103,302 total real frames/s for 12 copies with everything on and a decision every 2 frames, against 119,699 with no AI; look-ahead costs ~6%, the bullet count nothing measurable. Learning's cost still to measure

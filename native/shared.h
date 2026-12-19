@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 24
+#define SHARED_VERSION 25
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -197,6 +197,14 @@ typedef struct {
     // the stage start to the boss beaten or a death. Sections follow on from each other as in a
     // real run, so the network meets each join from wherever its own play takes it.
     volatile unsigned long ai_full_stage;
+    // Look-ahead audit (version 25; native/audit.c, tools/train/audit.py). Python sets audit_seed,
+    // then audit to 1, with the player invincible and mode MODE_AI. The hook then drives the input
+    // itself (wandering, shooting only in a midboss's non-spell attacks) and checks the look-ahead
+    // against the game on every frame, writing <log>.audit. Never on in training or evaluation.
+    volatile unsigned long audit;
+    volatile unsigned long audit_seed;
+    volatile unsigned long audit_frames;  // game frames audited so far, set by the hook
+    volatile unsigned long audit_reports; // times <log>.audit has been written, set by the hook
 } SharedBlock;
 
 #define POLICY_SAMPLE 0 // the network, sampling its action (training)

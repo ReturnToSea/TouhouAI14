@@ -52,4 +52,13 @@ void observe_reset(void);
 // game memory now, nearest first. Returns how many were filled. NearObject is in shared.h.
 int observe_near(int bullet_count, unsigned flags, NearObject *out, int max);
 
+// For the look-ahead audit (audit.c), reading only. observe_audit_path gives the look-ahead's
+// predicted offsets of a bullet for frames 0 to OBS_LOOKAHEAD_FRAMES (0 if it isn't in state 1 or
+// 2); observe_audit_touch whether the look-ahead counts it as touching at offset (dx, dy).
+int observe_audit_path(unsigned char *bullet, float *dx, float *dy);
+int observe_audit_touch(unsigned char *bullet, float dx, float dy, float *radius, float *player_radius);
+// observe_audit_player: where the look-ahead puts the player after t frames of action a (0 still,
+// 1-8 up, down, left, right, up-left, up-right, down-left, down-right; +9 focused), as an offset.
+void observe_audit_player(int action, float px, float py, int t, float *dx, float *dy);
+
 #endif

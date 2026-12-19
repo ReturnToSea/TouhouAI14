@@ -4,6 +4,36 @@ Newest first.
 
 ## 2026-12-19
 
+### Look-ahead audit: the whole game checked against the look-ahead
+
+A permanent test that what the network is told about bullets matches the game, on every frame and every bullet, for stages 1 to 6. Built after measuring the Stage 1 midboss by hand showed its stop-and-turn bullets were predicted wrongly while every other check had passed. Method and code: [Look-ahead audit](notes/audit.md).
+
+**Known-answer check first (Stage 1):** straight and burst bullets 0.00 px error; stop-and-turn (effect `0x10`) bullets about 30 px off on average 30 frames ahead, max 62.02, the same as the earlier measurement. **Verified.**
+
+**Independent code review:** calling convention, bullet identity, the horizon loop and the reuse of the look-ahead's own code checked correct. Fixed: attack end frames at stage changes (the frame counter restarts each stage, confirmed), errors filed under the attack the prediction was made in, a hash for result groups, non-finite numbers in the report, a failed start, the hit-test wrapper after stopping, a stop in any mode, a report counter Python waits for, bullets whose timer goes back in place, effects in hit examples, the driver's status file under a lock, all games stopped on any exit, relaunched copies keeping their report, and a check that copies saw the same attacks. Added a check of the player's own movement against the look-ahead's. Found while testing: shooting while wandering didn't beat the Stage 1 midboss's first attack in time, so its spell card never came; the audit now stays under a midboss while shooting it.
+
+**Checks that the audit doesn't change training:** with the audit off, a 13,000-frame gameplay trace is identical to the previous build's. The movement code it shares with the look-ahead was moved into a function; 20 full runs of the same checkpoint gave byte-identical per-run records on the old and new builds.
+
+**Whole-game run** (`audit-full1`, 3 copies, wandering seeds 1 to 3, about 242,000 frames each, about 1 minute; all three saw the same attacks):
+- **Hits: exact everywhere except one attack.** The game's own verdict and the look-ahead's agreed on every test in all six stages, including about 1,900 real hits on scaled bullets, **except in Stage 6's fourth boss spell card**, where the player's hitbox grows (factor up to 3.0, 7,470 frames): 572 hits the look-ahead didn't see, none the other way. That spell card is the only place the hitbox grows. **Verified.**
+- **Every bullet in the main game uses the circle test.** No box bullets at all. Sizes 2.4 to 12, with scaled ones (scale 0.39 to 3.57). So the box-test approximation never applies.
+- **Lasers:** two types, in stages 2, 4 and 6. Counted only; the audit doesn't yet check laser hits.
+- **Player movement:** exact (at most 0.10 px at 30 frames) everywhere except a few frames at the start of stages 2 and 5 (2.5 px a frame less movement than predicted, 42 checks) and one jump of 338 px in Stage 6. **Unknown cause.**
+- **Bullet paths: the main gap.** Straight, burst and turn bullets are exact almost everywhere. Unmodelled movement effects, at 30 frames ahead, as a share of that stage's checks:
+
+| Stage | Effects not modelled (share of checks; share off by more than 2 px; max px) |
+|---|---|
+| 1 | `0x80000000` 23% (27%, 29); `0x10` 0.5% (100%, 62) |
+| 2 | `0x80000000` 76% (5%, 35); `0x200000` 11% (95%, 35); `0x4` 4% (98%, 17) |
+| 3 | `0x80000000` 8% (39%, 16); `0x4000000` 5% (9%, 14); `0x200000` 3% (96%, 37); `0x4` 1% (83%, 12) |
+| 4 | `0x200000` 27% (85%, 61); `0x80000000` 20% (19%, 47); `0x10` 4% (99%, 105); `0x100` 0.1% (38%, 47) |
+| 5 | `0x200000` 57% (94%, 23); `0x1000` 5% (22%, 632); `0x4` 5% (98%, 632); `0x80000000` 5% (2%, 9) |
+| 6 | `0x200000` 19% (97%, 79); `0x4` 5% (99%, 31); `0x10` 2% (97%, 195); `0x400000` 2% (92%, 19); `0x80000000` 2% (26%, 31) |
+
+Also: Stage 4's boss has turning (`0x8`) bullets the turn rule gets wrong (mean 1.1 px, max 8.9), and a few bullets with no effect flag jump in Stage 3's boss (75 of 656,190 checks). `0x80000000` alone predicts exactly; the errors come when a new effect starts partway through a bullet's flight, so it probably marks a queue of effects. The 632 px errors are probably bullets wrapping or bouncing at the screen edge. **None of this is decoded yet.**
+
+**Not covered yet:** laser and enemy-body hits, and whether the look-ahead's timing rules (harmless for 8 frames, the double test when spawning ends) match the frames the game tests.
+
 ### What makes the player's hitbox grow
 
 The open question from the reviews: the game multiplies the player's hit radius by `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set, and the look-ahead doesn't. Nothing about it turned up online (searches only confirm that Reimu's hitbox is smaller than other characters'). In the disassembly of the local game copy (`dumpbin`), only one function sets the bit, and it's reached only through two entries of a special-function table that enemy scripts call by number: one grows the player (sprite and hitbox, over 120 frames) to a size the script gives, the other puts it back. So it happens only where a stage's script asks for it. Not yet checked: which stages do (that needs the stage scripts, or logging the bit in play, which is deferred). Details in `th14-map.md`.
