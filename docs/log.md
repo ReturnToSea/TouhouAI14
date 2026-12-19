@@ -2,6 +2,21 @@
 
 Newest first.
 
+## 2026-12-19
+
+### Run 4 overnight, and fixes from a code review
+
+**Run 4 overnight** (updates 2,501 to 20,925, 34 automatic evaluations, no problems or replaced copies): full Stage 1 runs with no death levelled off at about 93% from update 4,000. Averages by block of 4,000 updates: 93.3%, 93.1%, 93.9%, 93.3%. Single evaluations ranged from 86.5% (update 16,000) to 96.8% (update 12,500); with 600 runs, chance alone gives about ±1%, so checkpoints really differ, which points to a fixed learning rate and entropy keeping the policy from settling. Stopped in the morning; the best four checkpoints are being retested with 3,000 full runs each.
+
+**Exit fix:** `train.py` stopped every copy it had launched at exit, including about 800 already stopped by refreshes, each through a PowerShell job, so live copies sat for many minutes (run 3 too). It now stops only running games, from one `tasklist` call.
+
+**Code review** (independent, of the work since the bullet paths), three findings, all confirmed in the code:
+1. Full-stage training copies computed the value bootstrap at a full step buffer, and at the frame limit, with the copy's own section (always section 1) instead of the section being played. Fixed.
+2. A death between sections in full-stage training got no death penalty (reward 0). It now gets the penalty of the section being entered. Rare, which is probably why it didn't show.
+3. `replay.py` couldn't replay full-run deaths (renamed policy, wrong snapshot, several deaths per run). It now skips them with a message.
+
+Also: a copy is now relaunched up to 3 times, also when a relaunch never starts ("no game pid"); 9 overnight evaluations lost a copy to a second failure. Tested with fakes (a menu slip, then a failed launch, then success), and the old process id is no longer used once a relaunch starts. The hook fixes are built in `native/build-fix`: trace IDENTICAL to `eval-trace-v22` over 13,000 frames, and a 3-minute training test (165 updates, 2 full-stage copies) had no problems or missed deaths.
+
 ## 2026-12-18
 
 ### Run 4's first evaluation: the midboss gap is closed

@@ -158,6 +158,12 @@ def main():
     if results["args"].get("no_fixed_starts", True):
         raise SystemExit("this evaluation didn't use fixed starts, so its deaths can't be replayed")
     rows = json.loads((folder / "deaths.json").read_text())
+    # Full-run deaths start from the stage start, not a section's fixed start, and a run can die more
+    # than once: replaying them isn't supported yet.
+    full = [d for d in rows if "full runs" in d["policy"]]
+    if full:
+        print(f"skipping {len(full)} full-run deaths: replaying them isn't supported yet", flush=True)
+    rows = [d for d in rows if "full runs" not in d["policy"]]
     chosen = pick(rows, args.per_type, set(args.policies.split(",")) if args.policies else None,
                   set(t.strip() for t in args.types.split(",") if t.strip()) or None)
     # The full action lists are in the copies' death logs.

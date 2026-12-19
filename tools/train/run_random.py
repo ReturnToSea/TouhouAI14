@@ -95,28 +95,40 @@ class Run:
 
 
 def start_copy_game(copy_info):
-    """Connects to a launched copy and takes it to Stage 1, relaunching it once if it fails at
-    startup. Copies sometimes crash or freeze while the game sets up its graphics (always by game
+    """Connects to a launched copy and takes it to Stage 1, relaunching it up to 3 times if it
+    fails at startup. Copies sometimes crash or freeze while the game sets up its graphics (always by game
     frame 194, with crashes inside the graphics driver, nvd3dum.dll): a freeze shows as a
     TimeoutError, a copy that already exited as an OSError (no hook block). The new copy's job
-    gets the suffix "-again". Returns the hook, also kept in copy_info["hook"]."""
-    try:
-        hook = Hook(copy_info["pid"])
-        copy_info["hook"] = hook
-        start_game(hook)
-    except (TimeoutError, OSError, RuntimeError) as e:
-        # Also a menu slip: the game started at another difficulty or character (seen 5 times on
-        # 2026-12-18, probably a key press lost while many copies were running).
-        if isinstance(e, RuntimeError) and "Not Lunatic Reimu A" not in str(e):
-            raise
-        stop(copy_info["job"], copy_info["pid"])
-        copy_info["job"] += "-again"
-        copy_info["pid"] = launch(copy_info["job"])
-        print(f"{copy_info['job']}: relaunched after a startup failure ({e!r})", flush=True)
-        hook = Hook(copy_info["pid"])
-        copy_info["hook"] = hook
-        start_game(hook)
-    return hook
+    gets the suffix "-again" (then "-again2", "-again3"). Returns the hook, also kept in copy_info["hook"]."""
+    # Up to 3 relaunches: on 2026-12-19, 9 overnight evaluations lost a copy whose one relaunch
+    # also slipped in the menus or never started ("no game pid").
+    attempts = 4
+    for attempt in range(attempts):
+        try:
+            if attempt:
+                copy_info["job"] = copy_info["job"].split("-again")[0] + "-again" + ("" if attempt == 1 else str(attempt))
+                copy_info["pid"] = None  # until launched: the old id may belong to another game by now
+                copy_info["pid"] = launch(copy_info["job"])
+            hook = Hook(copy_info["pid"])
+            copy_info["hook"] = hook
+            start_game(hook)
+            return hook
+        except (TimeoutError, OSError, RuntimeError) as e:
+            # Also a menu slip: the game started at another difficulty or character (seen 5 times
+            # on 2026-12-18, probably a key press lost while many copies were running), and a
+            # relaunch whose game never started.
+            if isinstance(e, RuntimeError) and "Not Lunatic Reimu A" not in str(e) and "no game pid" not in str(e):
+                raise
+            if attempt == attempts - 1:
+                raise
+            if copy_info.get("pid"):
+                stop(copy_info["job"], copy_info["pid"])
+            else:
+                try:
+                    desktop("-Action", "stop", "-Job", copy_info["job"])  # a launch with no game: its job only
+                except Exception:  # noqa: BLE001 - nothing left to stop
+                    pass
+            print(f"{copy_info['job']}: startup failure ({e!r}), relaunching", flush=True)
 
 
 def setup_copy(copy_info, weights_ready, errors):

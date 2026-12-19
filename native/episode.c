@@ -106,6 +106,11 @@ void episode_start(int section)
     g_last_phase_beaten = 0;
 }
 
+float episode_death_penalty(int section)
+{
+    return (section >= 0 && section < 4) ? DEATH[section] : DEATH[0];
+}
+
 float reward_total(const RewardParts *p)
 {
     return p->damage + p->survival + p->death + p->power + p->phase + p->clear;

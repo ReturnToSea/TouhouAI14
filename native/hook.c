@@ -1291,7 +1291,7 @@ static void train_frame(long game_frame, unsigned long *input)
     long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
     if (g_train_since_decision % every == 0) {
         if (g_shared->ai_sync && ai_buffer_full()) {
-            wait_for_weights(section, game_frame - g_train_section_start);
+            wait_for_weights(g_cur_section, game_frame - g_train_section_start); // the section being played
         }
         g_ai_last_input = ai_step(g_cur_section, game_frame - g_train_section_start, g_train_index, g_policy);
         g_shared->ai_decisions++;
@@ -1345,6 +1345,11 @@ static void train_frame(long game_frame, unsigned long *input)
     RewardFrame r;
     memset(&r, 0, sizeof(r));
     int end = waiting_death ? END_DEATH : was_waiting ? END_CUTOFF : episode_frame(game_frame, &r);
+    if (waiting_death) {
+        // A hit between sections: the death penalty of the section being entered (the gap before
+        // the boss is the boss's), as a hit inside a section would get.
+        r.parts.death = episode_death_penalty(g_cur_section < SECTION_BOSS ? g_cur_section + 1 : SECTION_BOSS);
+    }
     int full_limit = full && g_episode_frames >= FULL_LIMIT;
     // Safety net: a dying player or lost life that the episode logic didn't end on. Counted and
     // logged, and ended as a death, so the copy can never reach game over (which crashes with no
@@ -1414,7 +1419,7 @@ static void train_frame(long game_frame, unsigned long *input)
                      game_frame, g_train_index);
         }
     }
-    ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
+    ai_end_episode(end, end == END_CUTOFF ? ai_value_now(g_cur_section, game_frame - g_train_section_start) : 0.0f);
     if (end == END_DEATH && g_shared->ai_death_log && !full_eval) {
         death_log_write(game_frame, state, lives);
     }

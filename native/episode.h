@@ -51,5 +51,7 @@ int episode_next_ready(int section, long game_frame, int *next);
 
 // 1 while a dialogue is running (the GUI's dialogue runner, [0x4db550]+0x194, is set).
 int episode_dialogue(void);
+// The death penalty of a section (0 to 3), as episode_frame gives it.
+float episode_death_penalty(int section);
 
 #endif
