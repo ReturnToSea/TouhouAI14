@@ -69,6 +69,9 @@ unsigned long observe_path_overflows(void);
 int observe_audit_touch(unsigned char *bullet, float dx, float dy, float *radius, float *player_radius);
 // observe_audit_player: where the look-ahead puts the player after t frames of action a (0 still,
 // 1-8 up, down, left, right, up-left, up-right, down-left, down-right; +9 focused), as an offset.
-void observe_audit_player(int action, float px, float py, int t, float *dx, float *dy);
+// slow_from: the frame ahead from which a focused action moves slowly (observe_focus_from, taken
+// when the prediction is made).
+void observe_audit_player(int action, float px, float py, int t, int slow_from, float *dx, float *dy);
+int observe_focus_from(void);
 
 #endif

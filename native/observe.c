@@ -450,15 +450,40 @@ static const float DIR[2][9][2] = {
      {-STEP_FOCUSED_DIAGONAL, -STEP_FOCUSED_DIAGONAL}, {STEP_FOCUSED_DIAGONAL, -STEP_FOCUSED_DIAGONAL},
      {-STEP_FOCUSED_DIAGONAL, STEP_FOCUSED_DIAGONAL}, {STEP_FOCUSED_DIAGONAL, STEP_FOCUSED_DIAGONAL}}};
 
-static __forceinline void player_offset(int a, float px, float py, int t, float *dx, float *dy)
+// Focus counts only while the enemy manager's +0xd8 is nonzero and the player's +0x6a4 is 4 or more
+// (0x44d3ec); otherwise the player moves at full speed whatever the focus key (the first ~30 frames
+// of a stage, measured by the audit). The frame ahead from which a focused action is slow: 0 now,
+// 4 - counter while the counter is below 4, and past the look-ahead while +0xd8 is 0 (when it turns
+// on isn't known in advance).
+#define PLAYER_FOCUS_COUNTER 0x6A4
+#define ENEMY_MANAGER_FOCUS_GATE 0xD8
+static int focus_from(BYTE *player)
 {
-    const float *d = DIR[a >= 9][a % 9];
-    *dx = clamp(px + d[0] * (float)t, AREA_LEFT, AREA_RIGHT) - px;
-    *dy = clamp(py + d[1] * (float)t, AREA_TOP, AREA_BOTTOM) - py;
+    BYTE *enemies = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    if (!player || !enemies || READ_INT(enemies + ENEMY_MANAGER_FOCUS_GATE) == 0) return OBS_LOOKAHEAD_FRAMES + 1;
+    long counter = READ_INT(player + PLAYER_FOCUS_COUNTER);
+    return counter < 4 ? (int)(4 - counter) : 0;
+}
+
+// Movement is a whole number of 1/128 steps per axis per frame, all the same sign for one action,
+// so clamping the end point is the same as clamping each frame as the game does.
+static __forceinline void player_offset(int a, float px, float py, int t, int slow_from, float *dx, float *dy)
+{
+    const float *d = DIR[0][a % 9];
+    float ox = d[0] * (float)t, oy = d[1] * (float)t;
+    if (a >= 9 && slow_from < t) {
+        const float *f = DIR[1][a % 9];
+        int fast = slow_from > 0 ? slow_from : 0;
+        ox = d[0] * (float)fast + f[0] * (float)(t - fast);
+        oy = d[1] * (float)fast + f[1] * (float)(t - fast);
+    }
+    *dx = clamp(px + ox, AREA_LEFT, AREA_RIGHT) - px;
+    *dy = clamp(py + oy, AREA_TOP, AREA_BOTTOM) - py;
 }
 
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
-                            const Segment *lasers, int laser_count, float px, float py, float player_radius)
+                            const Segment *lasers, int laser_count, float px, float py, float player_radius,
+                            int slow_from)
 {
     const int H = OBS_LOOKAHEAD_FRAMES;
     int first[18];
@@ -466,7 +491,7 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
     for (int a = 0; a < 18; a++) {
         first[a] = H + 1;
         for (int t = 1; t <= H; t++) {
-            player_offset(a, px, py, t, &path_x[a][t], &path_y[a][t]);
+            player_offset(a, px, py, t, slow_from, &path_x[a][t], &path_y[a][t]);
         }
     }
     for (int i = 0; i < count + body_count; i++) {
@@ -775,7 +800,7 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     } else {
         int bodies = (flags & OBS_LEGACY) ? 0 : read_bodies(g_bodies, MAX_BODIES, px, py);
         build_lookahead(out + l->lookahead, flags, count, g_bodies, bodies, segments, laser_count, px, py,
-                        player_radius);
+                        player_radius, focus_from(player));
     }
 
     BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
@@ -960,7 +985,12 @@ int observe_audit_touch(BYTE *b, float dx, float dy, float *radius, float *playe
 }
 
 // For the audit: the look-ahead's offset of the player after t frames of action a, as above.
-void observe_audit_player(int action, float px, float py, int t, float *dx, float *dy)
+void observe_audit_player(int action, float px, float py, int t, int slow_from, float *dx, float *dy)
 {
-    player_offset(action, px, py, t, dx, dy);
+    player_offset(action, px, py, t, slow_from, dx, dy);
+}
+
+int observe_focus_from(void)
+{
+    return focus_from(READ_PTR(ADDR_PLAYER_PTR));
 }

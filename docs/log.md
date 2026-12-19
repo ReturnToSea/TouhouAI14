@@ -19,6 +19,10 @@ Whole game, 3 copies, about 242,000 frames each, 3 minutes. Details in `notes/au
   diagonal (3.1797 px) and 181 focused, not 4.5 / sqrt 2. The look-ahead was up to 0.097 px off at
   30 frames; now 0.000 px everywhere except item 12's position jumps (stages 2, 3, 6). The walls
   (x -184 to 184, y 32 to 432) are confirmed from the code.
+- Focus: the game ignores the focus key while the enemy manager's `+0xd8` is 0 (about the first 30
+  frames of every stage after the first) or the player's `+0x6a4` is below 4. The look-ahead now
+  reads both. Player movement is exact (0.000 px) in stages 1 to 5; Stage 6 moves the player twice
+  by script (frames 59,565 and 59,777, once per run each), which nothing can predict.
 - A spawning bullet's first hit test is 9 − timer frames ahead, not 8 − timer (the game checks the
   timer before increasing it). Test timing now exact in stages 1, 2 and 5.
 

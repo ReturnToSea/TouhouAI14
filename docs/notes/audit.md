@@ -247,6 +247,15 @@ observation check and speed.
   exactly the look-ahead's limits (now confirmed). The look-ahead used 4.5 / sqrt 2 = 3.182 px per
   axis for diagonals instead of 3.1797, 0.097 px off after 30 frames; it now uses the steps, and
   the audit finds the movement exact (0.000 px) everywhere except the position jumps of item 12.
+- **Focus only counts while the enemy manager's `+0xd8` is nonzero and the player's `+0x6a4` is 4 or
+  more** (`0x44d3ec`); otherwise the player moves at full speed whatever the focus key. `+0xd8` is 0
+  for about the first 30 frames of every stage after the first (measured: focused moves went at full
+  speed then). The look-ahead now reads both: with `+0xd8` at 0 a focused action is predicted at
+  full speed for the whole look-ahead (when it turns on isn't known in advance; it happens once per
+  stage, before any bullets). **Result: player movement exact (0.000 px) in stages 1 to 5.**
+- **Stage 6 moves the player twice by script,** at stage frames 59,565 (1.13 px extra on one frame)
+  and 59,777 (put at the bottom of the screen), the same frames on every seed. Not predictable from
+  the player's state; once per run each.
 - **A spawning bullet is first tested 9 − timer frames ahead, not 8 − timer.** In state 2 the game
   tests only if the timer at `+0x13c4` is already 8 at the start of the update (`0x41684f`); the
   timer goes up after. The look-ahead started one frame early (harmless: a warning one frame

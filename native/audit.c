@@ -54,6 +54,10 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 #define PLAYER_STEPS 0x5F4
 #define PLAYER_SPEED_FACTOR 0xD6DC
 #define PLAYER_SPEED_PUSH 0xD6E0
+// Focus counts only while the enemy manager's +0xd8 is nonzero and the player's +0x6a4 is 4 or more
+// (0x44d3ec); otherwise the player moves at full speed whatever the focus key.
+#define PLAYER_FOCUS_COUNTER 0x6A4
+#define ENEMY_MANAGER_FOCUS_GATE 0xD8
 
 #define BULLET_LIST 0x80
 #define BULLET_STRIDE 0x13C8
@@ -147,6 +151,10 @@ typedef struct {
     long steps_min[4], steps_max[4];
     float factor_min, factor_max;
     unsigned long factor_frames, push_frames;
+    // Frames in which focus can't be used, the stage frames of the first and last, and the values of
+    // the two fields then (min and max).
+    unsigned long unfocusable_frames;
+    long unfocusable_first, unfocusable_last, gate_min, gate_max, counter_min, counter_max;
     // Hits, by shape kind: tests, both say hit, only the game, only the look-ahead, and how many of
     // the disagreements were within TOL of the touching distance.
     unsigned long tests[SHAPE_KINDS], both[SHAPE_KINDS], game_only[SHAPE_KINDS], ours_only[SHAPE_KINDS];
@@ -233,6 +241,9 @@ static GoneExample g_gone_examples[MAX_GONE_EXAMPLES];
 static int g_gone_example_count = 0;
 static TimingExample g_timing_examples[MAX_EXAMPLES];
 static int g_timing_example_count = 0;
+// Player moves more than 1 px off one frame ahead: stage, frame, attack, action, from, to, state.
+static struct { long stage, frame; int attack, action, dialogue; float x0, y0, x1, y1; long gate, counter, game_frame; } g_move_examples[MAX_EXAMPLES];
+static int g_move_example_count = 0;
 static unsigned long g_untracked = 0, g_path_skips = 0, g_overflows_at_start = 0;
 static int g_installed = 0;
 static char g_path[MAX_PATH] = "";
@@ -240,7 +251,7 @@ static long g_frame = -1, g_stage = -1;
 static unsigned long g_frames = 0, g_reports = 0;
 
 // The player, for the movement check: position at the start of each frame and the action held in it.
-static struct { long frame; float x, y; int action; int attack; } g_player[RING];
+static struct { long frame; float x, y; int action; int attack; int slow_from; } g_player[RING];
 // The action held in each frame, whatever the player's state, for checks that depend on it.
 static struct { long frame; int action; } g_actions[RING];
 
@@ -429,7 +440,7 @@ int audit_start(const char *log_path, unsigned long seed)
     memset(g_group_table, 0, sizeof(int) * GROUP_TABLE);
     for (int r = 0; r < RING; r++) g_player[r].frame = g_actions[r].frame = -1;
     g_attack_count = g_group_count = g_group_overflow = g_example_count = g_gone_example_count = 0;
-    g_timing_example_count = 0;
+    g_timing_example_count = g_move_example_count = 0;
     g_reports = 0;
     g_untracked = g_path_skips = 0;
     g_overflows_at_start = observe_path_overflows();
@@ -465,6 +476,9 @@ static void new_attack(long stage, long frame, BYTE *boss, int phase, int spell)
     a->phase = phase;
     a->spell = spell;
     a->player_radius_min = a->box_w_min = a->box_h_min = 1e9f;
+    a->unfocusable_first = a->unfocusable_last = -1;
+    a->gate_min = a->counter_min = LONG_MAX;
+    a->gate_max = a->counter_max = LONG_MIN;
     a->factor_min = 1e9f;
     a->factor_max = -1e9f;
     for (int k = 0; k < 4; k++) {
@@ -800,7 +814,7 @@ static void check_player(long frame)
         int r_next = (frame - back + 1) & (RING - 1);
         if (back > 1 && g_player[r_next].action != g_player[r].action) break;
         float dx, dy;
-        observe_audit_player(g_player[r].action, g_player[r].x, g_player[r].y, back, &dx, &dy);
+        observe_audit_player(g_player[r].action, g_player[r].x, g_player[r].y, back, g_player[r].slow_from, &dx, &dy);
         float ex = x - (g_player[r].x + dx), ey = y - (g_player[r].y + dy);
         float err = sqrtf(ex * ex + ey * ey);
         Attack *a = &g_attacks[g_player[r].attack];
@@ -809,6 +823,22 @@ static void check_player(long frame)
             a->move_sum[back] += err;
             if (err > a->move_max[back]) a->move_max[back] = err;
             if (err > TOL) a->move_over[back]++;
+            if (back == 1 && err > 1.0f && g_move_example_count < MAX_EXAMPLES) {
+                int i = g_move_example_count++;
+                g_move_examples[i].stage = g_stage;
+                g_move_examples[i].frame = frame;
+                g_move_examples[i].attack = g_player[r].attack;
+                g_move_examples[i].action = g_player[r].action;
+                g_move_examples[i].dialogue = dialogue_running();
+                g_move_examples[i].x0 = g_player[r].x;
+                g_move_examples[i].y0 = g_player[r].y;
+                g_move_examples[i].x1 = x;
+                g_move_examples[i].y1 = y;
+                BYTE *enemies = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+                g_move_examples[i].gate = enemies ? READ_INT(enemies + ENEMY_MANAGER_FOCUS_GATE) : -1;
+                g_move_examples[i].counter = READ_INT(player + PLAYER_FOCUS_COUNTER);
+                g_move_examples[i].game_frame = (long)g_frames;
+            }
         }
     }
 }
@@ -828,6 +858,7 @@ static void record_player(long frame)
     g_player[r].y = READ_FLOAT(player + PLAYER_Y);
     g_player[r].action = g_action;
     g_player[r].attack = g_attack;
+    g_player[r].slow_from = observe_focus_from();
 }
 
 static void survey_frame(void)
@@ -861,6 +892,18 @@ static void survey_frame(void)
         if (factor != 1.0f) a->factor_frames++;
         if (READ_FLOAT(player + PLAYER_SPEED_PUSH) != 0.0f || READ_FLOAT(player + PLAYER_SPEED_PUSH + 4) != 0.0f) {
             a->push_frames++;
+        }
+        BYTE *enemies = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+        long gate = enemies ? READ_INT(enemies + ENEMY_MANAGER_FOCUS_GATE) : -1;
+        long counter = READ_INT(player + PLAYER_FOCUS_COUNTER);
+        if (gate == 0 || gate == -1 || counter < 4) {
+            a->unfocusable_frames++;
+            if (a->unfocusable_first < 0) a->unfocusable_first = g_frame;
+            a->unfocusable_last = g_frame;
+            if (gate < a->gate_min) a->gate_min = gate;
+            if (gate > a->gate_max) a->gate_max = gate;
+            if (counter < a->counter_min) a->counter_min = counter;
+            if (counter > a->counter_max) a->counter_max = counter;
         }
     }
     BYTE *manager = READ_PTR(ADDR_LASER_MANAGER_PTR);
@@ -1033,8 +1076,10 @@ static void write_report(void)
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
         fprintf(f, "], \"skips\": [%lu, %lu], \"steps\": [", a->skip_attack, a->skip_action);
         for (int k = 0; k < 4; k++) fprintf(f, "%s[%ld, %ld]", k ? ", " : "", a->steps_min[k], a->steps_max[k]);
-        fprintf(f, "], \"speed_factor\": [%g, %g, %lu], \"push_frames\": %lu, \"effects\": {", fin(a->factor_min),
+        fprintf(f, "], \"speed_factor\": [%g, %g, %lu], \"push_frames\": %lu, ", fin(a->factor_min),
                 fin(a->factor_max), a->factor_frames, a->push_frames);
+        fprintf(f, "\"unfocusable\": [%lu, %ld, %ld, %ld, %ld, %ld, %ld], \"effects\": {", a->unfocusable_frames,
+                a->unfocusable_first, a->unfocusable_last, a->gate_min, a->gate_max, a->counter_min, a->counter_max);
         int first = 1;
         for (int bit = 0; bit < 32; bit++) {
             if (!a->effect_frames[bit]) continue;
@@ -1096,6 +1141,14 @@ static void write_report(void)
                    "\"player_state\": %d, \"dialogue\": %d}%s\n",
                 e->stage, e->frame, e->attack, e->back, e->predicted, e->actual, e->timer, e->state, e->effects, e->flags,
                 fin(e->x), fin(e->y), e->player_state, e->dialogue, i + 1 < g_timing_example_count ? "," : "");
+    }
+    fprintf(f, "],\n\"move_examples\": [\n");
+    for (int i = 0; i < g_move_example_count; i++) {
+        fprintf(f, "[%ld, %ld, %d, %d, %d, %g, %g, %g, %g, %ld, %ld, %ld]%s\n", g_move_examples[i].stage,
+                g_move_examples[i].frame, g_move_examples[i].attack, g_move_examples[i].action, g_move_examples[i].dialogue,
+                fin(g_move_examples[i].x0), fin(g_move_examples[i].y0), fin(g_move_examples[i].x1),
+                fin(g_move_examples[i].y1), g_move_examples[i].gate, g_move_examples[i].counter,
+                g_move_examples[i].game_frame, i + 1 < g_move_example_count ? "," : "");
     }
     fprintf(f, "]}\n");
     fclose(f);
