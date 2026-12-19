@@ -61,7 +61,7 @@ def run_copy(name, index, seed, args, status, lock, pids):
         hook.set("input", 0)
         hook.set("mode", MODE_AI)
         hook.set("audit_seed", seed)
-        hook.set("audit", 1)
+        hook.set("audit", 2 if args.record else 1)
         hook.set("speed", SPEEDS["no-draw"])
         note(state="auditing")
         deadline = time.monotonic() + args.minutes * 60
@@ -404,6 +404,8 @@ def main():
     r.add_argument("--last-stage", type=int, default=6)
     r.add_argument("--minutes", type=float, default=60, help="time limit per copy")
     r.add_argument("--build", default="build-audit")
+    r.add_argument("--record", action="store_true",
+                   help="also record whole bullets and their next 30 frames (<copy job>/hook.log.record)")
     p = sub.add_parser("report")
     p.add_argument("--name", required=True)
     args = parser.parse_args()

@@ -201,7 +201,7 @@ typedef struct {
     // then audit to 1, with the player invincible and mode MODE_AI. The hook then drives the input
     // itself (wandering, shooting only in a midboss's non-spell attacks) and checks the look-ahead
     // against the game on every frame, writing <log>.audit. Never on in training or evaluation.
-    volatile unsigned long audit;
+    volatile unsigned long audit; // 1 audit, 2 audit and record bullets (<log>.record)
     volatile unsigned long audit_seed;
     volatile unsigned long audit_frames;  // game frames audited so far, set by the hook
     volatile unsigned long audit_reports; // times <log>.audit has been written, set by the hook

@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-19
 
+### Python copy of the bullet rules: exact on recorded bullets
+
+Step 3 of the look-ahead fixes. The audit can now record bullets (`audit.py run --record`): every 300
+frames, up to 32 whole bullets and where each really goes for the next 30 frames.
+`tools/train/bullet_rules.py` runs a copy of the game's bullet update, written from the code, on
+each and compares. One whole game, 14,726 bullets: **389,474 position checks, all within 0.0001 px
+except 19** (one bullet whose type change made its sprite smaller just before a screen wrap);
+removal on the right frame 2,735 times, wrong 3 (the same cause); hitbox scale always right.
+
+Found on the way, all now in the copy and in `notes/audit.md`:
+- Aimed bullets aim at the player's place **after** the player's move in the same frame (up to 7 px
+  off otherwise).
+- `0x200000` acceleration doesn't recompute the speed (my reading had it as the same as `0x4`).
+- Off-screen removal uses half the sprite size × the hitbox scale against x ±192 and y −64 to 448,
+  after the move and the wrap; the sprite is last frame's. 389,062 of 389,065 frames agree.
+- A bullet the queue sends back to spawning (Stage 3) flies again on the next update.
+- The sprite size changes only with a type change; after one, the size isn't known in advance
+  (open: affects Stage 5's wrapping bullets).
+- The audit counted bullet slots with the wrong bullet size (`0x13c8`, really `0x13f4`); harmless,
+  fixed.
+
 ### Audit upgraded; player movement and first hit test made exact
 
 **Audit upgrade** (first step of the look-ahead fixes, from the second review): every frame 1 to 30

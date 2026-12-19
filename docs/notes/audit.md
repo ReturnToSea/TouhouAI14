@@ -92,8 +92,9 @@ predicted every 0x10 bullet with 0.00 px error up to 30 frames ahead.
 
 ## Bullet movement, as read from the code (step 1 of the fixes, in progress)
 
-**Status: read from the code, not yet checked against the game** unless marked. Each rule gets a
-Python copy that must predict real bullets with 0.00 px error before it counts.
+**Status: checked against the game (2026-12-19)** by a Python copy of these rules
+(`tools/train/bullet_rules.py`) on recorded bullets; see "The Python copy, checked" below. Where
+this section and that one differ, that one has the measured answer.
 
 **The frame update (`0x4166d0` onwards), for a bullet in state 1:**
 1. Unless flag `0x4000000` is set, run the bullet's effect queue (`0x418140`, below).
@@ -116,10 +117,12 @@ Python copy that must predict real bullets with 0.00 px error before it counts.
 `0x400000` (`0x416781`, before all of this): interpolates the hitbox scale `+0x13bc`. Not a
 movement: the bullet's hitbox grows or shrinks over time.
 
-**`0x4` and `0x200000`, acceleration (the same rule in two slots):** until the count (`+0xf8c`,
-`+0x1214`) reaches its limit (`+0xfbc`, `+0x1244`): speed += a number (`+0xf9c`, `+0x1224`);
-velocity += a vector (`+0xfb0`, `+0x1238`); if either velocity part is above 0.0001 in size, the
-angle becomes atan2(vy, vx) (kept within ±π) and the speed the velocity's length; count += 1.
+**`0x4` and `0x200000`, acceleration:** until the count (`+0xf8c`, `+0x1214`) reaches its limit
+(`+0xfbc`, `+0x1244`): speed += a number (`+0xf9c`, `+0x1224`); velocity += a vector (`+0xfb0`,
+`+0x1238`); if either velocity part is above 0.0001 in size, the angle becomes atan2(vy, vx) (kept
+within ±π); count += 1. **Only `0x4` then sets the speed to the velocity's length; `0x200000`
+keeps speed + its step** (`0x419780` has no square root; measured: the game's speed goes up by
+exactly the step). The two are otherwise the same.
 
 **`0x40`, bounce (`0x41a1a0`):** when the bullet reaches an edge of its box (the play area by
 default), reflects its angle for each side allowed by `+0x10a0` (bits 1, 2, 4, 8: four small
@@ -187,6 +190,65 @@ angle of −990 or less means "keep the bullet's own", 990 or more means "aimed 
 | `0x2000000` | Sets `+0xc24` = `+0x10` | Unknown |
 | `0x4000000` | Waits `+0x10` frames, frozen in place | Movement (stands still) |
 | `0x80000000` | Waits `+0x10` frames, moving as it was | Order |
+
+## The Python copy, checked against recorded bullets (2026-12-19)
+
+**How.** `audit.py run --record` sets `audit` to 2: the hook audits as usual and also, every 300
+frames, picks up to 32 live bullets at random, writes each one whole (`0x13f4` bytes, and 128 bytes
+of its sprite), then a few fields of each (position, velocity, state, effects, queue position,
+scale, sprite size, ...) for the next 30 frames, and the player's place each frame
+(`runs/<copy job>/hook.log.record`, about 100 MB for the whole game). `bullet_rules.py check` runs
+its own copy of the bullet update (single precision like the game) on each recorded bullet and
+compares every frame 1 to 30 ahead. Run on one whole game (seed 4): 472 recordings, 14,726 bullets,
+all six stages.
+
+**Result: every movement rule the main game uses is copied exactly.** Of 389,474 position checks,
+19 are more than 0.01 px off (all one bullet, below), and every other check is within 0.0001 px.
+Removal: 2,735 predicted on the right frame, 3 wrong (below). Hitbox scale: right in every check.
+427 bullets cleared by the game (state 4: a bomb, the end of an attack) are left out, as decided.
+
+**What the check found or confirmed:**
+- **Aiming uses the player's place after the player has moved in that frame** (the player updates
+  before the bullets). With the place from before the move, aimed bullets were up to 7 px off by
+  30 frames; with this rule they are exact. The look-ahead must aim from the player's place
+  after the move the action makes in that same frame.
+- **`0x200000` doesn't set the speed from the velocity** (above). This was the 0.01 to 1 px error
+  of Stage 6's bullets that accelerate and turn at once.
+- **When anything finishes in a frame, the whole update runs again from the queue**, and effects
+  still active run a second time in that frame.
+- **`0x10` (stop and turn):** after a turn that isn't the last, the frame count is already 1 at the
+  end of that frame (it steps right after being reset).
+- **Spawning ends on the update that starts with the timer (`+0x13c4`) at 14**, for every new
+  bullet seen (the game's own switch is a flag its sprite sets, `+0x4d4`). That update moves half
+  the velocity, then runs the whole flying update too (queue, effects, a full move).
+- **Sent back to spawning by the queue (`0x2`) in flight** (Stage 3): that update moves the bullet
+  back 4 × its velocity, then on through the effects and a full move; the next update is a spawning
+  one (half the velocity) that switches back to flying at once (48 of 48 seen). Its timer doesn't
+  go back, so the game keeps testing it against the player.
+- **Removal off screen** (`0x416c40`, after the move and the wrap; not while `0x100` is active or
+  while `+0xbfc` is 1 or more, which counts down each frame): removed when x ± half the sprite's
+  `+0x38` × the hitbox scale is past ±192, or y ± half its `+0x34` × the scale is past −64 or 448
+  (touching counts). The sprite (`+0x54`) is the one from before this frame's animation step.
+  The bullet leaves the list in that same frame.
+- **Wrap (`0x1000`)**: only when the bullet is out past x ±192 or y 0 and 448 by half its sprite
+  (not scaled); it moves by 384 + the sprite's `+0x38` across, or 448 + its `+0x34` down or up.
+- **Hitbox scale (`0x400000`)**: at the start of the update, linear from start to end over its
+  frames (mode 0, the only one the game uses); at the end the effect clears, and the scaled-hitbox
+  flag `0x40` too if the scale ends at 1.
+- **The sprite's size changes only with a type change (queue `0x200`)**, at once or a few frames
+  later; never when spawning ends, and never otherwise in flight. All 3 wrong removals and the 19
+  off checks (a type change, then a wrap that used the new, smaller sprite in the same update) are
+  this. The copy here takes each frame's sprite size from the recording; with only the size at the
+  start of the prediction, 68 removals and 61 checks (Stage 5 wraps) would be wrong. **Open:** the
+  sprite size after a type change. The new type's hitbox size is in a table the hook can read
+  (`0x4d1e90` + type × `0x114`, width at `+0x104`), but the sprite size comes from the animation.
+- Not in the copy: the bullets a split (`0x2000`) creates (the parent's removal is), and lasers.
+- The recorder found that the audit counted bullet slots with `0x13c8` bytes per bullet; the real
+  size is `0x13f4` (th14-map.md). Slot numbers stayed unique, so no result changed; fixed.
+
+    python tools/train/audit.py run --name record-1 --copies 1 --last-stage 6 --build build-audit2 --record
+    python tools/train/bullet_rules.py check --record runs/record-1-copy0/hook.log.record
+    python tools/train/bullet_rules.py show --record ... --stage 6 --frame 4500 --bullet 1
 
 ## Which queue steps the game uses (survey, 2026-12-19)
 

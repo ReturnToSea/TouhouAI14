@@ -60,7 +60,7 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 #define ENEMY_MANAGER_FOCUS_GATE 0xD8
 
 #define BULLET_LIST 0x80
-#define BULLET_STRIDE 0x13C8
+#define BULLET_STRIDE 0x13F4 // 2,001 bullets from manager +0x8c (th14-map.md)
 #define BULLET_FLAGS 0x20
 #define BULLET_DATA 0xBC0
 #define BULLET_SIZE 0xBE0
@@ -91,7 +91,7 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 // Effect groups are kept for these frames ahead; every frame ahead is counted per attack.
 #define HORIZONS 6
 static const int HORIZON[HORIZONS] = {1, 2, 4, 8, 16, 30};
-#define MAX_SLOTS 2200 // bullets sit in an array in the manager, 0x13c8 apart: about 2,000
+#define MAX_SLOTS 2200 // bullets sit in an array in the manager, 0x13f4 apart: 2,001
 #define MAX_ATTACKS 1024
 #define MAX_GROUPS 16384
 #define GROUP_TABLE 65536 // hash table of group indices, a power of two, under a quarter full
@@ -246,6 +246,34 @@ static struct { long stage, frame; int attack, action, dialogue; float x0, y0, x
 static int g_move_example_count = 0;
 static unsigned long g_untracked = 0, g_path_skips = 0, g_overflows_at_start = 0;
 static int g_installed = 0;
+
+// Recorder (audit 2), for checking a copy of the bullet rules outside the game
+// (tools/train/bullet_rules.py): every RECORD_EVERY frames it picks up to RECORD_BULLETS bullets at
+// random, writes each one whole, and then a few fields of each for the next RECORD_AHEAD frames.
+// <log>.record, little-endian, one block per recording:
+//   'SNAP' stage frame count  player_x player_y game_speed action
+//   count x (pointer, the bullet's 0x13f4 bytes, 0x80 bytes of its sprite at +0x54 or zeros)
+//   then for t = 1..RECORD_AHEAD: 'FRAM' t player_x player_y game_speed action
+//     count x RecordRow
+#define RECORD_EVERY 300
+#define RECORD_BULLETS 32
+#define RECORD_AHEAD 30
+#define RECORD_SPRITE 0x80
+#define GAME_SPEED 0x4D8F58
+typedef struct {
+    LONG present; // in the bullet list this frame
+    LONG state, flags, effects, timer, age, queue_next;
+    float x, y, z, vx, vy, vz, speed, angle, scale, width;
+    DWORD sprite;                // the sprite pointer at +0x54
+    float sprite_w, sprite_h;    // its +0x34 and +0x38 (the off-screen test's sizes), or 0
+    LONG grace;                  // +0xbfc, frames left in which it isn't removed off screen
+} RecordRow;
+static FILE *g_record = NULL;
+static BYTE *g_record_ptr[RECORD_BULLETS];
+static int g_record_count = 0, g_record_t = -1;
+static long g_listed[MAX_SLOTS];
+static long g_stage_recorded = -1;
+static unsigned long g_record_rng = 1; // the frame each slot was last seen in the bullet list
 static char g_path[MAX_PATH] = "";
 static long g_frame = -1, g_stage = -1;
 static unsigned long g_frames = 0, g_reports = 0;
@@ -409,7 +437,7 @@ static void clear_slot(Slot *s)
     for (int r = 0; r < RING; r++) s->frame[r] = s->test_frame[r] = -1;
 }
 
-int audit_start(const char *log_path, unsigned long seed)
+int audit_start(const char *log_path, unsigned long seed, int record)
 {
     if (!g_slots) {
         Slot *slots = (Slot *)VirtualAlloc(NULL, sizeof(Slot) * MAX_SLOTS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
@@ -455,6 +483,15 @@ int audit_start(const char *log_path, unsigned long seed)
     g_target_until = 0;
     _snprintf(g_path, sizeof(g_path) - 1, "%s.audit", log_path);
     g_path[sizeof(g_path) - 1] = 0;
+    if (g_record) fclose(g_record);
+    g_record = NULL;
+    g_record_t = -1;
+    if (record) {
+        char path[MAX_PATH + 16];
+        _snprintf(path, sizeof(path) - 1, "%s.record", log_path);
+        path[sizeof(path) - 1] = 0;
+        g_record = fopen(path, "wb");
+    }
     if (!g_installed) {
         for (int i = 0; i < 3; i++) {
             if (!patch_call(HIT_CALLS[i], (void *)audited_hit_test, (void *)ADDR_BULLET_HIT_TEST)) return 0;
@@ -991,6 +1028,100 @@ static void write_report(void);
 
 static unsigned long g_input = 0; // the input chosen for the current frame
 
+static void record_header(const char *tag, long a, long b, long c)
+{
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    LONG head[4] = {0, a, b, c};
+    memcpy(head, tag, 4);
+    float place[3] = {player ? READ_FLOAT(player + PLAYER_X) : 0.0f, player ? READ_FLOAT(player + PLAYER_Y) : 0.0f,
+                      READ_FLOAT(GAME_SPEED)};
+    LONG action = g_action;
+    fwrite(head, sizeof(head), 1, g_record);
+    fwrite(place, sizeof(place), 1, g_record);
+    fwrite(&action, sizeof(action), 1, g_record);
+}
+
+static void record_frame(long stage, long frame)
+{
+    BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
+    if (!g_record || !manager) return;
+    // Which slots are in the list now, and a random choice of up to RECORD_BULLETS live ones.
+    BYTE *pick[RECORD_BULLETS];
+    int picks = 0, live = 0;
+    int start = g_record_t < 0 && frame % RECORD_EVERY == 0;
+    BYTE *node = READ_PTR(manager + BULLET_LIST);
+    for (int n = 0; node && n < 5000; n++) {
+        BYTE *b = READ_PTR(node);
+        node = READ_PTR(node + 4);
+        if (!b || b < manager) continue;
+        long index = (long)((b - manager) / BULLET_STRIDE);
+        if (index >= MAX_SLOTS) continue;
+        g_listed[index] = frame;
+        if (!start) continue;
+        SHORT state = READ_SHORT(b + BULLET_STATE);
+        if ((state != 1 && state != 2) || !(READ_INT(b + BULLET_FLAGS) & 0x2)) continue;
+        live++;
+        if (picks < RECORD_BULLETS) {
+            pick[picks++] = b;
+        } else {
+            // Its own random numbers, so recording doesn't change how the player wanders.
+            g_record_rng = g_record_rng * 1103515245u + 12345u;
+            unsigned long r = (g_record_rng >> 8) % (unsigned long)live;
+            if (r < RECORD_BULLETS) pick[r] = b;
+        }
+    }
+    if (start && picks > 0) {
+        g_record_count = picks;
+        g_record_t = 0;
+        record_header("SNAP", stage, frame, picks);
+        static BYTE zeros[RECORD_SPRITE];
+        for (int i = 0; i < picks; i++) {
+            BYTE *b = g_record_ptr[i] = pick[i];
+            DWORD ptr = (DWORD)(size_t)b;
+            BYTE *sprite = READ_PTR(b + 0x54);
+            fwrite(&ptr, sizeof(ptr), 1, g_record);
+            fwrite(b, BULLET_STRIDE, 1, g_record);
+            fwrite(sprite ? sprite : zeros, RECORD_SPRITE, 1, g_record);
+        }
+        return;
+    }
+    if (g_record_t < 0) return;
+    g_record_t++;
+    record_header("FRAM", g_record_t, frame, g_record_count);
+    for (int i = 0; i < g_record_count; i++) {
+        BYTE *b = g_record_ptr[i];
+        const float *v = (const float *)(b + BULLET_DATA);
+        RecordRow row;
+        row.present = g_listed[(b - manager) / BULLET_STRIDE] == frame;
+        row.state = READ_SHORT(b + BULLET_STATE);
+        row.flags = READ_INT(b + BULLET_FLAGS);
+        row.effects = READ_INT(b + BULLET_EFFECTS);
+        row.timer = READ_INT(b + BULLET_TIMER);
+        row.age = READ_INT(b + 0x13D8);
+        row.queue_next = READ_INT(b + 0xC20);
+        row.x = v[0];
+        row.y = v[1];
+        row.z = v[2];
+        row.vx = v[3];
+        row.vy = v[4];
+        row.vz = v[5];
+        row.speed = READ_FLOAT(b + BULLET_SPEED);
+        row.angle = READ_FLOAT(b + BULLET_ANGLE);
+        row.scale = READ_FLOAT(b + BULLET_SCALE);
+        row.width = READ_FLOAT(b + BULLET_SIZE);
+        BYTE *sprite = READ_PTR(b + 0x54);
+        row.sprite = (DWORD)(size_t)sprite;
+        row.sprite_w = sprite ? READ_FLOAT(sprite + 0x34) : 0.0f;
+        row.sprite_h = sprite ? READ_FLOAT(sprite + 0x38) : 0.0f;
+        row.grace = READ_INT(b + 0xBFC);
+        fwrite(&row, sizeof(row), 1, g_record);
+    }
+    if (g_record_t >= RECORD_AHEAD) {
+        g_record_t = -1;
+        fflush(g_record);
+    }
+}
+
 unsigned long audit_frame(long stage, long frame, unsigned long input)
 {
     (void)input;
@@ -1008,6 +1139,9 @@ unsigned long audit_frame(long stage, long frame, unsigned long input)
         check_player(frame);
         survey_frame();
         record_player(frame);
+        if (stage != g_stage_recorded) g_record_t = -1; // a recording doesn't cross stages
+        g_stage_recorded = stage;
+        record_frame(stage, frame);
         g_frames++;
         if (g_frames % 3600 == 0) write_report();
     }
@@ -1027,6 +1161,8 @@ unsigned long audit_reports(void)
 void audit_stop(void)
 {
     if (g_slots && g_attack >= 0) write_report();
+    if (g_record) fclose(g_record);
+    g_record = NULL;
     g_attack = -1; // the hit-test wrapper only calls through from now on
 }
 
