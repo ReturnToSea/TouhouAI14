@@ -152,6 +152,7 @@ SIGNED_FIELDS = {
     "ai_last_return",
     "stage_frame",
     *[f"setup_frame_{i}" for i in range(16)],
+    *[f"setup_power_{i}" for i in range(16)],
     "setup_lives",
 }
 FIELD_FORMAT = "<I"

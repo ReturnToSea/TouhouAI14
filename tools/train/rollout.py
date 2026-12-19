@@ -6,6 +6,7 @@ Layouts are in native/shared.h (StepsHeader, StepRecord) and native/net.h (the w
 import ctypes
 import mmap
 import struct
+import time
 import zlib
 
 import numpy as np
@@ -73,6 +74,25 @@ class Steps:
         return self.records[: h["count"]].copy(), h
 
 
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.OpenFileMappingW.restype = ctypes.c_void_p
+_kernel32.OpenFileMappingW.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_wchar_p)
+_kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+
+
+def evaluation_weights(model):
+    """A weights block under a tag of its own for an evaluation, and the tag. Tags start above
+    1,000,000, where training tags (weights_tag, at most 999,983) never are, and one in use is
+    passed over."""
+    tag = 1_000_001 + int(time.time() * 1000) % 1_000_000
+    for _ in range(1000):
+        try:
+            return Weights(model, tag), tag
+        except FileExistsError:
+            tag += 1
+    raise RuntimeError("no free weights tag")
+
+
 def weights_tag(name):
     """Each run's own weights block. With one shared block, two runs at once overwrote each other's
     weights (found when a trial ran beside the main run). Nonzero, and the same on every resume."""
@@ -86,7 +106,14 @@ class Weights:
         """tag 0 is the block training copies read; another tag makes WEIGHTS_NAME_<tag>, which only
         copies with that ai_weights_tag read (evaluation)."""
         self.size = len(weight_block(model))
-        self.memory = mmap.mmap(-1, self.size, tagname=WEIGHTS_NAME if not tag else f"{WEIGHTS_NAME}_{tag}")
+        name = WEIGHTS_NAME if not tag else f"{WEIGHTS_NAME}_{tag}"
+        # mmap quietly opens a block that already exists: two runs or evaluations sharing a name
+        # would overwrite each other's weights.
+        existing = _kernel32.OpenFileMappingW(0x0004, False, name)  # FILE_MAP_READ
+        if existing:
+            _kernel32.CloseHandle(existing)
+            raise FileExistsError(f"weights block {name} is already in use")
+        self.memory = mmap.mmap(-1, self.size, tagname=name)
         self.update = 0
 
     def publish(self, model, update):

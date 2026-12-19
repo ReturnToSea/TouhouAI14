@@ -15,6 +15,7 @@ Stops every copy it started when it ends, and if a copy dies or stalls, records 
 """
 
 import argparse
+import ctypes
 import copy
 import json
 import os
@@ -40,6 +41,10 @@ DESKTOP = REPO / "tools" / "pc" / "desktop.ps1"
 GAME = Path.home() / "Desktop" / "Touhou Ai" / "Touhou 14 - Double-Dealing Character" / "th14.exe"
 
 
+# The network width copies start with: train.py sets it from its settings, so copies never start
+# a network the published weights don't fit.
+HIDDEN = 128
+
 def desktop(*args):
     return subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DESKTOP), *args],
                           capture_output=True, text=True).stdout
@@ -62,11 +67,33 @@ def launch(job):
         if log.exists():
             match = re.search(r"pid (\d+)", log.read_text(errors="replace"))
             if match:
-                return int(match.group(1))
+                pid = int(match.group(1))
+                # Held until stop(): while a handle is open Windows can't give the id to another
+                # process, so alive() and stop() always mean this game. (launch.exe holds the game
+                # until it exits, so the id is still this game's when it's opened here.)
+                handle = _kernel32.OpenProcess(0x00100000 | 0x0001 | 0x1000, False, pid)
+                if handle:
+                    _handles[pid] = handle
+                    _stopped.discard(pid)
+                return pid
     raise RuntimeError(f"no game pid for {job}")
 
 
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.OpenProcess.restype = ctypes.c_void_p
+_kernel32.OpenProcess.argtypes = (ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+_kernel32.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+_kernel32.TerminateProcess.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+_kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+_handles = {}  # pid -> process handle, for games launched here and not yet stopped
+_stopped = set()  # pids of games launched and stopped here: by now the id may be another process's
+
+
 def alive(pid):
+    if pid in _handles:
+        return _kernel32.WaitForSingleObject(_handles[pid], 0) == 0x102  # WAIT_TIMEOUT: still running
+    if pid in _stopped:
+        return False
     out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
     return "th14.exe" in out
 
@@ -75,7 +102,15 @@ def stop(job, pid):
     try:
         desktop("-Action", "stop", "-Job", job)
     finally:
-        if alive(pid):
+        handle = _handles.pop(pid, None)
+        if handle:
+            if _kernel32.WaitForSingleObject(handle, 0) == 0x102:
+                _kernel32.TerminateProcess(handle, 1)
+                _kernel32.WaitForSingleObject(handle, 5000)
+            _kernel32.CloseHandle(handle)
+            _stopped.add(pid)
+        elif pid not in _stopped and alive(pid):
+            # A game this process didn't launch (e.g. a run picked up after a restart): by id only.
             subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True)
 
 
@@ -138,13 +173,15 @@ def setup_copy(copy_info, weights_ready, errors):
     try:
         hook = start_copy_game(copy_info)
         hook.set("ai_weights_tag", copy_info.get("weights_tag", 0))  # read when the episode loop starts
-        hook.set("ai_hidden", 128)  # starts the AI, which makes the step buffer
+        hook.set("ai_hidden", HIDDEN)  # starts the AI, which makes the step buffer
         hook.set("mode", MODE_AI)
         copy_info["hook"] = hook
         if not weights_ready.wait(120):
             raise TimeoutError("weights never published")
         hook.set("ai_sync", 1)
         # Full-stage copies (train.py --full-copies): section 1 setup, then whole-stage episodes.
+        if copy_info.get("full") and hook.get("version") < 24:
+            raise RuntimeError("this hook build has no full-stage episodes (shared block version 24)")
         hook.set("ai_full_stage", 1 if copy_info.get("full") else 0)
         hook.set("ai_train", 1)
         hook.set("ai_playthrough", 1)
@@ -161,8 +198,9 @@ def setup_copy(copy_info, weights_ready, errors):
 
 def check(records, inputs_bound=10.0):
     problems = []
-    if not np.isfinite(records["inputs"]).all() or not np.isfinite(records["value"]).all() \
-            or not np.isfinite(records["reward"]).all():
+    if len(records) == 0:
+        return ["no steps"]
+    if not all(np.isfinite(records[k]).all() for k in ("inputs", "value", "reward", "log_probability", "end_value")):
         problems.append("not finite")
     if np.abs(records["inputs"]).max() > inputs_bound:
         problems.append(f"input beyond {inputs_bound}: {float(np.abs(records['inputs']).max()):.2f}")

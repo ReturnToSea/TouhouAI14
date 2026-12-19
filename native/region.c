@@ -413,18 +413,23 @@ int snapshot_take(int slot, SnapshotStats *stats)
         snapshot->data = (BYTE *)VirtualAlloc(NULL, g_data_size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
     }
     if (!snapshot->region || !snapshot->data) {
+        // The slot is empty now: nothing may treat it as holding what it held before.
+        snapshot->length = 0;
+        forget_diffs(slot);
+        if (g_loaded == slot) g_loaded = -1;
         LeaveCriticalSection(&g_lock);
         g_log("snapshot %d: no memory for %lu bytes", slot, length);
-        snapshot->length = 0;
         return 0;
     }
     forget_diffs(slot);
+    // Reset before copying: a page another thread writes during the copy stays marked, so a
+    // restore copies it back (after the copy, that write went unrecorded).
+    ResetWriteWatch(g_base, g_reserve);
     memcpy(snapshot->region, g_base, length);
     snapshot->length = length;
     memcpy(snapshot->data, g_data, g_data_size);
-    // The region now matches this snapshot. Pages written from here on are what a restore
+    // The region now matches this snapshot. Pages written from the reset on are what a restore
     // has to copy back.
-    ResetWriteWatch(g_base, g_reserve);
     g_pending_count = 0;
     g_loaded = slot;
     LeaveCriticalSection(&g_lock);

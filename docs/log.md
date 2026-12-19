@@ -4,6 +4,35 @@ Newest first.
 
 ## 2026-12-19
 
+### Code reviews of the whole codebase, and fixes
+
+Seven independent reviews, one per area: learning maths, the network in the hook against PyTorch, episodes and rewards, observations, snapshots, evaluation tools, and running copies. Every finding below was checked against the code (and logs where possible) before fixing. Reviews of the observations and snapshots found nothing important.
+
+**Best checkpoint of run 4** (3,000 full runs each): update 10,000 96.2%, 12,500 95.8%, **14,500 97.0%** (0.030 deaths per run), 17,000 96.1%. Its 91 deaths: 77 wrong choices, 6 missed by the look-ahead, 5 enemy contact, 3 boxed in.
+
+**Training fixes, each tested:**
+1. **Rewards and episode ends went to the wrong step.** The hook recorded a new decision first and then scored the frame, whose state came from the previous input. On the old build, 72 of 91 deaths had a decision made after the hit, and in training that step took the death. Decisions now come after the frame is scored. Fixed build: 0 of 20 deaths.
+2. **A midboss phase that timed out as the midboss left paid "beaten" (+5).** The timeout flag can't be read once the boss is gone; a phase that reached its time limit now counts as timed out. Same seeded setup play, old against new: seed 1001 at frame 3,862, +5 became 0; seed 1002 at frame 4,901, +5 became the spell timeout's +3; a phase really beaten at frame 3,401 is unchanged (+8.2).
+3. Deaths caught by the safety net now get the death penalty (code checked; these are rare).
+4. **A copy that refused new weights labelled its steps with the new update anyway.** Its steps now keep the number of the weights in use, so the trainer never takes them. Tested with a 64-wide copy given 128-wide weights: two refusals, buffer kept update 0. `train.py` also gives copies its own network width.
+5. **Buffers that fail the sanity check are left out of the round** (logged as an event), and the check now covers log-probabilities, end values and the tail value. A network with non-finite weights is never published or saved. Unit-checked.
+6. The hook cleared "full" after writing the new update number, so the trainer could take an empty buffer; the order is reversed, and the trainer also checks the step count.
+7. In training, each episode now starts with a clean input history (last action, items, boss phase), as evaluation already did.
+8. Sampling can no longer pick an action whose probability rounded to 0.
+
+**Copy handling fixes, each tested:**
+- **A new game that got a dead copy's process id opened that copy's old shared block**, stale settings and all: it skipped the menu wait and landed on Normal, and its AI started at once. This was behind most "menu slips" (34 of run 4's 46). The hook now clears a block that already exists. Tested with a junk block made for every possible id: the game cleared it and reached Lunatic Reimu A.
+- **Two job starts at the same moment raced** on the one scheduled task (one job never started, the other ran twice). Starts now take turns behind a lock until their job has begun. Tested with three starts at once: each ran exactly once.
+- **Stopping by an old process id could kill another run's game.** Each launched game's process handle is held until it's stopped, so Windows can't reuse its id meanwhile; liveness and stopping go through the handle. Tested.
+- Evaluation weights blocks get tags above 1,000,000 (training's are below), and a block name already in use is refused. Tested.
+- Checkpoints are written to a temporary file and renamed. Tested.
+
+**Smaller fixes:** a section end on the frame of a death is no longer lost in full runs; a full run's next death record starts after the previous death; the episodes file records the section a full-stage episode ended in; a bullet still spawning at timer 15 or more is followed exactly; the death log's bullet rank ignores bullets that already hit or are fading; a failed snapshot leaves its slot empty and the write watch is reset before copying; launch.exe rejects over-long paths; evaluate.py counts rows after a policy restart; evals.py keeps only the newest result per checkpoint, seed and section; full-stage copies refuse a hook without them.
+
+**Checks:** trace IDENTICAL to `eval-trace-v22` over 13,000 frames; snapshot test (5 replays of 800 frames) IDENTICAL, and the run as played matches the trace without snapshots.
+
+**Not fixed, listed for later:** the player hit radius multiplier at shot data +0x18308 (when bit 0x10 of +0x182d4 is set) isn't applied; not known when that happens. The snapshot test slot is also boss setup slot 3 (they never run in the same copy today).
+
 ### Run 4 overnight, and fixes from a code review
 
 **Run 4 overnight** (updates 2,501 to 20,925, 34 automatic evaluations, no problems or replaced copies): full Stage 1 runs with no death levelled off at about 93% from update 4,000. Averages by block of 4,000 updates: 93.3%, 93.1%, 93.9%, 93.3%. Single evaluations ranged from 86.5% (update 16,000) to 96.8% (update 12,500); with 600 runs, chance alone gives about ±1%, so checkpoints really differ, which points to a fixed learning rate and entropy keeping the policy from settling. Stopped in the morning; the best four checkpoints are being retested with 3,000 full runs each.

@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
 import evaluate  # noqa: E402
 import run_random  # noqa: E402
 from net import PolicyValue  # noqa: E402
-from rollout import Steps, Weights  # noqa: E402
+from rollout import Steps, evaluation_weights  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
 from th14_control import Hook, MODE_AI, SPEEDS, request_restart, start_game  # noqa: E402
 
@@ -123,8 +123,7 @@ def main():
     model = PolicyValue(inputs, args.hidden)
     model.load_state_dict(saved["model"])
     model.eval()
-    tag = int(time.time()) % 1000000 + 1
-    weights = Weights(model, tag)
+    weights, tag = evaluation_weights(model)
     weights.publish(model, 1)
     copies, out, errors = [], {}, []
     try:

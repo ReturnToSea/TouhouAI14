@@ -108,13 +108,24 @@ function Invoke-Start {
         exe = $Exe; argLine = $ArgLine; cwd = $workDir; commit = $commit; created = (Get-Date).ToString('o')
     }
     Update-Status $dir @{ state = 'queued' }
-    Start-OnDesktop "-Action _run -Job $Job"
+    # Every start re-registers the one task and then runs it, so two starts at the same moment
+    # raced: both ran the second job's definition, one job stayed queued and the other started
+    # twice (seen 2026-12-19). Starts take turns, each holding the lock until its own job has left
+    # 'queued', which means the task has read its arguments.
+    $lock = New-Object System.Threading.Mutex($false, 'Global\TouhouAI14_desktop_start')
+    try {
+        try { [void]$lock.WaitOne(60000) } catch [System.Threading.AbandonedMutexException] { }
+        Start-OnDesktop "-Action _run -Job $Job"
 
-    # Report once the job has actually started, then return and leave it running.
-    for ($i = 0; $i -lt 30; $i++) {
-        $s = Read-Status $dir
-        if ($s.state -notin @('queued', 'starting')) { break }
-        Start-Sleep -Milliseconds 500
+        # Report once the job has actually started, then return and leave it running.
+        for ($i = 0; $i -lt 30; $i++) {
+            $s = Read-Status $dir
+            if ($s.state -notin @('queued', 'starting')) { break }
+            Start-Sleep -Milliseconds 500
+        }
+    } finally {
+        try { $lock.ReleaseMutex() } catch { }
+        $lock.Dispose()
     }
     $s = Get-LiveStatus $dir
     $s | ConvertTo-Json -Depth 5

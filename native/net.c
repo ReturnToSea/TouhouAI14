@@ -118,8 +118,19 @@ int net_sample(const float *logits, int count, float uniform, float *log_probabi
         total += probabilities[i];
     }
     float pick = uniform * total;
-    int action = count - 1;
+    // Never an action whose probability rounded to 0: rounding can leave pick just above 0 after
+    // the last subtraction, or uniform can be exactly 0.
+    int action = 0;
+    for (int i = count - 1; i >= 0; i--) {
+        if (probabilities[i] > 0.0f) {
+            action = i;
+            break;
+        }
+    }
     for (int i = 0; i < count; i++) {
+        if (probabilities[i] <= 0.0f) {
+            continue;
+        }
         pick -= probabilities[i];
         if (pick <= 0.0f) {
             action = i;

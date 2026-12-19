@@ -35,7 +35,7 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
-from rollout import Weights  # noqa: E402
+from rollout import evaluation_weights  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
 from th14_control import MODE_AI, SPEEDS, request_restart  # noqa: E402
@@ -125,7 +125,6 @@ def play_copy(copy_info, args, tag, results, errors):
         wanted = args.full_runs if full else args.episodes
         for name in args.policies.split(","):
             policy = POLICIES[name]
-            seen = len(read_rows(path))
             hook.set("ai_policy", policy)
             request = hook.get("ai_restart") + 1
             hook.set("ai_restart", request)
@@ -134,6 +133,10 @@ def play_copy(copy_info, args, tag, results, errors):
                 if time.monotonic() > deadline:
                     raise TimeoutError(f"restart for {name} not taken up")
                 time.sleep(0.01)
+            # Counted after the restart: rows written before it can carry this policy too (the loop
+            # starts playing at setup with ai_policy already set), and they started from other
+            # starts. An episode takes far longer than this read, so none of the new ones is missed.
+            seen = len(read_rows(path))
             started = time.monotonic()
             while True:
                 rows = [r for r in read_rows(path)[seen:] if int(r["policy"]) == policy]
@@ -276,8 +279,7 @@ def main():
     # Which fixed starts: 2 = the setup pass plays seeded random moves kept in the bottom 40% (2026-12-18).
     args.starts_version = 2
     model.load_state_dict(saved["model"])
-    tag = int(time.time()) % 1000000 + 1
-    weights = Weights(model, tag)
+    weights, tag = evaluation_weights(model)
     weights.publish(model, 1)
     results, errors, launched = [], [], []
     try:

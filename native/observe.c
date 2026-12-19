@@ -169,7 +169,9 @@ static int bullet_path(BYTE *b, SHORT state)
     unsigned long effects = (unsigned long)READ_INT(b + BULLET_EFFECTS);
     if (state != SPAWN_STATE && !(effects & 0x9)) return -1;
     long timer = state == SPAWN_STATE ? READ_INT(b + BULLET_TIMER) : SPAWN_FRAMES;
-    int spawning = timer < SPAWN_FRAMES;
+    // A bullet still in state 2 at timer 15 or more switches on the next frame (5 of 1,795 switched
+    // at timer 16 in a live count), with the same 1.5x move and double test.
+    int spawning = state == SPAWN_STATE;
     long burst_count = (effects & 0x1) ? READ_INT(b + BURST_COUNT) : 17;
     long turn_count = 0, turn_limit = 0;
     if (effects & 0x8) {
@@ -818,8 +820,12 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
         o.id = (long)(size_t)b->ptr;
         o.state = READ_SHORT(b->ptr + BULLET_STATE);
         o.timer = READ_INT(b->ptr + BULLET_TIMER);
-        int rank = 0; // the network sees the bullet_count with the smallest keys
+        // The network sees the bullet_count with the smallest keys among bullets in states 1 and 2;
+        // bullets that hit the player or are fading (kept here for the death log) don't count.
+        int rank = 0;
         for (int j = 0; j < count; j++) {
+            short sj = READ_SHORT(g_bullets[j].ptr + BULLET_STATE);
+            if (sj != 1 && sj != SPAWN_STATE) continue;
             if (g_bullets[j].key < b->key || (g_bullets[j].key == b->key && j < i)) rank++;
         }
         o.rank = rank;

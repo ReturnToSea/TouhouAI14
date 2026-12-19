@@ -40,8 +40,17 @@ def main():
         row = rows.setdefault(key, {"evals": [], "results": []})
         row["evals"].append(path.parent.name)
         # Full Stage 1 runs (evaluate.py --full-runs) are reported in each evaluation's results.md.
-        row["results"] += [r for r in data["results"] if r["policy"] == args.policy and not r.get("full") and
-                           (not want or r["seed"] in want)]
+        row["results"] += [dict(r, _time=path.stat().st_mtime) for r in data["results"]
+                           if r["policy"] == args.policy and not r.get("full") and (not want or r["seed"] in want)]
+    # A checkpoint evaluated twice (e.g. again after a hook fix into the same build folder): only the
+    # newest result for each seed and section counts, so no seed weighs double.
+    for row in rows.values():
+        newest = {}
+        for r in row["results"]:
+            k = (r["seed"], r["section"])
+            if k not in newest or r["_time"] > newest[k]["_time"]:
+                newest[k] = r
+        row["results"] = list(newest.values())
     lines = [f"# Evaluations of {', '.join(runs)}, {args.policy}", "",
              "Each cell: clear rate, deaths per episode. Fixed starts.", "",
              "| Run | Update | Inputs | Build | Seeds | " + " | ".join(SECTIONS.values()) + " |",

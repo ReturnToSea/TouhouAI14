@@ -150,7 +150,10 @@ int episode_frame(long game_frame, RewardFrame *out)
     // A phase ended: the boss left, its active phase entry changed, or its timer went back down.
     if (g_phase.active && (boss != g_phase.boss || now.index != g_phase.index ||
                            now.threshold != g_phase.threshold || now.timer < g_phase.timer)) {
-        int timed_out = boss == g_phase.boss && (READ_INT(boss + ENEMY_FLAGS) & FLAG_TIMED_OUT);
+        // With the boss gone its flags can't be read: a phase that ran to its time limit timed out
+        // (a midboss leaves on the frame its last phase times out, which paid "beaten" before).
+        int timed_out = boss == g_phase.boss ? (READ_INT(boss + ENEMY_FLAGS) & FLAG_TIMED_OUT) != 0
+                                             : (g_phase.limit > 0 && g_phase.timer >= g_phase.limit - 1);
         if (timed_out) {
             out->events |= EVENT_PHASE_TIMEOUT;
             if (g_phase.spell) r->phase = SPELL_TIMEOUT;
@@ -183,7 +186,11 @@ int episode_frame(long game_frame, RewardFrame *out)
         end = END_BOSS_DONE;
     }
     g_last_state = state;
-    g_last_boss = boss;
+    // A death on the frame the boss leaves keeps the old boss, so the section end shows next frame
+    // (a full run plays on after a death, and lost the section end before).
+    if (!(end == END_DEATH && !boss)) {
+        g_last_boss = boss;
+    }
     g_phase = now;
     out->end = end;
     return end;

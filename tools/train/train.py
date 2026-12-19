@@ -20,6 +20,7 @@ timings, losses, and per-section episode stats from the copies' own episode file
 import argparse
 import ctypes
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -116,6 +117,18 @@ class EpisodeTail:
             if len(fields) == len(self.header):
                 rows.append(dict(zip(self.header, fields)))
         return rows
+
+
+def finite(model):
+    return all(torch.isfinite(p).all() for p in model.parameters())
+
+
+def save_checkpoint(path, model, optimizer, update, totals, s):
+    """Written beside the file, then renamed over it: a kill or power cut mid-write leaves the old one."""
+    temporary = path.with_name(path.name + ".tmp")
+    torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
+                "totals": totals, "settings": s}, temporary)
+    os.replace(temporary, path)
 
 
 def section_stats(rows):
@@ -230,6 +243,7 @@ def main():
                              "(a new run carrying on from another; --resume is for the run's own latest)")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
+    run_random.HIDDEN = SETTINGS["hidden"]
     counts = [int(n) for n in args.per_section.split(",")]
     assert len(counts) == 4 and sum(counts) > 0, "--per-section needs four counts"
     slots = [section for section, n in zip((1, 2, 3, 4), counts) for _ in range(n)]
@@ -428,8 +442,7 @@ def main():
             event(kind="evaluation started", checkpoint=tag, name=name, update=update - 1)
 
         def save(tag="latest"):
-            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
-                        "totals": totals, "settings": s}, checkpoints / f"{tag}.pt")
+            save_checkpoint(checkpoints / f"{tag}.pt", model, optimizer, update, totals, s)
 
         while not stop_file.exists() and (copies or pending):
             for new in [p for p in pending if p.get("ready") or p.get("error")]:
@@ -469,7 +482,7 @@ def main():
                         filled[c["job"]] = time.monotonic()
                 if time.monotonic() > next_alive_check:
                     next_alive_check = time.monotonic() + 2
-                    dead = [c for c in copies if c["job"] not in filled and not process_alive(c["pid"])]
+                    dead = [c for c in copies if c["job"] not in filled and not alive(c["pid"])]
                     for c in dead:
                         copies.remove(c)
                         replace(c, "exited")
@@ -504,10 +517,23 @@ def main():
             for c in copies:
                 records, header = c["steps"].take()
                 p = check(records)
+                if header["count"] != header["capacity"] or header["update"] != update or not header["full"]:
+                    p.append(f"incomplete buffer: {header['count']} of {header['capacity']} steps, "
+                             f"update {header['update']}, full {header['full']}")
+                if not np.isfinite(header["tail_value"]):
+                    p.append("tail value not finite")
                 if p:
+                    # Left out of this round: one bad buffer would spread through the whole update.
                     problems[c["job"]] = p
+                    continue
                 adv, ret = advantages(records, header["tail_value"], s["gamma"], s["lam"], s["reward_scale"])
                 parts.append((records, adv, ret))
+            if problems:
+                event(kind="buffers left out", update=update, problems=problems)
+            if not parts:
+                update += 1
+                weights.publish(model, update)  # nothing to learn from: the copies go on with the same network
+                continue
             batch = {k: np.concatenate([p[0][k] for p in parts]) for k in ("inputs", "action", "log_probability",
                                                                               "section")}
             batch["adv"] = np.concatenate([p[1] for p in parts])
@@ -517,6 +543,8 @@ def main():
                 batch["adv"][m] = (batch["adv"][m] - batch["adv"][m].mean()) / (batch["adv"][m].std() + 1e-8)
             gathered = time.monotonic()
             losses = ppo_update(model, optimizer, batch, s, device)
+            if not finite(model):
+                raise RuntimeError(f"the network has non-finite weights after update {update}; not published")
             trained = time.monotonic()
             update += 1
             weights.publish(model, update)
@@ -549,17 +577,21 @@ def main():
         event(kind="stopped", update=update - 1, reason="stop file" if stop_file.exists() else "no copies left")
         run.set(phase="stopped")
     except Exception as e:  # noqa: BLE001 - recorded in status
-        if model is not None and optimizer is not None and update > 1:
-            torch.save({"model": model.state_dict(), "optimizer": optimizer.state_dict(), "update": update,
-                        "totals": totals, "settings": s}, checkpoints / "latest.pt")
+        if model is not None and optimizer is not None and update > 1 and finite(model):
+            save_checkpoint(checkpoints / "latest.pt", model, optimizer, update, totals, s)
         run.set(phase="failed", error=repr(e))
         event(kind="failed", error=repr(e))
         raise
     finally:
         # Only copies still running: launched also holds every copy a refresh or replacement already
         # stopped (about 800 after a night), and stopping each again took many minutes at exit.
-        running = running_games()
-        live = [c for c in launched if c["pid"] in running]
+        # One entry per running game: alive() follows the handle held for each game launched here, so
+        # an id an old copy left, since given to another program, never matches.
+        seen, live = set(), []
+        for c in reversed(launched):
+            if c["pid"] not in seen and alive(c["pid"]):
+                seen.add(c["pid"])
+                live.append(c)
         for c in live:
             if "hook" in c:
                 try:
@@ -568,15 +600,8 @@ def main():
                     pass
         for c in live:
             stop(c["job"], c["pid"])
-        running = running_games()
-        run.set(th14_left=sum(c["pid"] in running for c in launched))
+        run.set(th14_left=sum(alive(pid) for pid in {c["pid"] for c in launched}))
 
-
-def running_games():
-    """Process ids of every running th14.exe, from one tasklist call."""
-    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq th14.exe", "/FO", "CSV", "/NH"],
-                         capture_output=True, text=True).stdout
-    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"th14.exe"')}
 
 
 if __name__ == "__main__":

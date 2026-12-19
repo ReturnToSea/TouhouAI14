@@ -77,16 +77,20 @@ int main(int argc, char **argv)
 
     char exe_path[MAX_PATH], dll_path[MAX_PATH], log_path[MAX_PATH], game_dir[MAX_PATH];
     char *file_part = NULL;
-    if (!GetFullPathNameA(argv[1], MAX_PATH, exe_path, &file_part) || !file_part) {
+    // GetFullPathNameA returns the size it needs, not 0, when the path doesn't fit.
+    DWORD n = GetFullPathNameA(argv[1], MAX_PATH, exe_path, &file_part);
+    if (!n || n >= MAX_PATH || !file_part) {
         return fail("GetFullPathName for the game");
     }
     size_t dir_length = (size_t)(file_part - exe_path);
     memcpy(game_dir, exe_path, dir_length);
     game_dir[dir_length] = '\0';
-    if (!GetFullPathNameA(argv[2], MAX_PATH, dll_path, NULL)) {
+    n = GetFullPathNameA(argv[2], MAX_PATH, dll_path, NULL);
+    if (!n || n >= MAX_PATH) {
         return fail("GetFullPathName for the DLL");
     }
-    if (!GetFullPathNameA(argv[3], MAX_PATH, log_path, NULL)) {
+    n = GetFullPathNameA(argv[3], MAX_PATH, log_path, NULL);
+    if (!n || n >= MAX_PATH) {
         return fail("GetFullPathName for the log");
     }
 

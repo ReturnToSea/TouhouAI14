@@ -894,6 +894,7 @@ static void full_keep_lives(void)
 // The shared weights block, made by Python; NULL until it exists.
 static const BYTE *g_weights = NULL;
 static unsigned long g_weights_loaded = 0; // the update loaded, 0 for the starting random weights
+static unsigned long g_weights_rejected = 0; // the newest update refused as not matching this network
 
 static const BYTE *weights_block(void)
 {
@@ -927,12 +928,17 @@ static void load_new_weights(void)
         return;
     }
     MemoryBarrier();
+    if (update <= g_weights_rejected) {
+        return; // already refused
+    }
     if (ai_load_weights(g_weights)) {
         g_weights_loaded = update;
         g_shared->weights_update = update;
     } else {
+        // Rollouts keep the number of the weights really in use, so the trainer never takes this
+        // copy's steps as coming from the refused network: it stalls and is replaced instead.
         log_line("weights update %lu doesn't match this network; kept the old weights", update);
-        g_weights_loaded = update; // don't try the same update again
+        g_weights_rejected = update;
     }
 }
 
@@ -946,14 +952,18 @@ static void wait_for_weights(int section, long section_frames)
     steps->update = g_weights_loaded;
     steps->full = 1;
     DWORD start = GetTickCount();
-    while (g_shared->ai_sync && weights_update_available() <= g_weights_loaded) {
+    unsigned long newest = g_weights_loaded > g_weights_rejected ? g_weights_loaded : g_weights_rejected;
+    while (g_shared->ai_sync && weights_update_available() <= newest) {
         Sleep(1);
     }
     g_shared->sync_wait_ms += GetTickCount() - start;
     load_new_weights();
     ai_buffer_reset();
-    steps->update = g_weights_loaded;
+    // full goes to 0 before the new number appears: the trainer takes a buffer that shows full with
+    // its update number, and the other order let it see full=1 with the new number and no steps.
     steps->full = 0;
+    MemoryBarrier();
+    steps->update = g_weights_loaded;
 }
 
 static unsigned int hook_random(void)
@@ -1107,6 +1117,9 @@ static void death_log_write(long game_frame, long state, long lives)
     fwrite(nearby, sizeof(NearObject), (size_t)near_count, g_deaths_file);
     fwrite(g_episode_actions, 1, (size_t)g_episode_action_count, g_deaths_file);
     fflush(g_deaths_file);
+    // A full run plays on: its next death record starts with the decisions after this one.
+    g_death_next = 0;
+    g_death_count = 0;
 }
 
 // Reads <log>.replay (one action per decision) and asks for that episode to be played again.
@@ -1177,6 +1190,26 @@ static int train_restore(int section)
     return 1;
 }
 
+// A decision, on every ai_decide_every'th frame of an episode. Called after the frame's outcome is
+// scored, so a frame's reward and episode end go to the step whose action produced them: the hook
+// runs between frames, so what it reads now came from the input held over the last frame.
+static void train_decide(long game_frame)
+{
+    long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
+    if (g_train_since_decision % every == 0) {
+        if (g_shared->ai_sync && ai_buffer_full()) {
+            wait_for_weights(g_cur_section, game_frame - g_train_section_start); // the section being played
+        }
+        g_ai_last_input = ai_step(g_cur_section, game_frame - g_train_section_start, g_train_index, g_policy);
+        g_shared->ai_decisions++;
+        g_train_decisions++;
+        if (g_shared->ai_death_log) {
+            death_log_decision(game_frame);
+        }
+    }
+    g_train_since_decision++;
+}
+
 static void train_frame(long game_frame, unsigned long *input)
 {
     static const unsigned long DIRECTIONS[9] = {0, 0x10, 0x20, 0x40, 0x80, 0x50, 0x90, 0x60, 0xA0};
@@ -1189,7 +1222,7 @@ static void train_frame(long game_frame, unsigned long *input)
         if (g_episodes_file) {
             fprintf(g_episodes_file, "episode,section,slot,seed,warmup,start_frame,frames,decisions,end,return,"
                                      "damage,survival,death,power,phase,clear,restore_us,restore_pages,restore_full,"
-                                     "lives_start,state_start,lives_end,state_end,missed,policy\n");
+                                     "lives_start,state_start,lives_end,state_end,missed,policy,end_section\n");
         }
         g_hook_random = g_shared->ai_seed ? g_shared->ai_seed : (GetCurrentProcessId() * 2654435761u) ^ GetTickCount();
         if (!g_hook_random) g_hook_random = 1;
@@ -1273,12 +1306,9 @@ static void train_frame(long game_frame, unsigned long *input)
         g_train_lives_start = READ_INT(ADDR_LIVES);
         g_train_state_start = player ? READ_INT(player + PLAYER_STATE) : -1;
         death_log_reset();
-        if (g_shared->ai_eval) {
-            // Evaluation: nothing from before the episode (such as the episodes played before a
-            // restart request, for however long Python took) may change its inputs. Training
-            // leaves this as it was.
-            ai_reset_history();
-        }
+        // Nothing from before the episode (the previous episode, or in evaluation the episodes
+        // played before a restart request) may change its inputs: last action, items, boss phase.
+        ai_reset_history();
     }
     if (g_replay_active && g_shared->ai_hold_frame && g_episode_frames == (long)g_shared->ai_hold_frame) {
         // Holds the game for a screenshot: the window shows the frame drawn after this many.
@@ -1288,19 +1318,6 @@ static void train_frame(long game_frame, unsigned long *input)
             Sleep(5);
         }
     }
-    long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
-    if (g_train_since_decision % every == 0) {
-        if (g_shared->ai_sync && ai_buffer_full()) {
-            wait_for_weights(g_cur_section, game_frame - g_train_section_start); // the section being played
-        }
-        g_ai_last_input = ai_step(g_cur_section, game_frame - g_train_section_start, g_train_index, g_policy);
-        g_shared->ai_decisions++;
-        g_train_decisions++;
-        if (g_shared->ai_death_log) {
-            death_log_decision(game_frame);
-        }
-    }
-    g_train_since_decision++;
     int full = full_runs(section);
     int full_eval = full && g_shared->ai_eval == 2; // evaluation plays on after deaths; training ends there
     int was_waiting = full && g_full_waiting;
@@ -1335,6 +1352,7 @@ static void train_frame(long game_frame, unsigned long *input)
         if (!waiting_death) {
             g_episode_frames++;
             g_shared->train_frames++;
+            train_decide(game_frame);
             *input = episode_dialogue() ? ((g_ai_last_input & ~0x1ul) | ((game_frame % 10) ? 0x1ul : 0))
                                         : g_ai_last_input;
             if (g_episode_frames < FULL_LIMIT) {
@@ -1389,8 +1407,13 @@ static void train_frame(long game_frame, unsigned long *input)
         }
         end = END_DEATH;
     }
+    if (missed && r.parts.death == 0.0f) {
+        r.parts.death = episode_death_penalty(g_cur_section); // the safety net's deaths cost the same
+    }
     float reward = reward_total(&r.parts);
-    ai_add_reward(reward);
+    if (g_train_decisions > 0) {
+        ai_add_reward(reward); // the step in force; before this episode's first step, nothing to credit
+    }
     g_episode_return += reward;
     g_train_sum.damage += r.parts.damage;
     g_train_sum.survival += r.parts.survival;
@@ -1401,6 +1424,9 @@ static void train_frame(long game_frame, unsigned long *input)
     if (!was_waiting) {
         g_episode_frames++;
         g_shared->train_frames++;
+    }
+    if (end == END_NONE) {
+        train_decide(game_frame);
     }
     *input = g_ai_last_input;
     if (full && episode_dialogue()) {
@@ -1419,17 +1445,19 @@ static void train_frame(long game_frame, unsigned long *input)
                      game_frame, g_train_index);
         }
     }
-    ai_end_episode(end, end == END_CUTOFF ? ai_value_now(g_cur_section, game_frame - g_train_section_start) : 0.0f);
+    if (g_train_decisions > 0) {
+        ai_end_episode(end, end == END_CUTOFF ? ai_value_now(g_cur_section, game_frame - g_train_section_start) : 0.0f);
+    }
     if (end == END_DEATH && g_shared->ai_death_log && !full_eval) {
         death_log_write(game_frame, state, lives);
     }
     if (g_episodes_file) {
-        fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d,%d\n",
+        fprintf(g_episodes_file, "%ld,%d,%d,%u,%ld,%ld,%ld,%ld,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%lu,%lu,%d,%ld,%ld,%ld,%ld,%d,%d,%d\n",
                 g_train_index, section, g_train_slot, g_train_seed, g_train_warmup_length, g_train_start_frame,
                 g_episode_frames, g_train_decisions, end, g_episode_return, g_train_sum.damage, g_train_sum.survival,
                 g_train_sum.death, g_train_sum.power, g_train_sum.phase, g_train_sum.clear, g_train_restore.micros,
                 g_train_restore.pages, g_train_restore.full, g_train_lives_start, g_train_state_start, lives, state,
-                missed, g_policy);
+                missed, g_policy, g_cur_section); // end_section: where a full-stage episode ended
         fflush(g_episodes_file); // keeps the file current for anyone reading a run
     }
     g_train_index++;
@@ -2385,10 +2413,17 @@ static int create_shared_block(void)
         log_line("CreateFileMapping failed, error %lu", GetLastError());
         return 0;
     }
+    DWORD created = GetLastError();
     g_shared = (SharedBlock *)MapViewOfFile(mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(SharedBlock));
     if (!g_shared) {
         log_line("MapViewOfFile failed, error %lu", GetLastError());
         return 0;
+    }
+    if (created == ERROR_ALREADY_EXISTS) {
+        // A tool still holds the block of an earlier game that had this process id: start clean,
+        // or its old settings (frame count, AI started, setup done) would act on this game.
+        memset((void *)g_shared, 0, sizeof(SharedBlock));
+        log_line("shared block existed from an earlier game with this process id: cleared");
     }
     g_shared->version = SHARED_VERSION;
     g_shared->mode = MODE_NORMAL;
