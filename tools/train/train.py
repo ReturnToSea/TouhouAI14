@@ -20,6 +20,7 @@ timings, losses, and per-section episode stats from the copies' own episode file
 import argparse
 import ctypes
 import json
+import subprocess
 import sys
 import threading
 import time
@@ -555,15 +556,27 @@ def main():
         event(kind="failed", error=repr(e))
         raise
     finally:
-        for c in launched:
+        # Only copies still running: launched also holds every copy a refresh or replacement already
+        # stopped (about 800 after a night), and stopping each again took many minutes at exit.
+        running = running_games()
+        live = [c for c in launched if c["pid"] in running]
+        for c in live:
             if "hook" in c:
                 try:
                     c["hook"].set("ai_sync", 0)
                 except Exception:  # noqa: BLE001
                     pass
-        for c in launched:
+        for c in live:
             stop(c["job"], c["pid"])
-        run.set(th14_left=sum(alive(c["pid"]) for c in launched))
+        running = running_games()
+        run.set(th14_left=sum(c["pid"] in running for c in launched))
+
+
+def running_games():
+    """Process ids of every running th14.exe, from one tasklist call."""
+    out = subprocess.run(["tasklist", "/FI", "IMAGENAME eq th14.exe", "/FO", "CSV", "/NH"],
+                         capture_output=True, text=True).stdout
+    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"th14.exe"')}
 
 
 if __name__ == "__main__":
