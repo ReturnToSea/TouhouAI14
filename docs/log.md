@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-18
 
+### Run 4's first evaluation: the midboss gap is closed
+
+Update 3,001 (500 updates after run 3's update-2,500 checkpoint, with 3 full-stage copies), 6 seeds:
+
+| | Run 3, update 1,501 | Run 4, update 3,001 |
+|---|---|---|
+| Full runs with no death | 6% | **88.2%** (seeds 82–92%) |
+| Deaths per full run | 1.07 | **0.127** |
+| By section (1, midboss, 3, boss) | 0.04, 0.94, 0.05, 0.04 | 0.022, **0.010**, 0.090, 0.005 |
+| Section evaluations | 98/100/99/97% | 98/100/99/99% |
+
+Boss beaten in every full run; median power at the boss 242. Section 3 is now where most full runs die (51 of 71 first deaths). In training, full-stage episodes dying at the midboss's arrival (game frames 2,423–3,000) fell from 11% to 3% of episodes within about 15 minutes. One section copy (seed 1005 section 4) needed a relaunch.
+
 ### Full-stage training copies, and run 4
 
 **What changed:** a new hook setting, `ai_full_stage` (shared block version 24), makes a section 1 training copy play the whole of Stage 1 as one episode: from the stage start through every section, ending at a death or when the boss is beaten. It reuses the full-run code from evaluation, except that a death ends the episode as in normal training (including a hit between sections). The point is that the network meets each section join from wherever its own play takes it, which the fixed section starts never showed it. `train.py --full-copies N` adds such copies; `--init-from RUN/CHECKPOINT` starts a new run from another run's checkpoint (network, optimizer, update count). Python still opens version 23 hooks: the new field is at the end and the block is well under one page (verified: a view larger than the mapping opens as long as it stays inside the 4 KB page).
