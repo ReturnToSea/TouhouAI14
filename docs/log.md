@@ -4,6 +4,14 @@ Newest first.
 
 ## 2026-12-18
 
+### Baseline on the new build, and run 3 started
+
+**Baseline:** the 3,001-update network from run 2, evaluated on the new build (6 seeds, 100 episodes per section, greedy): 41 deaths, against 55 on the old build. Look-ahead misses fell from 23 to 0, including the boss sections, which couldn't be replayed before. Wrong choices: 37 (32 before). Enemy contact: 4. Two of those were flagged in time, and in the other two a fairy moving sideways overlapped the player by 0.1 pixels or less; enemy movement is still assumed straight. Clear rates: 98%, 100%, 99%, 97% by section. One copy (seed 1007, section 3) ended up in the wrong game from the menus, probably a lost key press under load, and was re-run alone.
+
+**What it means:** with correct inputs, nearly every death left had a correct warning and a safe move available. Further gains have to come from training, not inputs. This network learned on a look-ahead that was wrong in about 40% of its deaths, so a network trained from scratch on the corrected one should rely on it more (to be tested).
+
+**Run 3** (`stage1-run3-train`) started from scratch at 18:42 on `build-next`: copies 4, 2, 3, 3 by section, fresh start points every 300 updates, an automatic evaluation every 500. Watch: wrong-choice deaths should fall clearly below 37 per 2,400 evaluation episodes. If they level off, the next step is the entropy and learning-rate schedule. 102 updates in the first 4 minutes, 12 copies, no problems.
+
 ### Exact bullet paths in the look-ahead, enemy velocity glitch, startup freezes
 
 **Why:** 23 of the 3,001-update network's 55 evaluation deaths were look-ahead misses: the look-ahead rated the chosen move safe for 30 frames right up to the hit. Replays showed every killer a small bullet that drifted 1.5 to 4 pixels off its straight line.
