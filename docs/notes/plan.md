@@ -334,7 +334,7 @@ Listed in the order to tackle them.
 | Item | What to do | Done when |
 |---|---|---|
 | **Environment and training design** | Write it up for review before coding: inputs, rewards, warm-up starts, and moving weights and training data between the GPU and the hook | The design is agreed |
-| **Copy freezing at startup** | One of 20 copies froze at frame 195 while launching. Cause unknown. Launch 12 copies repeatedly, and read the log of any that freeze | Cause found, or the watchdog handles it reliably |
+| **Copy freezing at startup** | One of 20 copies froze at frame 195 while launching; four more on 2026-12-18, all at frame 194 while the game sets up its graphics, one with a logged crash in the graphics driver. Copies are relaunched once. Launch 12 copies repeatedly, and read the log of any that freeze | Cause found, or the watchdog handles it reliably |
 | **Watchdog** | Detect crashed or frozen copies by watching the frame counter, then restart them | A copy killed on purpose gets restarted, and training carries on |
 | **Possible memory leak** | Memory rose about 3 MB over 200 restarts. Run many thousands, and track memory | Memory levels off, or a periodic relaunch is planned |
 | **Long unattended run** | Run 12 copies for an hour, with restarts, and with no one at the PC | No crashes or freezes that the watchdog can't handle |

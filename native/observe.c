@@ -31,6 +31,33 @@
 #define BULLET_SIZE 0xBE0 // width (radius for circles), height
 #define BULLET_STATE 0xC0E // 16-bit, 0 empty
 #define BULLET_SCALE 0x13BC // hitbox scale: a circle's radius is width times this
+#define BULLET_TIMER 0x13C4 // frames since the bullet appeared
+// A new bullet spends its first frames in state 2: the game moves it at half its velocity
+// (0x4167e4, measured 0.500 live) and only tests it against the player once its timer reaches 8
+// (0x41684f). It switched to state 1, full speed, at timer 15 in 1,790 of 1,795 cases (Stage 1).
+// States 3 (hit the player) and 4 (fading out) are never tested (th14-map.md, "Bullets").
+#define SPAWN_STATE 2
+#define SPAWN_FRAMES 15
+#define SPAWN_HARMLESS 8
+#define NEAR_ALL_STATES 0x80000000 // read_bullets for the death log only: keep bullets in every state
+// Movement effects (+0xc04), applied each frame in state 1 before the move (0x416883):
+// 0x1 (0x419490): for 17 frames, speed = base + 5 - count * 5 / 16 along the angle: a burst that
+//     eases back to the base speed. Measured on 40% of bullets just out of their spawn phase.
+// 0x8 (0x419970): until its counter reaches its limit, the angle turns and the speed changes by a
+//     fixed amount each frame.
+// Velocity is (cos angle, sin angle) * speed (0x41bf40). Other effects are assumed to leave the
+// velocity alone (about 3% of velocity changes in Stage 1).
+#define BULLET_EFFECTS 0xC04
+#define BULLET_SPEED 0xBD8
+#define BULLET_ANGLE 0xBDC
+#define BURST_COUNT 0xF44   // int
+#define BURST_FCOUNT 0xF48  // float
+#define TURN_COUNT 0xFD4
+#define TURN_ACCEL 0xFE4
+#define TURN_RATE 0xFE8
+#define TURN_LIMIT 0x1004
+#define PATH_FRAMES OBS_LOOKAHEAD_FRAMES
+#define MAX_PATHS MAX_BULLETS
 
 #define ENEMY_LIST 0xD0
 #define ENEMY_BOSS 0x5C
@@ -84,10 +111,131 @@
 #define READ_FLOAT(a) (*(volatile float *)(a))
 #define READ_PTR(a) (*(BYTE *volatile *)(a))
 
+// An enemy's velocity. A newly appeared enemy can show (192, -16) or (224, ...) for one frame,
+// a value left from its setup rather than motion (every other value seen was at most 8 pixels a
+// frame): anything over 16 counts as standing still.
+#define ENEMY_SPEED_LIMIT 16.0f
+static void enemy_velocity(BYTE *e, float *vx, float *vy)
+{
+    *vx = READ_FLOAT(e + ENEMY_VX);
+    *vy = READ_FLOAT(e + ENEMY_VY);
+    if (fabsf(*vx) > ENEMY_SPEED_LIMIT || fabsf(*vy) > ENEMY_SPEED_LIMIT) *vx = *vy = 0.0f;
+}
+
 typedef struct {
     float x, y, vx, vy, radius, key;
-    BYTE *ptr; // the game's bullet, for the death log
+    int harmless; // frames before the game tests it against the player, else 0
+    int path;     // index into g_path_* when it doesn't fly straight, else -1
+    BYTE *ptr;    // the game's bullet, for the death log
 } Bullet;
+
+// Paths of bullets that don't fly straight: offsets from where they are now for frames 0 to
+// PATH_FRAMES, and the velocity after the last frame, to go on in a straight line.
+static float g_path_x[MAX_PATHS][PATH_FRAMES + 1], g_path_y[MAX_PATHS][PATH_FRAMES + 1];
+static float g_path_vx[MAX_PATHS], g_path_vy[MAX_PATHS];
+static float g_path_reach[MAX_PATHS]; // the farthest it gets from where it is now within PATH_FRAMES
+// The frame it leaves its spawn phase (0 if not within PATH_FRAMES). That frame the game tests it
+// twice: after the half-speed move, then again after a full move in flight (0x416700, state 2 to 1).
+static int g_path_mid_t[MAX_PATHS];
+static float g_path_mid_x[MAX_PATHS], g_path_mid_y[MAX_PATHS];
+static int g_path_count = 0;
+
+// Where a bullet will be t frames from now, relative to where it is now.
+static __forceinline void bullet_offset(const Bullet *b, float t, float *dx, float *dy)
+{
+    if (b->path < 0) {
+        *dx = b->vx * t;
+        *dy = b->vy * t;
+        return;
+    }
+    int whole = (int)t;
+    if (whole >= PATH_FRAMES) {
+        *dx = g_path_x[b->path][PATH_FRAMES] + g_path_vx[b->path] * (t - PATH_FRAMES);
+        *dy = g_path_y[b->path][PATH_FRAMES] + g_path_vy[b->path] * (t - PATH_FRAMES);
+        return;
+    }
+    float f = t - (float)whole;
+    *dx = g_path_x[b->path][whole] + (g_path_x[b->path][whole + 1] - g_path_x[b->path][whole]) * f;
+    *dy = g_path_y[b->path][whole] + (g_path_y[b->path][whole + 1] - g_path_y[b->path][whole]) * f;
+}
+
+// Plays a bullet's movement forward with the game's own rules: the spawn phase, then effects 0x1
+// and 0x8. Returns -1 when it flies straight anyway (or the path pool is full).
+static int bullet_path(BYTE *b, SHORT state)
+{
+    // Each field is read only when needed: they sit far apart in the 5 KB bullet, and reading them
+    // all for every bullet cost about a quarter of the training speed (measured). The effects sit
+    // beside the state, which is already read.
+    unsigned long effects = (unsigned long)READ_INT(b + BULLET_EFFECTS);
+    if (state != SPAWN_STATE && !(effects & 0x9)) return -1;
+    long timer = state == SPAWN_STATE ? READ_INT(b + BULLET_TIMER) : SPAWN_FRAMES;
+    int spawning = timer < SPAWN_FRAMES;
+    long burst_count = (effects & 0x1) ? READ_INT(b + BURST_COUNT) : 17;
+    long turn_count = 0, turn_limit = 0;
+    if (effects & 0x8) {
+        turn_count = READ_INT(b + TURN_COUNT);
+        turn_limit = READ_INT(b + TURN_LIMIT);
+    }
+    int burst = burst_count < 17;
+    int turn = turn_count < turn_limit;
+    if (!spawning && !burst && !turn) return -1;
+    if (g_path_count >= MAX_PATHS) return -1;
+    int i = g_path_count++;
+    const float *v = (const float *)(b + BULLET_DATA);
+    float vx = v[3], vy = v[4], x = 0.0f, y = 0.0f;
+    float speed = READ_FLOAT(b + BULLET_SPEED), angle = READ_FLOAT(b + BULLET_ANGLE);
+    float burst_fcount = READ_FLOAT(b + BURST_FCOUNT);
+    float accel = READ_FLOAT(b + TURN_ACCEL), rate = READ_FLOAT(b + TURN_RATE);
+    // The direction as a unit vector: the burst keeps its angle and the turn adds the same angle
+    // each frame, so one rotation per frame replaces a cos and sin per frame.
+    float cs = cosf(angle), sn = sinf(angle);
+    float rot_c = turn ? cosf(rate) : 1.0f, rot_s = turn ? sinf(rate) : 0.0f;
+    g_path_x[i][0] = g_path_y[i][0] = 0.0f;
+    g_path_mid_t[i] = 0;
+    float reach2 = 0.0f;
+    for (int t = 1; t <= PATH_FRAMES; t++) {
+        int flying = 1;
+        if (spawning) {
+            // Half speed; the frame its timer reaches SPAWN_FRAMES it also makes a full move.
+            x += 0.5f * vx;
+            y += 0.5f * vy;
+            flying = timer + t >= SPAWN_FRAMES;
+            if (flying) {
+                spawning = 0;
+                g_path_mid_t[i] = t;
+                g_path_mid_x[i] = x;
+                g_path_mid_y[i] = y;
+            }
+        }
+        if (flying) {
+            if (burst && burst_count < 17) {
+                float sp = speed + 5.0f - burst_fcount * 5.0f * 0.0625f;
+                vx = cs * sp;
+                vy = sn * sp;
+                burst_count++;
+                burst_fcount += 1.0f;
+            }
+            if (turn && turn_count < turn_limit) {
+                float c2 = cs * rot_c - sn * rot_s;
+                sn = sn * rot_c + cs * rot_s;
+                cs = c2;
+                speed += accel;
+                vx = cs * speed;
+                vy = sn * speed;
+                turn_count++;
+            }
+            x += vx;
+            y += vy;
+        }
+        g_path_x[i][t] = x;
+        g_path_y[i][t] = y;
+        if (x * x + y * y > reach2) reach2 = x * x + y * y;
+    }
+    g_path_reach[i] = sqrtf(reach2);
+    g_path_vx[i] = vx;
+    g_path_vy[i] = vy;
+    return i;
+}
 
 // The game's circle test (0x44efa0) hits when distance^2 < player radius^2 + radius^2. This is
 // the distance between centres at which a circle of `radius` touches the player.
@@ -182,17 +330,30 @@ static void select_smallest(const float *keys, int stride, int *order, int total
 static int read_bullets(float px, float py, float player_radius, unsigned flags)
 {
     int count = 0;
+    g_path_count = 0;
     BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
     BYTE *node = manager ? READ_PTR(manager + BULLET_LIST) : NULL;
     while (node && count < MAX_BULLETS) {
         BYTE *b = READ_PTR(node);
-        if (b && READ_SHORT(b + BULLET_STATE) != 0 && (READ_INT(b + BULLET_FLAGS) & 0x2)) {
+        SHORT state = b ? READ_SHORT(b + BULLET_STATE) : 0;
+        // The death log also wants state 3 (it just hit the player), to find what killed it.
+        int can_hit = (flags & (OBS_LEGACY | NEAR_ALL_STATES)) ? state != 0 : (state == 1 || state == SPAWN_STATE);
+        if (b && can_hit && (READ_INT(b + BULLET_FLAGS) & 0x2)) {
             const float *v = (const float *)(b + BULLET_DATA);
             Bullet *o = &g_bullets[count];
             o->x = v[0] - px;
             o->y = v[1] - py;
             o->vx = v[3];
             o->vy = v[4];
+            o->harmless = 0;
+            o->path = -1;
+            if (!(flags & OBS_LEGACY)) {
+                if (state == SPAWN_STATE) {
+                    long timer = READ_INT(b + BULLET_TIMER);
+                    o->harmless = timer < SPAWN_HARMLESS ? (int)(SPAWN_HARMLESS - timer) : 0;
+                }
+                o->path = bullet_path(b, state);
+            }
             if (flags & OBS_LEGACY) {
                 float w = READ_FLOAT(b + BULLET_SIZE), h = READ_FLOAT(b + BULLET_SIZE + 4);
                 o->radius = (READ_INT(b + BULLET_FLAGS) & 0x10) ? w : 0.5f * (w > h ? w : h);
@@ -211,7 +372,9 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags)
                 static const float T[10] = {0, 4, 8, 12, 16, 24, 32, 40, 50, 60};
                 float best = 1e9f;
                 for (int k = 0; k < 10; k++) {
-                    float cx = o->x + o->vx * T[k], cy = o->y + o->vy * T[k];
+                    float dx, dy;
+                    bullet_offset(o, T[k], &dx, &dy);
+                    float cx = o->x + dx, cy = o->y + dy;
                     float e = sqrtf(cx * cx + cy * cy) + SPEED_FAST * T[k];
                     if (e < best) best = e;
                 }
@@ -280,19 +443,45 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
     for (int i = 0; i < count + body_count; i++) {
         // Bullets, then enemy bodies: both are circles assumed to keep their velocity.
         const Bullet *b = i < count ? &g_bullets[i] : &bodies[i - count];
-        float reach = (SPEED_FAST + sqrtf(b->vx * b->vx + b->vy * b->vy)) * H;
+        float reach = b->path >= 0 ? SPEED_FAST * H + g_path_reach[b->path]
+                                   : (SPEED_FAST + sqrtf(b->vx * b->vx + b->vy * b->vy)) * H;
         float hit = touch_distance_for(flags, b->radius, player_radius);
         if (sqrtf(b->x * b->x + b->y * b->y) - hit > reach) {
             continue; // can't get close enough within the look-ahead
         }
         float hit2 = hit * hit;
+        // Its positions once, then every action against them (fetching them per action and frame
+        // cost more than half the game thread's time in the midboss section, measured).
+        float bx[OBS_LOOKAHEAD_FRAMES + 1], by[OBS_LOOKAHEAD_FRAMES + 1];
+        if (b->path >= 0) {
+            for (int t = 1; t <= H; t++) {
+                bx[t] = b->x + g_path_x[b->path][t];
+                by[t] = b->y + g_path_y[b->path][t];
+            }
+        } else {
+            for (int t = 1; t <= H; t++) {
+                bx[t] = b->x + b->vx * (float)t;
+                by[t] = b->y + b->vy * (float)t;
+            }
+        }
+        int mid_t = b->path >= 0 ? g_path_mid_t[b->path] : 0;
+        float mx = mid_t ? b->x + g_path_mid_x[b->path] : 0.0f, my = mid_t ? b->y + g_path_mid_y[b->path] : 0.0f;
+        int start = b->harmless > 1 ? b->harmless : 1;
         for (int a = 0; a < 18; a++) {
-            for (int t = 1; t < first[a]; t++) {
-                float ex = b->x + b->vx * t - path_x[a][t];
-                float ey = b->y + b->vy * t - path_y[a][t];
+            for (int t = start; t < first[a]; t++) {
+                float ex = bx[t] - path_x[a][t];
+                float ey = by[t] - path_y[a][t];
                 if (ex * ex + ey * ey < hit2) {
                     first[a] = t;
                     break;
+                }
+                if (t == mid_t) {
+                    ex = mx - path_x[a][t];
+                    ey = my - path_y[a][t];
+                    if (ex * ex + ey * ey < hit2) {
+                        first[a] = t;
+                        break;
+                    }
                 }
             }
         }
@@ -368,11 +557,12 @@ static int read_bodies(Bullet *out, int max, float px, float py)
                 Bullet *o = &out[count++];
                 o->x = READ_FLOAT(e + ENEMY_X) - px;
                 o->y = READ_FLOAT(e + ENEMY_Y) - py;
-                o->vx = READ_FLOAT(e + ENEMY_VX);
-                o->vy = READ_FLOAT(e + ENEMY_VY);
+                enemy_velocity(e, &o->vx, &o->vy);
                 // A rotated box (flag 0x1000) is approximated by a circle of half its length.
                 o->radius = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
                 o->key = 0.0f;
+                o->harmless = 0;
+                o->path = -1;
                 o->ptr = e;
             }
         }
@@ -416,8 +606,10 @@ static void build_enemies(float *out, int legacy, BYTE *boss, float px, float py
         row[2] = max_hp > 0 ? clamp((float)hp / (float)max_hp, 0.0f, 1.0f) : 0.0f;
         row[3] = 1.0f;
         if (!legacy) {
-            row[4] = READ_FLOAT(e + ENEMY_VX) * 0.125f; // same scale as bullet velocities
-            row[5] = READ_FLOAT(e + ENEMY_VY) * 0.125f;
+            float vx, vy;
+            enemy_velocity(e, &vx, &vy);
+            row[4] = vx * 0.125f; // same scale as bullet velocities
+            row[5] = vy * 0.125f;
         }
     }
 }
@@ -456,8 +648,10 @@ static void build_boss(float *out, int legacy, BYTE *boss, float px, float py)
     out[5] = (READ_INT(boss + ENEMY_SPELL_MODE) & 1) ? 1.0f : 0.0f;
     out[6] = READ_INT(boss + ENEMY_INVULNERABLE) > 0 ? 1.0f : 0.0f;
     if (!legacy) {
-        out[8] = READ_FLOAT(boss + ENEMY_VX) * 0.125f;
-        out[9] = READ_FLOAT(boss + ENEMY_VY) * 0.125f;
+        float vx, vy;
+        enemy_velocity(boss, &vx, &vy);
+        out[8] = vx * 0.125f;
+        out[9] = vy * 0.125f;
     }
 }
 
@@ -532,8 +726,14 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
         float *row = out + l->bullets + i * 6;
         row[0] = b->x * POS_SCALE;
         row[1] = b->y * POS_SCALE;
-        row[2] = b->vx * 0.125f;
-        row[3] = b->vy * 0.125f;
+        // How far it actually moves next frame (half while spawning, a burst, a turn).
+        float next_x = b->vx, next_y = b->vy;
+        if (b->path >= 0) {
+            next_x = g_path_x[b->path][1];
+            next_y = g_path_y[b->path][1];
+        }
+        row[2] = next_x * 0.125f;
+        row[3] = next_y * 0.125f;
         row[4] = b->radius * (1.0f / 16.0f);
         row[5] = 1.0f;
     }
@@ -602,7 +802,7 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
 
     // The real radii, whatever inputs the network has: this is for judging what hit the player.
     // (The threat order, and so `rank`, still follows the network's own inputs.)
-    int count = read_bullets(px, py, pr, flags);
+    int count = read_bullets(px, py, pr, flags | NEAR_ALL_STATES);
     for (int i = 0; i < count; i++) {
         const Bullet *b = &g_bullets[i];
         memset(&o, 0, sizeof(o));
@@ -616,6 +816,8 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
         o.gap = sqrtf(b->x * b->x + b->y * b->y) - touch_distance(bullet_radius(b->ptr), pr);
         o.flags = (unsigned long)READ_INT(b->ptr + BULLET_FLAGS);
         o.id = (long)(size_t)b->ptr;
+        o.state = READ_SHORT(b->ptr + BULLET_STATE);
+        o.timer = READ_INT(b->ptr + BULLET_TIMER);
         int rank = 0; // the network sees the bullet_count with the smallest keys
         for (int j = 0; j < count; j++) {
             if (g_bullets[j].key < b->key || (g_bullets[j].key == b->key && j < i)) rank++;

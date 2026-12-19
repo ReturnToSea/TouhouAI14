@@ -55,6 +55,7 @@ HEADER_FIELDS = ["magic", "version", "episode", "section", "slot", "seed", "poli
                  "bullet_count", "lasers", "enemies", "boss", "r0", "r1", "r2", "r3"]
 STEP = struct.Struct("<3l2f")
 NEAR = struct.Struct("<l7flIl")
+NEAR3 = struct.Struct("<l7flIl2l")  # version 3: bullet state and timer
 NEAR_FIELDS = ["type", "x", "y", "vx", "vy", "size_a", "size_b", "gap", "rank", "flags", "id"]
 
 
@@ -78,8 +79,9 @@ def read_deaths(path):
                           "bullets": inputs[h["bullets"]:h["bullets"] + 6 * h["bullet_count"]].reshape(-1, 6).copy()})
         near = []
         for _ in range(h["nearby"]):
-            near.append(dict(zip(NEAR_FIELDS, NEAR.unpack_from(data, at))))
-            at += NEAR.size
+            layout, fields = (NEAR3, NEAR_FIELDS + ["state", "timer"]) if h["version"] >= 3 else (NEAR, NEAR_FIELDS)
+            near.append(dict(zip(fields, layout.unpack_from(data, at))))
+            at += layout.size
         actions = list(data[at:at + h["actions"]])
         at += h["actions"]
         # The hook notices a death on the frame after the hit, and may have decided on that frame

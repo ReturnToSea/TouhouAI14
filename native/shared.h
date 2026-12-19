@@ -250,7 +250,8 @@ typedef struct {
 // has to match. Followed by `steps` DeathSteps (oldest first, each followed by `inputs` floats),
 // then `nearby` NearObjects, then `actions` bytes: every action of the episode, one per decision.
 #define DEATH_MAGIC 0x48544454ul // "TDTH"
-#define DEATH_VERSION 2 // 2: gaps use the game's circle test, enemies carry their contact radius
+#define DEATH_VERSION 3 // 2: gaps use the game's circle test, enemies carry their contact radius
+                        // 3: objects carry the bullet's state and timer
 #define DEATH_WINDOW 90 // decisions kept before a death: 3 s at one decision per 2 frames
 #define DEATH_MAX_ACTIONS 16384
 typedef struct {
@@ -286,6 +287,8 @@ typedef struct {
     long rank;        // bullets: place in the network's threat order (0 = first); -1 otherwise
     unsigned long flags; // bullets: the game's flags
     long id;          // bullets: slot address, to match across frames; 0 otherwise
+    long state;       // bullets: the game's state (1 flying, 2 spawning), version 3 on
+    long timer;       // bullets: frames since it appeared, version 3 on
 } NearObject;
 #define NEAR_MAX 24
 

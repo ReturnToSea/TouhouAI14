@@ -100,7 +100,17 @@ def setup_copy(copy_info, weights_ready, errors):
     random AI played on without invincibility and reached the Game Over menu.)"""
     try:
         hook = Hook(copy_info["pid"])
-        start_game(hook)
+        try:
+            start_game(hook)
+        except TimeoutError:
+            # Frozen while the game sets up its graphics (always at game frame 194; one logged a crash
+            # in the graphics driver's own thread). One new copy in its place.
+            stop(copy_info["job"], copy_info["pid"])
+            copy_info["job"] += "-again"
+            copy_info["pid"] = launch(copy_info["job"])
+            print(f"{copy_info['job']}: relaunched after a startup freeze", flush=True)
+            hook = Hook(copy_info["pid"])
+            start_game(hook)
         hook.set("ai_weights_tag", copy_info.get("weights_tag", 0))  # read when the episode loop starts
         hook.set("ai_hidden", 128)  # starts the AI, which makes the step buffer
         hook.set("mode", MODE_AI)

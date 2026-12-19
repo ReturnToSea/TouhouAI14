@@ -4,6 +4,40 @@ Newest first.
 
 ## 2026-12-18
 
+### Exact bullet paths in the look-ahead, enemy velocity glitch, startup freezes
+
+**Why:** 23 of the 3,001-update network's 55 evaluation deaths were look-ahead misses: the look-ahead rated the chosen move safe for 30 frames right up to the hit. Replays showed every killer a small bullet that drifted 1.5 to 4 pixels off its straight line.
+
+**Bullet states (read from `0x416700`, checked live):** state 2 is a spawn phase that moves at half speed and can't hit until its timer (`+0x13c4`) reaches 8. At timer 15 it switches to state 1 in the same frame, so that frame it moves 1.5 × and is hit-tested twice. States 3 (hit the player) and 4 (fading) never hit. The look-ahead had treated all of these as flying at full speed. Details in the [map](notes/th14-map.md#bullet-states-and-spawning).
+
+**Movement effects:** 12.5% of Stage 1's flying bullet frame pairs changed velocity (1.7% in section 1, 13–15% elsewhere). Effect `0x8` (a steady turn plus speed change) made 73% of those changes, and `0x1` (a burst: base + 5 pixels a frame, easing to base over 16 frames) 23%. `0x1` is on about 40% of bullets just out of their spawn phase. It's the one the network can't react to from velocities alone: the bullet jumps from half speed to base + 5 in one frame.
+
+**Built (`native/observe.c`):**
+- Each bullet that is spawning, bursting or turning gets its next 30 frames played forward with the game's rules. The look-ahead, the threat ranking and the bullet list's velocity (now how far it moves next frame) use that path. Others go straight.
+- Only states 1 and 2 count, and spawning bullets are skipped until they can hit.
+- **Path check (live):** predicted against actual positions, 2 to 30 frames ahead, over every Stage 1 bullet: 0.00 pixels median and 95th-percentile error for spawning, bursting and turning bullets. A straight line was off by 1 to 113 pixels.
+- **Replays:** the 17 misses that could be replayed (sections 1 and 3; boss start points differ between builds now, so boss replays don't reproduce):
+  - with the spawn fix alone, 8 were flagged, but only 2 to 4 frames ahead;
+  - with paths, 13 were flagged;
+  - with the double hit test on the switch frame, all 17.
+  
+  In every one, at the network's last decision, a move rated safe for 30 frames was available and it chose a move rated "hit in 1–3 frames". So they are now wrong choices, not misses.
+- **The death log missed the killer:** a bullet that hits turns to state 3, which the new rule skipped. The death log now reads every state; the inputs don't. Death records are version 3, adding each nearby bullet's state and timer (`tools/train/deaths.py` reads both versions).
+
+**Speed:** the first version ran 129 training rounds in 4 minutes with 8 copies, against 199 for the version before (−35%).
+- **Ruled out:** cos and sin per frame (replaced by a rotation, no change), and reading the extra bullet fields (now read only when needed, no change).
+- **Found by profiling running copies:** the midboss section, where the hook took 55% of the game thread instead of 33%, nearly all in `build_lookahead`, which fetched each bullet's position once per action and frame.
+- **Fix:** work each bullet's 30 positions out once. The result runs 121–125 rounds in 2.5 minutes, against 125 for the committed build, so within noise.
+- An earlier comparison had used a `build` folder compiled before the last commit; the fair baseline (`build-head`) was built from the committed code.
+
+**Enemy velocity glitch:** the training range check had flagged inputs of 24 and 28 in every round of run 2 (sections 1 and 3). They are enemy velocities of 192 and 224 pixels a frame, shown for one frame by newly appeared enemies, a value left from setup. Every other enemy velocity seen was at most 8. Velocities over 16 now count as 0, in the inputs, the look-ahead's enemy bodies and the boss row. After this, a 2.5-minute run had no range problems.
+
+**Startup freezes:** a fourth and fifth copy froze today, both at game frame 194, right after the hook logs "mute result", while the game sets up its graphics. One logged a crash on the graphics driver's own thread (`nvd3dum.dll`, writing address `0xc`), like a setup check on 2026-12-16; the other logged nothing. This is probably the driver failing now and then with many copies starting, not our code. Not fixed: `setup_copy` (training setups, refreshes, replacements, `run_random.py`) and `replay.py` now relaunch a frozen copy once, as evaluation already did. Tested by forcing the first start to fail.
+
+**Checks:** traces identical to `runs/eval-trace-v22` over 13,000 frames after each change (5 times).
+
+**Not done:** effects other than `0x1` and `0x8`; laser movement; other stages' spawn constants. The training setup pass also places the boss start points differently since section 3 ends at the dialogue, so boss results only compare within this build. The 3,001-update network should be evaluated on it as the new baseline.
+
 ### New inputs against old, section 3's end, the boss death cost, and tools for the next run
 
 **The new inputs, against the old, at the same update counts.** Greedy play, fixed starts, seeds 1001-1005 and 1007, 600 episodes per section. Each cell: clear rate, deaths per episode.

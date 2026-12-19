@@ -37,7 +37,17 @@ def set_up(copy_info):
     """The same setup as an evaluation copy with fixed starts (tools/train/evaluate.py)."""
     hook = Hook(copy_info["pid"])
     copy_info["hook"] = hook
-    start_game(hook)
+    try:
+        start_game(hook)
+    except TimeoutError:
+        # Frozen at startup (seen at game frame 194): one new copy in its place.
+        stop(copy_info["job"], copy_info["pid"])
+        copy_info["job"] += "-again"
+        copy_info["pid"] = launch(copy_info["job"])
+        print(f"{copy_info['job']}: relaunched after a startup freeze", flush=True)
+        hook = Hook(copy_info["pid"])
+        copy_info["hook"] = hook
+        start_game(hook)
     hook.set("ai_seed", copy_info["seed"])
     hook.set("ai_eval", 1)
     hook.set("ai_fixed_start", 1)

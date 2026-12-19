@@ -165,8 +165,33 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 | `+0xbd4` | Velocity Z | Read |
 | `+0xbe0`, `+0xbe4` | Hitbox width and height | Read |
 | `+0xc00` | Sprite or type, probably | Inferred |
-| `+0xc04` | Movement effect flags | Read |
-| `+0xc0e` | State (16-bit). 0 is empty, and 3 means it hit the player (Read). Values 1 to 4 appeared, and 1 was by far the most common | Live, other meanings unknown |
+| `+0xbd8` | Speed, for the movement effects below | Read, live through the path check |
+| `+0xbdc` | Angle in radians, for the movement effects below | Read, live through the path check |
+| `+0xc04` | Movement effect flags (see below) | Read, live |
+| `+0xc0e` | State (16-bit): 0 empty, 1 flying, 2 spawning, 3 hit the player, 4 fading | Read and live (below) |
+| `+0x13c4` | Frames since the bullet appeared (int) | Live |
+
+### Bullet states and spawning
+
+The bullet update is `0x416700`. It dispatches on the state at `+0xc0e` (jump table at `0x416d5c`). **Read,** and checked live over 240,000 bullet frame pairs on Stage 1.
+
+- **State 1, flying:** applies the movement effects, moves by the full velocity, and calls the hit test `0x416d70`.
+- **State 2, spawning:** moves by half the velocity (the constant at `0x4c19b0` is 0.5, times the game speed factor at `0x4d8f58`). It calls the hit test only once the timer at `+0x13c4` is 8 or more. When the timer reaches 15 it switches to state 1 **and jumps straight into the state 1 code in the same frame,** so that frame it moves 1.5 × its velocity and is hit-tested twice: after the half move and after the full one. **Read.** Live: 1,790 of 1,795 spawning bullets switched at timer 15, 5 at 16, and every plain bullet moved exactly 1.5 × its velocity on the switch frame.
+- **State 3, hit the player:** moves at half speed and is never hit-tested again. **State 4, fading:** doesn't move and isn't hit-tested. **Read.**
+
+All 17 deaths replayed on 2026-12-18 with the killer logged were bullets at timer 9 to 16: fresh bullets, most of them during their spawn phase.
+
+### Movement effects
+
+Each frame in state 1, before the move, `0x416883` runs a handler for each flag set in `+0xc04`. The velocity is always set as (cos angle, sin angle) × speed (`0x41bf40`). **Read.**
+
+- **`0x1` (`0x419490`), a burst:** while the int at `+0xf44` is below 17, speed = `+0xbd8` + 5 − `+0xf48` × 5 / 16 along the angle `+0xbdc`, so the bullet starts 5 pixels a frame faster and slows to its base speed. Then it clears the flag. `+0xf4c` is an optional rate pointer. **Read.** On about 40% of bullets just out of their spawn phase in Stage 1. **Live.**
+- **`0x8` (`0x419970`), a turn:** until the counter at `+0xfd4` reaches the limit at `+0x1004`, each frame adds `+0xfe8` to the angle and `+0xfe4` to the speed, then clears the flag. `+0xfdc` is an optional rate pointer. **Read.**
+- **Others seen:** `0x4` (`0x419560`), `0x10` (`0x419ae0`), `0x40`, `0x100`, `0x20000`, `0x80000`, `0x200000`, `0x80000000`. Not read.
+
+Share of flying bullet frame pairs whose velocity changed in Stage 1: 12.5% overall (section 1 1.7%, midboss 13.1%, section 3 13.7%, boss 14.7%). Of those changes, `0x8` made 73% and `0x1` 23%, then `0x10` 2% and `0x80000000` 1%. **Live.**
+
+**Path check (2026-12-18):** a Python copy of the look-ahead's rules predicted every Stage 1 bullet 2 to 30 frames ahead and compared with where it went: 0.00 pixels median and 95th-percentile error for spawning, bursting and turning bullets, against 1–113 pixels for a straight line. **Live.** Rate pointers are assumed to stay at normal speed.
 
 **Live:** in a Stage 1 boss screenshot, logged bullets fell within 2 to 13 game units of all 7 large bullets measured. Bullets are moving and the timing isn't exact, so that's about as close as this method can get.
 
@@ -192,7 +217,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **Non-physical entries:** the list also contains entries with no real body, such as ones at (0, 0) with the flags `0x10020`. These look like script runners rather than enemies, and need filtering out. **Inferred.**
 - **`+0x1300` to `+0x130c`:** four sizes, all 24 when an enemy is made (`0x422b96`). **Read.** Stage 1 fairies had 24, 24, 16, 16. **Live.**
 - **Contact with the player: radius = `+0x1308` × 0.5.** The enemy update (`0x423d8d`) passes that, with the position at `+0x1234`, to the game's circle test `0x44efa0`, the same one circle bullets use. Skipped while the flags at `+0x5244` have `0x22` or `0x4000000`, or while the int at `+0x51f4` is above 0. With flag `0x1000`, a rotated box test of length `+0x130c` is used instead. **Read.** Stage 1 fairies: radius 8. **Live.** Deaths logged with no bullet near had an enemy's centre 3-12 pixels from the player's. **Live.**
-- **`+0x1268`, `+0x126c`: velocity, in pixels per frame.** Matched the change in `+0x1234`, `+0x1238` from one frame to the next in 94% of 14,188 moving enemy frame pairs. The rest are probably enemies moved another way (the block at `+0x12bc` also has a velocity, at `+0x12ac`, `+0x12b0`). **Live.** `+0x1290` and `+0x1294` looked like speed and angle (0.5 and -3.08 for a fairy moving left). **Live, not checked further.**
+- **`+0x1268`, `+0x126c`: velocity, in pixels per frame.** A newly appeared Stage 1 enemy shows (192, -16) or (224, …) for one frame, a value left from its setup rather than motion. Every other value seen was at most 8. **Live.** Matched the change in `+0x1234`, `+0x1238` from one frame to the next in 94% of 14,188 moving enemy frame pairs. The rest are probably enemies moved another way (the block at `+0x12bc` also has a velocity, at `+0x12ac`, `+0x12b0`). **Live.** `+0x1290` and `+0x1294` looked like speed and angle (0.5 and -3.08 for a fairy moving left). **Live, not checked further.**
 - **`+0x5150` to `+0x515c`:** a box, but it isn't the normal hitbox. It was 0 by 0 for most enemies, and sizes like 280 by 64 for others. **Purpose unknown.**
 - **Hitbox for player shots: unknown.**
 - **Boss:** the enemy manager's `+0x5c` points to the boss enemy, and is 0 when there's no boss. One enemy for the whole fight. **Live:** set when Stage 1's midboss and boss appeared, cleared when they left. The game also uses it for the boss's position. Other slots after it were 0 in Stage 1; `+0xa0` onward are other manager fields, not bosses.
