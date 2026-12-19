@@ -215,6 +215,9 @@ def main():
                         help="every N updates, keep that checkpoint and evaluate it (greedy, fixed starts, "
                              "--eval-seeds) as its own desktop job, one at a time; tools/train/evals.py tabulates them")
     parser.add_argument("--eval-seeds", default="1001,1002,1003,1004,1005,1007")
+    parser.add_argument("--eval-full-runs", type=int, default=100,
+                        help="full Stage 1 runs per seed in each automatic evaluation (0 for none); needs a "
+                             "hook build with full runs (ai_eval 2, from 2026-12-18)")
     parser.add_argument("--refresh-updates", type=int, default=0,
                         help="give each copy fresh start points every N updates, staggered across copies: a new "
                              "copy for the same section plays its own setup pass, joins, and the old one stops (0: off)")
@@ -397,7 +400,8 @@ def main():
             name = f"{args.name}-eval-{update - 1}"
             desktop("-Action", "start", "-Job", f"{name}-job", "-Exe", sys.executable, "-Cwd", str(REPO),
                     "-ArgLine", f"tools\\train\\evaluate.py --name {name} --run {args.name} --checkpoint {tag} "
-                                f"--episodes 100 --seeds {args.eval_seeds} --policies greedy --build {args.build}")
+                                f"--episodes 100 --seeds {args.eval_seeds} --policies greedy --build {args.build} "
+                                f"--full-runs {args.eval_full_runs}")
             evaluating[0] = name
             event(kind="evaluation started", checkpoint=tag, name=name, update=update - 1)
 

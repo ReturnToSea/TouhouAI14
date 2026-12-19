@@ -4,6 +4,32 @@ Newest first.
 
 ## 2026-12-18
 
+### Full Stage 1 runs in evaluation
+
+**Why:** section evaluations start from fixed snapshots. They can't show carried-over state (the power the AI actually collects), the joins between sections, or play after a death. A full run measures the goal directly: getting through the stage without dying.
+
+**Built:**
+- **Hook (`ai_eval` 2, on a section 1 copy):** one episode plays Stage 1 from the stage start.
+  - A section's end moves on to the next section (the network's section input and section clock follow), instead of ending the episode.
+  - A death is logged (death record version 3, with the section it happened in) and play goes on.
+  - Lives are checked every frame and put back when below the start, because the life goes a few frames after the hit, and game over would crash the copy.
+  - The run ends when the boss is beaten, or after 16,000 frames.
+  - Z is pulsed only while a dialogue is running. Left alone with Z held, the pre-boss dialogue scrolls by itself but took 4,405 frames, against a few hundred when paged (measured).
+  - One line per run in `hook.log.fullruns`.
+  - No change to the shared block's layout: the existing `ai_eval` value carries the mode.
+  - Built into `native/build-full`, because run 3's copies use `build-next`.
+- **`evaluate.py --full-runs N`:** one more copy per seed, with a "Full Stage 1 runs" table: no-death rate, deaths per run by section, first deaths by section, boss beaten, power at the boss, boss length, phase timeouts. `--sections none` runs full runs only.
+- **`deaths.py`:** sorts full-run deaths under the section they happened in, as "greedy (full runs)".
+- **`train.py --eval-full-runs`** (default 100) adds them to automatic evaluations from the next run on.
+
+**Checks:**
+- Trace identical over 13,000 frames. The first try failed in the menus: a copy landed in a game that wasn't Lunatic Reimu A, the same lost key press seen in an evaluation earlier today.
+- **Run 2's update-3,001 network:** 10 of 10 runs with no death, boss beaten every time, about 8,500 frames each.
+- **Run 3's update-500 network:** 20 runs, 55% with no death, 0.55 deaths per run (0.00, 0.35, 0.10, 0.10 by section), boss beaten in all 20. 11 deaths logged and sorted. Lives were back at 2 every time the boss was reached, and no game over: one run survived 3 deaths and still beat the boss.
+- **Cost:** about 1.2 s per run with training running alongside, so 100 runs per seed take about 2 minutes.
+
+**Found:** real runs reach the boss with more power than the boss section's fixed starts: a median of 223 to 255, against 183. The setup pass collects power with random moves, so it collects less. Training's boss section starts at about 70% of the power the AI actually has there. That isn't wrong for learning, but boss section numbers will understate real boss play. To discuss.
+
 ### Startup crashes: relaunch also when the copy exits
 
 Run 3's first two automatic evaluations each lost one copy at startup (7:03 PM and 7:13 PM). Both crashed inside the graphics driver (`nvd3dum.dll`) while the game set up its graphics, the same as the earlier freezes, but these copies exited instead of hanging. The relaunch only caught a hang, so these went unrelaunched. The missing copy was re-run alone.

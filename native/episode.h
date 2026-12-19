@@ -49,4 +49,7 @@ float reward_total(const RewardParts *p);
 // should start now, after `section` ended. Sets *next.
 int episode_next_ready(int section, long game_frame, int *next);
 
+// 1 while a dialogue is running (the GUI's dialogue runner, [0x4db550]+0x194, is set).
+int episode_dialogue(void);
+
 #endif

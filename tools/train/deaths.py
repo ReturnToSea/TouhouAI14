@@ -177,10 +177,10 @@ def trace_killer(d):
 
 def scored_episodes(results):
     """(job, policy name) -> the episode numbers the evaluation scored, or None for older results."""
-    by_copy = {(c["seed"], c["section"]): c["job"] for c in results.get("copies", [])}
+    by_copy = {(c["seed"], c["section"], c.get("full", False)): c["job"] for c in results.get("copies", [])}
     scored = {}
     for r in results["results"]:
-        job = by_copy.get((r["seed"], r["section"]))
+        job = by_copy.get((r["seed"], r["section"], r.get("full", False)))
         numbers = [e.get("episode") for e in r["episodes"]]
         scored[(job, r["policy"])] = None if None in numbers else set(numbers)
     return scored
@@ -214,7 +214,11 @@ def main():
             steps = d["steps"]
             last = steps[-1] if steps else None
             rows.append({
-                "job": copy["job"], "seed": copy["seed"], "section": copy["section"], "policy": policy,
+                # A full Stage 1 run's deaths go under the section they happened in (the record's,
+                # counted from 0), marked as a full run.
+                "job": copy["job"], "seed": copy["seed"], "full": copy.get("full", False),
+                "section": d["section"] + 1 if copy.get("full") else copy["section"],
+                "policy": (policy + " (full runs)") if copy.get("full") else policy,
                 "episode": d["episode"], "slot": d["slot"], "gameplay_seed": d["seed"],
                 "episode_frames": d["episode_frames"], "death_frame": d["death_frame"],
                 "type": classify(d), "killer": killer(d), "trace": trace_killer(d),

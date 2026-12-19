@@ -167,7 +167,7 @@ typedef struct {
     volatile unsigned long ai_restart;
     volatile unsigned long ai_restart_done;
     // 1: section 1 starts at the stage start (its first snapshot) with no warm-up, as a real run.
-    volatile unsigned long ai_eval;
+    volatile unsigned long ai_eval; // 2: evaluation with full Stage 1 runs (hook.c, train_frame)
     // Set before the AI starts: 0 reads the training weights (WEIGHTS_NAME); otherwise the block
     // WEIGHTS_NAME "_<tag>", so an evaluation copy can play a checkpoint while training goes on.
     volatile unsigned long ai_weights_tag;

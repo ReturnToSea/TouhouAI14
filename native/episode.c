@@ -84,6 +84,11 @@ static int dialogue_running(void)
     return gui && READ_PTR(gui + GUI_DIALOGUE) != NULL;
 }
 
+int episode_dialogue(void)
+{
+    return dialogue_running();
+}
+
 static BYTE *current_boss(void)
 {
     BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
