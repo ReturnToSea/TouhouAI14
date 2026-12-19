@@ -10,11 +10,26 @@ version 25 adds `audit`, `audit_seed` and `audit_frames`.
 
 ## What it checks
 
-- **Paths.** Each frame, for each bullet in state 1 or 2 that can hit, the look-ahead's own
-  prediction (`observe_audit_path`, which calls the same `bullet_path` and `bullet_offset` as the
-  network's inputs) is stored for 1, 2, 4, 8, 16 and 30 frames ahead. When those frames come, the
-  bullet's real position is compared with it. Errors are grouped by attack, by every movement
-  effect flag (`+0xc04`) the bullet carried in between, and by how far ahead.
+Upgraded 2026-12-19 (report version 2) after the second review. "Exact" means within 0.01 px.
+Each frame, for each bullet in state 1 or 2 that can hit, the look-ahead's own prediction
+(`observe_audit_path`, which uses the same `bullet_path`, `bullet_offset` and spawn rules as the
+network's inputs) is stored for every frame 1 to 30 ahead, with the action the player holds from
+then on. When each of those frames comes, it is checked:
+
+- **Paths.** The bullet's real position, at every frame ahead (per attack), and grouped by every
+  movement effect flag (`+0xc04`) the bullet carried in between at 1, 2, 4, 8, 16 and 30 ahead.
+- **Hitbox size.** The radius the game's circle test uses (the width, times the scale only with
+  flag `0x40`) against the predicted one.
+- **Test timing.** How many times the game tested the bullet against the player in that frame's
+  update (counted by the hit-test wrapper) against the predicted number (0, 1, or 2 on the frame a
+  spawning bullet switches to flying). Also whether the game tested it after moving it (its place
+  at the test is where it is seen next frame) or before.
+- **Removal.** A bullet that disappears (leaves the list, can't hit any more, or its slot holds a
+  new bullet) against the predictions made before it, with what it became (state 0 removed, 3 hit
+  the player, 4 cancelled, ...). Bullets removed by a hit on the player are counted apart. Also
+  checks of bullets still there that a prediction said would be gone.
+- Predictions made in an earlier attack aren't checked (the game clears bullets between attacks),
+  and predictions that depend on the action held aren't checked once the action changes.
 - **Hits.** The game's own verdict. The game tests each bullet against the player with `0x416d70`,
   which returns 1 for a hit and 2 for a graze. The audit replaces its three calls with a wrapper
   that first asks the look-ahead's geometry (`observe_audit_touch`: the same radius and touch
@@ -22,20 +37,27 @@ version 25 adds `audit`, `audit_seed` and `audit_frames`.
   passes 1, a graze-only test that never returns a hit, so it isn't counted. Tests during a
   dialogue, or while the player isn't in state 1, are left out, because the game says no hit then.
   Invincibility only stops the kill function (`0x44f7a0`), so the test still runs and still
-  returns 1.
+  returns 1. Disagreements within 0.01 px of the touching distance are counted apart.
+- **The player.** The look-ahead's movement for the action actually held against where the player
+  really is, every frame 1 to 30 ahead, while the same action is held.
+- **Path pool.** Times a bullet that needed a path was left flying straight because the pool was
+  full (also written to the hook log in training and evaluation).
 - **Survey, per attack.** Movement effects seen, hitbox shapes (circle or box, scaled or not, width,
-  height, scale), lasers by type, the player's radius and box, and whether the player's hitbox has
-  grown (`+0x182d4` bit `0x10`).
+  height, scale), lasers by type, the player's radius and box, its step sizes and speed factor, and
+  whether its hitbox has grown (`+0x182d4` bit `0x10`).
 
 An attack starts when the stage, the boss, its phase entry or its spell flag changes, or the boss
 timer goes back. A boss that appears before the stage's first dialogue counts as a midboss.
 
 ## How it plays
 
-The player is invincible and wanders: a random spot in the lower part of the screen every 40 to 100
-frames, at full speed, seeded by `audit_seed`. It shoots only during a midboss's non-spell attack:
-a midboss that isn't beaten leaves without its spell card (seen in Stage 1), and every other attack
-times out and so plays in full. Copies run with drawing off.
+The player is invincible and wanders, seeded by `audit_seed`: a new target every 40 to 100 frames
+(a quarter of the moves focused). Half the targets are random spots in the lower part of the
+screen, a quarter lie past an edge or corner so the player presses into the wall (checking the
+walls, and holding one action for long), an eighth are where it already is (standing still), and
+the rest random spots anywhere. It shoots only during a midboss's non-spell attack: a midboss that
+isn't beaten leaves without its spell card (seen in Stage 1), and every other attack times out and
+so plays in full. Copies run with drawing off.
 
     python tools/train/audit.py run --name audit-1 --copies 3 --last-stage 6
     python tools/train/audit.py report --name audit-1
@@ -212,6 +234,26 @@ mode or mode 2 if one ever appears.
 **Order of work:** upgrade the audit; check the player model and hit timing; Python copy of the
 rules against live bullets; the C changes one at a time with the audit after each; trace, the
 observation check and speed.
+
+## Player movement and hit timing, from the code and the upgraded audit (2026-12-19)
+
+- **The player's position is a whole number of 1/128 px steps** (`+0x5ec`, `+0x5f0`; read in
+  `0x44d5f2`), moved each frame by a whole number of steps per axis: 576 straight and 407 diagonal
+  at full speed, 256 and 181 focused (`+0x5f4`, `+0x5fc`, `+0x5f8`, `+0x600`; `+0x680` of 5 or more
+  picks the diagonal ones), times the direction, less a term from `+0xd6e0`/`+0xd6e4`, times the
+  factor `+0xd6dc`, rounded towards 0. **Measured in all six stages:** the same four sizes, the
+  factor always 1 and the term always 0 (the code sets the factor to 0.2 or 0.33 in places, never
+  seen). The clamp is -0x5c00 to 0x5c00 and 0x1000 to 0xd800 steps: x -184 to 184, y 32 to 432,
+  exactly the look-ahead's limits (now confirmed). The look-ahead used 4.5 / sqrt 2 = 3.182 px per
+  axis for diagonals instead of 3.1797, 0.097 px off after 30 frames; it now uses the steps, and
+  the audit finds the movement exact (0.000 px) everywhere except the position jumps of item 12.
+- **A spawning bullet is first tested 9 − timer frames ahead, not 8 − timer.** In state 2 the game
+  tests only if the timer at `+0x13c4` is already 8 at the start of the update (`0x41684f`); the
+  timer goes up after. The look-ahead started one frame early (harmless: a warning one frame
+  early). Fixed; test timing is now exact in stages 1, 2 and 5; the rest in stages 3, 4 and 6 comes
+  from queue steps not modelled yet.
+- **The game tests a bullet after moving it** in all but a few cases: 7,609 in Stage 5 (screen
+  wrap, `0x1000`, moves it after the test) and 3 in Stage 3, to look at with the queue work.
 
 ## Results
 

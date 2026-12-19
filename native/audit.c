@@ -2,16 +2,22 @@
 // actually does. Off unless the shared block's `audit` is set (tools/train/audit.py); never in training
 // or evaluation. See docs/notes/audit.md.
 //
-// Three checks:
-// - Paths: the look-ahead's own prediction for each bullet (observe_audit_path, the same code the
-//   network's inputs use) against where the bullet really is 1 to 30 frames later.
-// - Hits: the game's own verdict, from a wrapper around its per-bullet hit test (0x416d70), against
-//   whether the look-ahead counts the bullet as touching at that moment (observe_audit_touch).
+// Checks, every frame, for every bullet that can hit, each against the look-ahead's prediction made
+// 1 to 30 frames earlier (observe_audit_path, the same code the network's inputs use):
+// - Paths: where the bullet really is, at every frame ahead.
+// - Hitbox size: the radius the game's test uses, at every frame ahead.
+// - Test timing: how many times the game tested the bullet against the player in each frame (from a
+//   wrapper around its per-bullet hit test, 0x416d70), and whether it tested after moving it.
+// - Removal: a bullet that disappears must have been predicted to, and the reverse.
+// And:
+// - Hits: the game's own verdict against whether the look-ahead counts the bullet as touching at
+//   that moment (observe_audit_touch).
 // - The player: the look-ahead's movement for the input actually held (observe_audit_player)
 //   against where the player really is 1 to 30 frames later, while the same input is held.
 // - A survey: movement effects, hitbox shapes, lasers and the player's hitbox, per attack.
 // Everything is grouped by attack: a new attack starts when the stage, the boss, its phase entry or
-// spell flag changes, or the boss timer goes back.
+// spell flag changes, or the boss timer goes back. A prediction made in one attack isn't checked
+// in the next (the game clears bullets between attacks, which nothing can predict).
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -42,6 +48,12 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 #define PLAYER_STATE 0x684
 #define PLAYER_GROWN 0x182D4 // bit 0x10: hitbox grown by an enemy script (th14-map.md)
 #define PLAYER_GROW_FACTOR 0x18308
+// Movement (0x44d5f2): the position is a whole number of 1/128 px steps at +0x5ec, +0x5f0. Steps per
+// frame: +0x5f4 straight and +0x5f8 diagonal at full speed, +0x5fc and +0x600 focused; times the
+// direction, less a term from +0xd6e0/+0xd6e4, times the factor +0xd6dc, rounded towards 0.
+#define PLAYER_STEPS 0x5F4
+#define PLAYER_SPEED_FACTOR 0xD6DC
+#define PLAYER_SPEED_PUSH 0xD6E0
 
 #define BULLET_LIST 0x80
 #define BULLET_STRIDE 0x13C8
@@ -71,6 +83,8 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 
 #define H OBS_LOOKAHEAD_FRAMES
 #define RING 32 // > H, a power of two
+#define TOL 0.01f // "exact": at most this far off, in pixels (decided 2026-12-19)
+// Effect groups are kept for these frames ahead; every frame ahead is counted per attack.
 #define HORIZONS 6
 static const int HORIZON[HORIZONS] = {1, 2, 4, 8, 16, 30};
 #define MAX_SLOTS 2200 // bullets sit in an array in the manager, 0x13c8 apart: about 2,000
@@ -80,19 +94,35 @@ static const int HORIZON[HORIZONS] = {1, 2, 4, 8, 16, 30};
 #define MAX_SHAPES 12
 #define MAX_LASER_TYPES 6
 #define MAX_EXAMPLES 200
+#define MAX_GONE_EXAMPLES 200
 #define SHAPE_KINDS 4 // circle, circle scaled (0x40), box, box scaled
+#define GONE_KINDS 10 // what a disappeared bullet became: state 0 to 7, other state, or can't hit
 
 typedef struct {
     LONG birth; // stage frame minus timer, or LONG_MIN when the slot is empty
     long stage;
-    long frame[RING];      // the frame each ring entry was written in, or -1
-    int attack[RING];      // the attack it was predicted in
+    BYTE *ptr;  // the game's bullet
+    long seen;  // the last frame it was seen in, or -1
+    // One entry per frame the bullet was checked in: the prediction made then, and the bullet then.
+    long frame[RING]; // the frame each ring entry was written in, or -1
+    int attack[RING]; // the attack it was predicted in
+    int action[RING]; // the action held from then on, which the prediction assumed
+    unsigned char aimed[RING];
     float x[RING], y[RING];
-    float px[RING][HORIZONS], py[RING][HORIZONS]; // predicted positions, absolute
+    float px[RING][H + 1], py[RING][H + 1]; // predicted positions, absolute
+    float pr[RING][H + 1];                  // predicted hitbox radius
+    unsigned char ptests[RING][H + 1], palive[RING][H + 1];
     unsigned long effects[RING];
     float vx[RING], vy[RING], speed[RING], angle[RING];
     long timer[RING];
     short state[RING];
+    // From the hit-test wrapper: tests in the game's update of each frame, the place of the last
+    // test, and the last frame the game said hit.
+    long test_frame[RING];
+    unsigned char tests[RING];
+    long test_at;
+    float test_x, test_y;
+    long hit_frame;
 } Slot;
 
 typedef struct {
@@ -112,22 +142,50 @@ typedef struct {
     unsigned long grown_frames;
     float grow_factor_max;
     float player_radius_min, player_radius_max, box_w_min, box_w_max, box_h_min, box_h_max;
-    // Hits, by shape kind: tests, both say hit, only the game, only the look-ahead.
+    // Movement settings seen: the four step sizes, the speed factor, and frames with a push term or
+    // a factor other than 1.
+    long steps_min[4], steps_max[4];
+    float factor_min, factor_max;
+    unsigned long factor_frames, push_frames;
+    // Hits, by shape kind: tests, both say hit, only the game, only the look-ahead, and how many of
+    // the disagreements were within TOL of the touching distance.
     unsigned long tests[SHAPE_KINDS], both[SHAPE_KINDS], game_only[SHAPE_KINDS], ours_only[SHAPE_KINDS];
+    unsigned long borderline;
     unsigned long excluded; // tests skipped: dialogue running or the player not in state 1
     unsigned long timer_resets; // bullets whose timer went back in place (kept as the same bullet)
     unsigned long nonfinite;    // path checks with a non-finite error, left out
-    // Player movement, by horizon: checks, mean error (as a sum), max, over 0.5 px.
-    unsigned long move_n[HORIZONS], move_over[HORIZONS];
-    double move_sum[HORIZONS];
-    float move_max[HORIZONS];
+    // Paths at every frame ahead: checks, over TOL, sum, max.
+    unsigned long path_n[H + 1], path_over[H + 1];
+    double path_sum[H + 1];
+    float path_max[H + 1];
+    // Hitbox radius: checks, over TOL, max; bullets whose shape has no rule here (boxes).
+    unsigned long radius_n, radius_over, radius_box;
+    float radius_max;
+    // Test timing: checks, frames the game tested more often than predicted, less often.
+    unsigned long timing_n, timing_more, timing_less;
+    // Whether the game tests a bullet after moving it that frame (its place at the test is where
+    // it is seen next frame) or before.
+    unsigned long tested_after_move, tested_before_move;
+    // Removal: bullets that disappeared (by what they became), of them after a hit on the player;
+    // checks of predictions made before it, and how many said it would still be there; and checks
+    // of bullets still there that a prediction said would be gone.
+    unsigned long gone, gone_hit, gone_kind[GONE_KINDS];
+    unsigned long gone_checks, gone_unpredicted, alive_checks, alive_unpredicted;
+    unsigned long max_gone_in_frame;
+    // Checks left out: the prediction was made in an earlier attack, or depends on the action and
+    // the action changed.
+    unsigned long skip_attack, skip_action;
+    // Player movement at every frame ahead: checks, mean error (as a sum), max, over TOL.
+    unsigned long move_n[H + 1], move_over[H + 1];
+    double move_sum[H + 1];
+    float move_max[H + 1];
 } Attack;
 
 typedef struct {
     int attack;
     unsigned long mask; // every effect flag the bullet carried between prediction and check
     int horizon;        // index into HORIZON
-    unsigned long n, over_half, over_two;
+    unsigned long n, over_tol, over_half, over_two;
     double sum;
     float max;
     // The worst case, as the bullet was when predicted.
@@ -145,6 +203,25 @@ typedef struct {
     float w, h, scale, dx, dy, radius, player_radius, box[4], grow_factor;
 } Example;
 
+typedef struct {
+    long stage, frame;      // the frame checked
+    int attack, back;       // predicted `back` frames before, that many frames ahead
+    int predicted, actual;  // tests in the update of the frame before
+    long timer;             // the bullet's timer and state when predicted
+    short state;
+    unsigned long effects, flags;
+    float x, y;             // where it is now
+    int player_state, dialogue;
+} TimingExample;
+
+typedef struct {
+    long stage, frame, timer;
+    int attack, kind, hit;
+    short state;
+    unsigned long flags, effects;
+    float x, y;
+} GoneExample;
+
 static Slot *g_slots = NULL;
 static Attack *g_attacks = NULL;
 static Group *g_groups = NULL;
@@ -152,7 +229,11 @@ static int *g_group_table = NULL; // index + 1, or 0
 static int g_attack_count = 0, g_group_count = 0, g_group_overflow = 0;
 static Example g_examples[MAX_EXAMPLES];
 static int g_example_count = 0;
-static unsigned long g_untracked = 0, g_path_skips = 0;
+static GoneExample g_gone_examples[MAX_GONE_EXAMPLES];
+static int g_gone_example_count = 0;
+static TimingExample g_timing_examples[MAX_EXAMPLES];
+static int g_timing_example_count = 0;
+static unsigned long g_untracked = 0, g_path_skips = 0, g_overflows_at_start = 0;
 static int g_installed = 0;
 static char g_path[MAX_PATH] = "";
 static long g_frame = -1, g_stage = -1;
@@ -160,6 +241,8 @@ static unsigned long g_frames = 0, g_reports = 0;
 
 // The player, for the movement check: position at the start of each frame and the action held in it.
 static struct { long frame; float x, y; int action; int attack; } g_player[RING];
+// The action held in each frame, whatever the player's state, for checks that depend on it.
+static struct { long frame; int action; } g_actions[RING];
 
 // The current attack.
 static BYTE *g_boss = NULL;
@@ -172,6 +255,7 @@ static unsigned long g_rng = 1;
 static float g_target_x = 0.0f, g_target_y = 380.0f;
 static int g_focus = 0;
 static long g_target_until = 0;
+static int g_action = 0; // the action chosen for this frame, set by choose_input
 
 static unsigned long next_random(void)
 {
@@ -196,6 +280,24 @@ static int shape_kind(unsigned long flags)
     return ((flags & 0x10) ? 0 : 2) + ((flags & 0x40) ? 1 : 0);
 }
 
+// The radius the game's circle test uses (0x416d70): the width, times the scale only with flag
+// 0x40. Boxes have no radius (none in the main game): returns -1.
+static float game_radius(BYTE *b)
+{
+    unsigned long flags = (unsigned long)READ_INT(b + BULLET_FLAGS);
+    if (!(flags & 0x10)) return -1.0f;
+    float w = READ_FLOAT(b + BULLET_SIZE);
+    return (flags & 0x40) ? w * READ_FLOAT(b + BULLET_SCALE) : w;
+}
+
+static Slot *slot_of(BYTE *b)
+{
+    BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
+    if (!manager || b < manager) return NULL;
+    long index = (long)((b - manager) / BULLET_STRIDE);
+    return index < MAX_SLOTS ? &g_slots[index] : NULL;
+}
+
 // The game's per-bullet hit test, wrapped. `test_only` is its stack argument (ret 4, as __fastcall
 // with ecx and edx). The look-ahead's verdict is taken first, from the same positions the game tests.
 typedef int(__fastcall *HitTest)(BYTE *bullet, void *edx, int test_only);
@@ -214,6 +316,22 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
     // The game says no hit during a dialogue or while the player is dying or reappearing.
     int excluded = counted && (dialogue_running() || READ_INT(player + PLAYER_STATE) != 1);
     int result = ((HitTest)ADDR_BULLET_HIT_TEST)(b, edx, test_only);
+    if (!test_only && g_attack >= 0) {
+        // Every real test, for the timing check.
+        Slot *s = slot_of(b);
+        if (s) {
+            int r = g_frame & (RING - 1);
+            if (s->test_frame[r] != g_frame) {
+                s->test_frame[r] = g_frame;
+                s->tests[r] = 0;
+            }
+            if (s->tests[r] < 255) s->tests[r]++;
+            s->test_at = g_frame;
+            s->test_x = READ_FLOAT(b + BULLET_DATA);
+            s->test_y = READ_FLOAT(b + BULLET_DATA + 4);
+            if (result == 1) s->hit_frame = g_frame;
+        }
+    }
     if (!counted) return result;
     Attack *a = &g_attacks[g_attack];
     if (excluded) {
@@ -226,6 +344,10 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
     if (game && ours) a->both[kind]++;
     if (game && !ours) a->game_only[kind]++;
     if (!game && ours) a->ours_only[kind]++;
+    if (game != ours) {
+        float touch = sqrtf(radius * radius + player_radius * player_radius);
+        if (fabsf(sqrtf(dx * dx + dy * dy) - touch) <= TOL) a->borderline++;
+    }
     if (game != ours && g_example_count < MAX_EXAMPLES) {
         Example *e = &g_examples[g_example_count++];
         e->stage = g_stage;
@@ -265,6 +387,17 @@ static int patch_call(DWORD address, void *target, void *expected)
     return 1;
 }
 
+static void clear_slot(Slot *s)
+{
+    s->birth = LONG_MIN;
+    s->stage = -1;
+    s->ptr = NULL;
+    s->seen = -1;
+    s->test_at = -1;
+    s->hit_frame = -1;
+    for (int r = 0; r < RING; r++) s->frame[r] = s->test_frame[r] = -1;
+}
+
 int audit_start(const char *log_path, unsigned long seed)
 {
     if (!g_slots) {
@@ -292,12 +425,14 @@ int audit_start(const char *log_path, unsigned long seed)
             if (call[0] != 0xE8 || call + 5 + *(LONG *)(call + 1) != (BYTE *)ADDR_BULLET_HIT_TEST) return 0;
         }
     }
-    for (int i = 0; i < MAX_SLOTS; i++) g_slots[i].birth = LONG_MIN;
+    for (int i = 0; i < MAX_SLOTS; i++) clear_slot(&g_slots[i]);
     memset(g_group_table, 0, sizeof(int) * GROUP_TABLE);
-    for (int r = 0; r < RING; r++) g_player[r].frame = -1;
-    g_attack_count = g_group_count = g_group_overflow = g_example_count = 0;
+    for (int r = 0; r < RING; r++) g_player[r].frame = g_actions[r].frame = -1;
+    g_attack_count = g_group_count = g_group_overflow = g_example_count = g_gone_example_count = 0;
+    g_timing_example_count = 0;
     g_reports = 0;
     g_untracked = g_path_skips = 0;
+    g_overflows_at_start = observe_path_overflows();
     g_frame = g_stage = -1;
     g_frames = 0;
     g_boss = NULL;
@@ -330,6 +465,12 @@ static void new_attack(long stage, long frame, BYTE *boss, int phase, int spell)
     a->phase = phase;
     a->spell = spell;
     a->player_radius_min = a->box_w_min = a->box_h_min = 1e9f;
+    a->factor_min = 1e9f;
+    a->factor_max = -1e9f;
+    for (int k = 0; k < 4; k++) {
+        a->steps_min[k] = LONG_MAX;
+        a->steps_max[k] = LONG_MIN;
+    }
 }
 
 static void track_attack(long stage, long frame)
@@ -413,17 +554,69 @@ static void survey_bullet(Attack *a, BYTE *b, unsigned long effects)
     }
 }
 
+// Whether the action predicted with in frame `from` was held in every frame up to `to`.
+static int action_held(int action, long from, long to)
+{
+    for (long f = from; f <= to; f++) {
+        int r = f & (RING - 1);
+        if (g_actions[r].frame != f || g_actions[r].action != action) return 0;
+    }
+    return 1;
+}
+
+// A bullet seen last frame is gone (no longer in the list in a state that can hit, or its slot
+// holds a new bullet): checks the predictions made before it.
+static void bullet_gone(Slot *s, long frame)
+{
+    Attack *a = &g_attacks[g_attack];
+    BYTE *b = s->ptr;
+    SHORT state = READ_SHORT(b + BULLET_STATE);
+    unsigned long flags = (unsigned long)READ_INT(b + BULLET_FLAGS);
+    int kind = (state == 1 || state == 2) && !(flags & 0x2) ? GONE_KINDS - 1 : state >= 0 && state < 8 ? state : 8;
+    int hit = s->hit_frame == frame - 1; // the game said hit in its last update: hits remove bullets
+    a->gone++;
+    a->gone_kind[kind]++;
+    if (hit) a->gone_hit++;
+    if (g_gone_example_count < MAX_GONE_EXAMPLES && !hit) {
+        int r = (frame - 1) & (RING - 1);
+        GoneExample *e = &g_gone_examples[g_gone_example_count++];
+        e->stage = g_stage;
+        e->frame = frame;
+        e->attack = g_attack;
+        e->kind = kind;
+        e->hit = hit;
+        e->state = state;
+        e->flags = flags;
+        e->effects = s->frame[r] == frame - 1 ? s->effects[r] : 0;
+        e->timer = s->frame[r] == frame - 1 ? s->timer[r] : -1;
+        e->x = s->frame[r] == frame - 1 ? s->x[r] : 0.0f;
+        e->y = s->frame[r] == frame - 1 ? s->y[r] : 0.0f;
+    }
+    if (hit) return;
+    for (int back = 1; back <= H; back++) {
+        int r = (frame - back) & (RING - 1);
+        if (s->frame[r] != frame - back) break;
+        if (s->attack[r] != g_attack) {
+            g_attacks[s->attack[r]].skip_attack++;
+            break;
+        }
+        Attack *pa = &g_attacks[s->attack[r]];
+        pa->gone_checks++;
+        if (s->palive[r][back]) pa->gone_unpredicted++;
+    }
+}
+
 static void check_bullets(long stage, long frame)
 {
     BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
     BYTE *node = manager ? READ_PTR(manager + BULLET_LIST) : NULL;
     Attack *a = &g_attacks[g_attack];
-    static float dx[H + 1], dy[H + 1];
-    int seen = 0;
-    while (node && seen < 5000) {
+    static ObsAuditPath path;
+    int seen_count = 0;
+    while (node && seen_count < 5000) {
         BYTE *b = READ_PTR(node);
         node = READ_PTR(node + 4);
-        seen++;
+        seen_count++;
         if (!b) continue;
         SHORT state = READ_SHORT(b + BULLET_STATE);
         if (state != 1 && state != 2) continue;
@@ -438,43 +631,107 @@ static void check_bullets(long stage, long frame)
         LONG birth = frame - timer;
         unsigned long effects = (unsigned long)READ_INT(b + BULLET_EFFECTS);
         const float *v = (const float *)(b + BULLET_DATA);
+        float x = v[0], y = v[1];
         if (s->birth != birth || s->stage != stage) {
             // The same bullet whose timer went back (seen last frame, nearby): keep its history.
             int prev = (frame - 1) & (RING - 1);
-            int same = s->stage == stage && s->frame[prev] == frame - 1 && fabsf(v[0] - s->x[prev]) < 32.0f &&
-                       fabsf(v[1] - s->y[prev]) < 32.0f && timer < s->timer[prev];
-            s->birth = birth;
-            s->stage = stage;
+            int same = s->stage == stage && s->frame[prev] == frame - 1 && fabsf(x - s->x[prev]) < 32.0f &&
+                       fabsf(y - s->y[prev]) < 32.0f && timer < s->timer[prev];
             if (same) {
                 a->timer_resets++;
             } else {
+                // A new bullet in the slot: the old one, if seen last frame, has gone.
+                if (s->ptr && s->seen == frame - 1 && s->stage == stage) bullet_gone(s, frame);
                 for (int r = 0; r < RING; r++) s->frame[r] = -1;
+                s->hit_frame = -1;
                 a->bullets++;
             }
+            s->birth = birth;
+            s->stage = stage;
         }
+        s->ptr = b;
+        s->seen = frame;
         survey_bullet(a, b, effects);
-        float x = v[0], y = v[1];
-        // Check the predictions made 1 to 30 frames ago.
+        // Tested in last frame's update after or before its move there: compare where it was tested
+        // with where it is now.
+        if (s->test_at == frame - 1 && s->frame[(frame - 1) & (RING - 1)] == frame - 1) {
+            if (fabsf(s->test_x - x) < 1e-4f && fabsf(s->test_y - y) < 1e-4f) {
+                a->tested_after_move++;
+            } else {
+                a->tested_before_move++;
+            }
+        }
+        float radius = game_radius(b);
+        int tr = (frame - 1) & (RING - 1);
+        int tests_now = s->test_frame[tr] == frame - 1 ? s->tests[tr] : 0; // in last frame's update
+        // Check the predictions made 1 to 30 frames ago. Prediction k frames ago, k frames ahead: its
+        // place is now, and its tests are those in the update of the frame before this one.
         unsigned long mask = effects;
         int next_h = 0;
-        for (int back = 1; back <= HORIZON[HORIZONS - 1]; back++) {
+        for (int back = 1; back <= H; back++) {
             int r = (frame - back) & (RING - 1);
             if (s->frame[r] != frame - back) break; // the bullet wasn't checked then
             mask |= s->effects[r];
-            if (back != HORIZON[next_h]) continue;
-            float ex = x - s->px[r][next_h], ey = y - s->py[r][next_h];
-            float err = sqrtf(ex * ex + ey * ey);
-            if (!_finite(err)) {
-                g_attacks[s->attack[r]].nonfinite++;
-                next_h++;
+            Attack *pa = &g_attacks[s->attack[r]];
+            if (s->attack[r] != g_attack) {
+                pa->skip_attack++;
+                break;
+            }
+            int group_horizon = back == HORIZON[next_h];
+            if (group_horizon) next_h++;
+            if (s->aimed[r] && !action_held(s->action[r], frame - back, frame - 1)) {
+                pa->skip_action++;
                 continue;
             }
+            float ex = x - s->px[r][back], ey = y - s->py[r][back];
+            float err = sqrtf(ex * ex + ey * ey);
+            if (!_finite(err)) {
+                pa->nonfinite++;
+                continue;
+            }
+            pa->path_n[back]++;
+            pa->path_sum[back] += err;
+            if (err > pa->path_max[back]) pa->path_max[back] = err;
+            if (err > TOL) pa->path_over[back]++;
+            if (radius >= 0.0f) {
+                float re = fabsf(radius - s->pr[r][back]);
+                pa->radius_n++;
+                if (re > TOL || !_finite(re)) pa->radius_over++;
+                if (re > pa->radius_max) pa->radius_max = re;
+            } else {
+                pa->radius_box++;
+            }
+            pa->timing_n++;
+            if (tests_now > s->ptests[r][back]) pa->timing_more++;
+            if (tests_now < s->ptests[r][back]) pa->timing_less++;
+            if (tests_now != s->ptests[r][back] && g_timing_example_count < MAX_EXAMPLES) {
+                TimingExample *e = &g_timing_examples[g_timing_example_count++];
+                BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+                e->stage = stage;
+                e->frame = frame;
+                e->attack = s->attack[r];
+                e->back = back;
+                e->predicted = s->ptests[r][back];
+                e->actual = tests_now;
+                e->timer = s->timer[r];
+                e->state = s->state[r];
+                e->effects = effects;
+                e->flags = (unsigned long)READ_INT(b + BULLET_FLAGS);
+                e->x = x;
+                e->y = y;
+                e->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
+                e->dialogue = dialogue_running();
+            }
+            pa->alive_checks++;
+            if (!s->palive[r][back]) pa->alive_unpredicted++;
+            if (!group_horizon) continue;
             // Filed under the attack the prediction was made in.
-            Group *g = find_group(s->attack[r], mask, next_h);
+            Group *g = find_group(s->attack[r], mask, next_h - 1);
             if (g) {
                 g->n++;
                 g->sum += err;
                 if (err > g->max) g->max = err;
+                if (err > TOL) g->over_tol++;
                 if (err > 0.5f) g->over_half++;
                 if (err > 2.0f) g->over_two++;
                 if (err > g->w_err) {
@@ -489,21 +746,26 @@ static void check_bullets(long stage, long frame)
                     g->w_angle = s->angle[r];
                 }
             }
-            next_h++;
         }
-        // This frame's prediction.
-        if (!observe_audit_path(b, dx, dy)) {
+        // This frame's prediction, for the action held from this frame on.
+        int r = frame & (RING - 1);
+        if (!observe_audit_path(b, g_action, &path)) {
             g_path_skips++;
+            s->frame[r] = -1;
             continue;
         }
-        int r = frame & (RING - 1);
         s->frame[r] = frame;
         s->attack[r] = g_attack;
+        s->action[r] = g_action;
+        s->aimed[r] = (unsigned char)path.aimed;
         s->x[r] = x;
         s->y[r] = y;
-        for (int k = 0; k < HORIZONS; k++) {
-            s->px[r][k] = x + dx[HORIZON[k]];
-            s->py[r][k] = y + dy[HORIZON[k]];
+        for (int t = 0; t <= H; t++) {
+            s->px[r][t] = x + path.dx[t];
+            s->py[r][t] = y + path.dy[t];
+            s->pr[r][t] = path.radius[t];
+            s->ptests[r][t] = path.tests[t];
+            s->palive[r][t] = path.alive[t];
         }
         s->effects[r] = effects;
         s->vx[r] = v[3];
@@ -513,9 +775,17 @@ static void check_bullets(long stage, long frame)
         s->timer[r] = timer;
         s->state[r] = state;
     }
+    // Bullets seen last frame and not now have gone.
+    unsigned long gone_before = a->gone;
+    for (int i = 0; i < MAX_SLOTS; i++) {
+        Slot *s = &g_slots[i];
+        if (s->seen == frame - 1 && s->ptr && s->stage == stage) {
+            bullet_gone(s, frame);
+            s->seen = -1;
+        }
+    }
+    if (a->gone - gone_before > a->max_gone_in_frame) a->max_gone_in_frame = a->gone - gone_before;
 }
-
-static int g_action = 0; // the action chosen for this frame, set by choose_input
 
 // The look-ahead's player movement for the input actually held, against where the player went.
 static void check_player(long frame)
@@ -523,26 +793,23 @@ static void check_player(long frame)
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     if (!player || READ_INT(player + PLAYER_STATE) != 1) return;
     float x = READ_FLOAT(player + PLAYER_X), y = READ_FLOAT(player + PLAYER_Y);
-    int next_h = 0;
-    for (int back = 1; back <= HORIZON[HORIZONS - 1] && next_h < HORIZONS; back++) {
+    for (int back = 1; back <= H; back++) {
         int r = (frame - back) & (RING - 1);
         if (g_player[r].frame != frame - back) break;
         // The same action must have been held from then until now.
         int r_next = (frame - back + 1) & (RING - 1);
         if (back > 1 && g_player[r_next].action != g_player[r].action) break;
-        if (back != HORIZON[next_h]) continue;
         float dx, dy;
         observe_audit_player(g_player[r].action, g_player[r].x, g_player[r].y, back, &dx, &dy);
         float ex = x - (g_player[r].x + dx), ey = y - (g_player[r].y + dy);
         float err = sqrtf(ex * ex + ey * ey);
         Attack *a = &g_attacks[g_player[r].attack];
         if (_finite(err)) {
-            a->move_n[next_h]++;
-            a->move_sum[next_h] += err;
-            if (err > a->move_max[next_h]) a->move_max[next_h] = err;
-            if (err > 0.5f) a->move_over[next_h]++;
+            a->move_n[back]++;
+            a->move_sum[back] += err;
+            if (err > a->move_max[back]) a->move_max[back] = err;
+            if (err > TOL) a->move_over[back]++;
         }
-        next_h++;
     }
 }
 
@@ -550,6 +817,8 @@ static void record_player(long frame)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     int r = frame & (RING - 1);
+    g_actions[r].frame = frame;
+    g_actions[r].action = g_action;
     if (!player || READ_INT(player + PLAYER_STATE) != 1) {
         g_player[r].frame = -1;
         return;
@@ -581,6 +850,18 @@ static void survey_frame(void)
         if (w > a->box_w_max) a->box_w_max = w;
         if (h < a->box_h_min) a->box_h_min = h;
         if (h > a->box_h_max) a->box_h_max = h;
+        for (int k = 0; k < 4; k++) {
+            long steps = READ_INT(player + PLAYER_STEPS + 4 * k);
+            if (steps < a->steps_min[k]) a->steps_min[k] = steps;
+            if (steps > a->steps_max[k]) a->steps_max[k] = steps;
+        }
+        float factor = READ_FLOAT(player + PLAYER_SPEED_FACTOR);
+        if (factor < a->factor_min) a->factor_min = factor;
+        if (factor > a->factor_max) a->factor_max = factor;
+        if (factor != 1.0f) a->factor_frames++;
+        if (READ_FLOAT(player + PLAYER_SPEED_PUSH) != 0.0f || READ_FLOAT(player + PLAYER_SPEED_PUSH + 4) != 0.0f) {
+            a->push_frames++;
+        }
     }
     BYTE *manager = READ_PTR(ADDR_LASER_MANAGER_PTR);
     BYTE *laser = manager ? READ_PTR(manager + LASER_LIST) : NULL;
@@ -603,39 +884,62 @@ static void survey_frame(void)
     if (n > a->laser_max) a->laser_max = n;
 }
 
-// Wanders: a new random spot every 40 to 100 frames in the lower part of the screen, moving
-// towards it at full speed (a quarter of the moves focused). In a midboss's non-spell attack it
-// instead stays under the midboss and shoots unfocused, so the midboss moves on to its spell card,
-// which then times out (shooting while wandering didn't beat the Stage 1 midboss in time). Every
-// other attack times out too and so plays in full.
+// Wanders: a new target every 40 to 100 frames, moving towards it (a quarter of the moves
+// focused). Half the targets are random spots in the lower part of the screen; a quarter lie past
+// an edge or corner, so the player presses into the wall (checks the walls, and holds one action
+// for long); an eighth are where the player already is (standing still); the rest random spots
+// anywhere. In a midboss's non-spell attack it instead stays under the midboss and shoots
+// unfocused, so the midboss moves on to its spell card, which then times out (shooting while
+// wandering didn't beat the Stage 1 midboss in time). Every other attack times out too and so
+// plays in full.
 static unsigned long choose_input(void)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     g_action = 0;
     if (!player) return 0;
+    float x = READ_FLOAT(player + PLAYER_X), y = READ_FLOAT(player + PLAYER_Y);
     if (g_frame >= g_target_until || g_frame < g_target_until - 200) {
-        g_target_x = (float)((long)(next_random() % 341) - 170);
-        g_target_y = 220.0f + (float)(next_random() % 211);
+        unsigned long kind = next_random() % 8;
+        if (kind < 4) {
+            g_target_x = (float)((long)(next_random() % 341) - 170);
+            g_target_y = 220.0f + (float)(next_random() % 211);
+        } else if (kind < 6) {
+            static const float WALL_X[3] = {-260.0f, 0.0f, 260.0f}, WALL_Y[3] = {0.0f, 0.0f, 480.0f};
+            int wx, wy;
+            do {
+                wx = (int)(next_random() % 3);
+                wy = (int)(next_random() % 3);
+            } while (wx == 1 && wy == 1);
+            g_target_x = wx == 1 ? x : WALL_X[wx];
+            g_target_y = wy == 1 ? y : WALL_Y[wy];
+        } else if (kind == 6) {
+            g_target_x = x;
+            g_target_y = y;
+        } else {
+            g_target_x = (float)((long)(next_random() % 341) - 170);
+            g_target_y = 40.0f + (float)(next_random() % 391);
+        }
         g_target_until = g_frame + 40 + (long)(next_random() % 61);
         g_focus = next_random() % 4 == 0; // a quarter of the moves focused, to check that speed too
     }
-    float x = READ_FLOAT(player + PLAYER_X), y = READ_FLOAT(player + PLAYER_Y);
     unsigned long input = 0;
     Attack *a = g_attack >= 0 ? &g_attacks[g_attack] : NULL;
     int shoot = a && a->boss == 1 && !a->spell && !dialogue_running() && g_boss;
+    float target_x = g_target_x;
+    int focus = g_focus;
     if (shoot) {
-        g_target_x = READ_FLOAT(g_boss + ENEMY_X);
-        g_focus = 0;
+        target_x = READ_FLOAT(g_boss + ENEMY_X);
+        focus = 0;
     }
-    if (g_target_x < x - 3.0f) input |= 0x40;
-    if (g_target_x > x + 3.0f) input |= 0x80;
+    if (target_x < x - 3.0f) input |= 0x40;
+    if (target_x > x + 3.0f) input |= 0x80;
     if (g_target_y < y - 3.0f) input |= 0x10;
     if (g_target_y > y + 3.0f) input |= 0x20;
-    if (g_focus) input |= 0x8;
+    if (focus) input |= 0x8;
     // The look-ahead's action for these keys (observe_audit_player).
     int h = (input & 0x40) ? -1 : (input & 0x80) ? 1 : 0, v = (input & 0x10) ? -1 : (input & 0x20) ? 1 : 0;
     static const int ACTION[3][3] = {{5, 1, 6}, {3, 0, 4}, {7, 2, 8}}; // [v + 1][h + 1]
-    g_action = ACTION[v + 1][h + 1] + (g_focus ? 9 : 0);
+    g_action = ACTION[v + 1][h + 1] + (focus ? 9 : 0);
     if (shoot) input |= 0x1;
     return input;
 }
@@ -650,16 +954,16 @@ unsigned long audit_frame(long stage, long frame, unsigned long input)
     if (!g_slots || frame <= 0) return 0;
     if (frame != g_frame || stage != g_stage) {
         if (stage != g_stage) {
-            for (int r = 0; r < RING; r++) g_player[r].frame = -1;
+            for (int r = 0; r < RING; r++) g_player[r].frame = g_actions[r].frame = -1;
         }
         track_attack(stage, frame);
         g_frame = frame;
         g_stage = stage;
+        // The input first: this frame's predictions assume the action held from this frame on.
+        g_input = choose_input();
         check_bullets(stage, frame);
         check_player(frame);
         survey_frame();
-        // One input per game frame, so the movement check knows what was held in it.
-        g_input = choose_input();
         record_player(frame);
         g_frames++;
         if (g_frames % 3600 == 0) write_report();
@@ -689,6 +993,16 @@ static double fin(double v)
     return _finite(v) ? v : -1e30;
 }
 
+static void write_list(FILE *f, const char *name, const unsigned long *n, const unsigned long *over, const double *sum,
+                       const float *max)
+{
+    fprintf(f, "\"%s\": [", name);
+    for (int t = 1; t <= H; t++) {
+        fprintf(f, "%s[%lu, %lu, %.6g, %.6g]", t > 1 ? ", " : "", n[t], over[t], fin(sum[t]), fin(max[t]));
+    }
+    fprintf(f, "]");
+}
+
 static void write_report(void)
 {
     char tmp[MAX_PATH + 8];
@@ -696,23 +1010,31 @@ static void write_report(void)
     tmp[sizeof(tmp) - 1] = 0;
     FILE *f = fopen(tmp, "w");
     if (!f) return;
-    fprintf(f, "{\"frames\": %lu, \"untracked\": %lu, \"path_skips\": %lu, \"group_overflow\": %d,\n",
-            g_frames, g_untracked, g_path_skips, g_group_overflow);
+    fprintf(f, "{\"version\": 2, \"tolerance\": %g, \"frames\": %lu, \"untracked\": %lu, \"path_skips\": %lu, "
+               "\"group_overflow\": %d, \"path_overflows\": %lu,\n",
+            TOL, g_frames, g_untracked, g_path_skips, g_group_overflow, observe_path_overflows() - g_overflows_at_start);
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
     for (int i = 0; i < g_attack_count; i++) {
         const Attack *a = &g_attacks[i];
         fprintf(f, "{\"stage\": %ld, \"start\": %ld, \"end\": %ld, \"frames\": %lu, \"boss\": %d, \"phase\": %d, "
-                   "\"spell\": %d, \"bullets\": %lu, \"bullet_frames\": %lu, \"timer_resets\": %lu, \"nonfinite\": %lu, "
-                   "\"move\": [",
+                   "\"spell\": %d, \"bullets\": %lu, \"bullet_frames\": %lu, \"timer_resets\": %lu, \"nonfinite\": %lu, ",
                 a->stage, a->start, a->end, a->frames, a->boss, a->phase, a->spell, a->bullets, a->bullet_frames,
                 a->timer_resets, a->nonfinite);
-        for (int k = 0; k < HORIZONS; k++) {
-            fprintf(f, "%s[%lu, %.6g, %.6g, %lu]", k ? ", " : "", a->move_n[k], a->move_sum[k], a->move_max[k],
-                    a->move_over[k]);
-        }
-        fprintf(f, "], \"effects\": {");
+        write_list(f, "paths", a->path_n, a->path_over, a->path_sum, a->path_max);
+        fprintf(f, ", ");
+        write_list(f, "move", a->move_n, a->move_over, a->move_sum, a->move_max);
+        fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], "
+                   "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"gone_kinds\": [",
+                a->radius_n, a->radius_over, fin(a->radius_max), a->radius_box, a->timing_n, a->timing_more,
+                a->timing_less, a->tested_after_move, a->tested_before_move, a->gone, a->gone_hit, a->gone_checks,
+                a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame);
+        for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
+        fprintf(f, "], \"skips\": [%lu, %lu], \"steps\": [", a->skip_attack, a->skip_action);
+        for (int k = 0; k < 4; k++) fprintf(f, "%s[%ld, %ld]", k ? ", " : "", a->steps_min[k], a->steps_max[k]);
+        fprintf(f, "], \"speed_factor\": [%g, %g, %lu], \"push_frames\": %lu, \"effects\": {", fin(a->factor_min),
+                fin(a->factor_max), a->factor_frames, a->push_frames);
         int first = 1;
         for (int bit = 0; bit < 32; bit++) {
             if (!a->effect_frames[bit]) continue;
@@ -730,9 +1052,9 @@ static void write_report(void)
             fprintf(f, "%s[%lu, %lu]", t ? ", " : "", (unsigned long)a->laser_type[t].vtable, a->laser_type[t].frames);
         }
         fprintf(f, "], \"grown_frames\": %lu, \"grow_factor_max\": %g, \"player_radius\": [%g, %g], "
-                   "\"box_w\": [%g, %g], \"box_h\": [%g, %g], \"excluded\": %lu, \"hits\": [",
+                   "\"box_w\": [%g, %g], \"box_h\": [%g, %g], \"excluded\": %lu, \"borderline\": %lu, \"hits\": [",
                 a->grown_frames, fin(a->grow_factor_max), fin(a->player_radius_min), fin(a->player_radius_max),
-                fin(a->box_w_min), fin(a->box_w_max), fin(a->box_h_min), fin(a->box_h_max), a->excluded);
+                fin(a->box_w_min), fin(a->box_w_max), fin(a->box_h_min), fin(a->box_h_max), a->excluded, a->borderline);
         for (int k = 0; k < SHAPE_KINDS; k++) {
             fprintf(f, "%s[%lu, %lu, %lu, %lu]", k ? ", " : "", a->tests[k], a->both[k], a->game_only[k],
                     a->ours_only[k]);
@@ -742,11 +1064,10 @@ static void write_report(void)
     fprintf(f, "],\n\"groups\": [\n");
     for (int i = 0; i < g_group_count; i++) {
         const Group *g = &g_groups[i];
-        fprintf(f, "[%d, %lu, %d, %lu, %.6g, %.6g, %lu, %lu, [%.6g, %ld, %ld, %d, %lu, %.6g, %.6g, %.6g, %.6g]]%s\n",
-                g->attack, g->mask, HORIZON[g->horizon], g->n, fin(g->sum), fin(g->max), g->over_half, g->over_two,
-                fin(g->w_err), g->w_frame, g->w_timer, g->w_state, g->w_effects, fin(g->w_vx), fin(g->w_vy),
-                fin(g->w_speed), fin(g->w_angle),
-                i + 1 < g_group_count ? "," : "");
+        fprintf(f, "[%d, %lu, %d, %lu, %.6g, %.6g, %lu, %lu, %lu, [%.6g, %ld, %ld, %d, %lu, %.6g, %.6g, %.6g, %.6g]]%s\n",
+                g->attack, g->mask, HORIZON[g->horizon], g->n, fin(g->sum), fin(g->max), g->over_tol, g->over_half,
+                g->over_two, fin(g->w_err), g->w_frame, g->w_timer, g->w_state, g->w_effects, fin(g->w_vx),
+                fin(g->w_vy), fin(g->w_speed), fin(g->w_angle), i + 1 < g_group_count ? "," : "");
     }
     fprintf(f, "],\n\"hit_examples\": [\n");
     for (int i = 0; i < g_example_count; i++) {
@@ -758,6 +1079,23 @@ static void write_report(void)
                 fin(e->dx), fin(e->dy), fin(e->radius), fin(e->player_radius), fin(e->box[0]), fin(e->box[1]),
                 fin(e->box[2]), fin(e->box[3]), e->grown, fin(e->grow_factor),
                 i + 1 < g_example_count ? "," : "");
+    }
+    fprintf(f, "],\n\"gone_examples\": [\n");
+    for (int i = 0; i < g_gone_example_count; i++) {
+        const GoneExample *e = &g_gone_examples[i];
+        fprintf(f, "{\"stage\": %ld, \"frame\": %ld, \"attack\": %d, \"kind\": %d, \"state\": %d, \"flags\": %lu, "
+                   "\"effects\": %lu, \"timer\": %ld, \"x\": %g, \"y\": %g}%s\n",
+                e->stage, e->frame, e->attack, e->kind, e->state, e->flags, e->effects, e->timer, fin(e->x), fin(e->y),
+                i + 1 < g_gone_example_count ? "," : "");
+    }
+    fprintf(f, "],\n\"timing_examples\": [\n");
+    for (int i = 0; i < g_timing_example_count; i++) {
+        const TimingExample *e = &g_timing_examples[i];
+        fprintf(f, "{\"stage\": %ld, \"frame\": %ld, \"attack\": %d, \"back\": %d, \"predicted\": %d, \"actual\": %d, "
+                   "\"timer\": %ld, \"state\": %d, \"effects\": %lu, \"flags\": %lu, \"x\": %g, \"y\": %g, "
+                   "\"player_state\": %d, \"dialogue\": %d}%s\n",
+                e->stage, e->frame, e->attack, e->back, e->predicted, e->actual, e->timer, e->state, e->effects, e->flags,
+                fin(e->x), fin(e->y), e->player_state, e->dialogue, i + 1 < g_timing_example_count ? "," : "");
     }
     fprintf(f, "]}\n");
     fclose(f);

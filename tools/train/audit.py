@@ -136,6 +136,24 @@ def attack_label(a):
     return f"stage {a['stage']} {who}"
 
 
+GONE_NAMES = [f"state {k}" for k in range(8)] + ["other state", "can't hit"]
+
+
+def add_lists(total, part):
+    """Per-frame-ahead lists of [checks, over tolerance, sum, max]."""
+    for t, (n, over, sm, mx) in enumerate(part):
+        row = total[t]
+        row[0] += n
+        row[1] += over
+        row[2] += sm
+        row[3] = max(row[3], mx)
+
+
+def add(total, part):
+    for k, v in enumerate(part):
+        total[k] += v
+
+
 def report(args):
     folder = REPO / "runs" / args.name
     status = json.loads((folder / "status.json").read_text())
@@ -147,7 +165,11 @@ def report(args):
     merged = collections.OrderedDict()
     worst = []
     hit_examples = []
+    gone_examples = []
+    timing_examples = []
     sequences = {}
+    tol = 0.01
+    totals = collections.Counter()
     for c in status["copies"]:
         out(f"  {c.get('job')}: seed {c.get('seed')}, {c.get('state')}, {c.get('frames', 0)} frames, "
             f"{c.get('end', c.get('error', ''))}")
@@ -155,7 +177,14 @@ def report(args):
         if not path.exists():
             continue
         data = json.loads(path.read_text())
-        out(f"    untracked bullets {data['untracked']}, group overflow {data['group_overflow']}")
+        if data.get("version") != 2:
+            out("    report from an older audit build: skipped")
+            continue
+        tol = data["tolerance"]
+        for k in ("untracked", "group_overflow", "path_overflows", "path_skips"):
+            totals[k] += data[k]
+        out(f"    untracked bullets {data['untracked']}, group overflow {data['group_overflow']}, "
+            f"path pool full {data['path_overflows']}")
         seen = collections.Counter()
         keys = []
         # Stages past the last one asked for are only the few frames before the copy was stopped.
@@ -173,19 +202,32 @@ def report(args):
                                         "effects": collections.Counter(), "shapes": collections.Counter(),
                                         "laser_frames": 0, "laser_types": collections.Counter(),
                                         "grown": 0, "grow_max": 0.0, "hits": [[0] * 4 for _ in range(4)],
-                                        "excluded": 0, "paths": {}, "radius": set(), "box": set(),
-                                        "timer_resets": 0, "nonfinite": 0,
-                                        "move": [[0, 0.0, 0.0, 0] for _ in data["horizons"]]})
+                                        "excluded": 0, "borderline": 0, "groups": {}, "radius_player": set(),
+                                        "box": set(), "timer_resets": 0, "nonfinite": 0,
+                                        "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
+                                        "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
+                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0],
+                                        "gone": [0] * 7, "gone_kinds": [0] * 10, "skips": [0, 0],
+                                        "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
             m["frames"] += a["frames"]
             m["timer_resets"] += a["timer_resets"]
             m["nonfinite"] += a["nonfinite"]
-            for k, (n, total, mx, over) in enumerate(a["move"]):
-                mv = m["move"][k]
-                mv[0] += n
-                mv[1] += total
-                mv[2] = max(mv[2], mx)
-                mv[3] += over
+            add_lists(m["paths"], a["paths"])
+            add_lists(m["move"], a["move"])
+            n, over, mx, box = a["radius"]
+            m["radius"] = [m["radius"][0] + n, m["radius"][1] + over, max(m["radius"][2], mx), m["radius"][3] + box]
+            add(m["timing"], a["timing"])
+            add(m["tested"], a["tested"])
+            gone = a["gone"]
+            m["gone"][6] = max(m["gone"][6], gone[6])
+            add(m["gone"], gone[:6] + [0])
+            add(m["gone_kinds"], a["gone_kinds"])
+            add(m["skips"], a["skips"])
+            m["steps"].add(tuple(tuple(x) for x in a["steps"]))
+            lo, hi, n = a["speed_factor"]
+            m["factor"] = [min(m["factor"][0], lo), max(m["factor"][1], hi), m["factor"][2] + n]
+            m["push"] += a["push_frames"]
             m["bullets"] += a["bullets"]
             m["effects"].update(a["effects"])
             for flags, w, h, scale, n in a["shapes"]:
@@ -196,29 +238,32 @@ def report(args):
             m["grown"] += a["grown_frames"]
             m["grow_max"] = max(m["grow_max"], a["grow_factor_max"])
             m["excluded"] += a["excluded"]
+            m["borderline"] += a["borderline"]
             for k in range(4):
                 for j in range(4):
                     m["hits"][k][j] += a["hits"][k][j]
-            m["radius"].add(tuple(a["player_radius"]))
+            m["radius_player"].add(tuple(a["player_radius"]))
             m["box"].add((tuple(a["box_w"]), tuple(a["box_h"])))
         for g in data["groups"]:
-            attack, mask, horizon, n, total, mx, over_half, over_two, w = g
+            attack, mask, horizon, n, total, mx, over_tol, over_half, over_two, w = g
             key = keys[attack]
             if key is None:
                 continue
-            p = merged[key]["paths"].setdefault((mask, horizon), [0, 0.0, 0.0, 0, 0])
+            p = merged[key]["groups"].setdefault((mask, horizon), [0, 0.0, 0.0, 0, 0])
             p[0] += n
             p[1] += total
             p[2] = max(p[2], mx)
-            p[3] += over_half
+            p[3] += over_tol
             p[4] += over_two
-            if horizon == 30 and w[0] > 0.5:
+            if horizon == 30 and w[0] > tol:
                 worst.append((w[0], key[0], hex(mask), w))
-        for e in data["hit_examples"]:
-            if keys[e["attack"]] is None:
-                continue
-            e["label"] = keys[e["attack"]][0]
-            hit_examples.append(e)
+        for name, examples in (("hit_examples", hit_examples), ("gone_examples", gone_examples),
+                               ("timing_examples", timing_examples)):
+            for e in data[name]:
+                if keys[e["attack"]] is None:
+                    continue
+                e["label"] = keys[e["attack"]][0]
+                examples.append(e)
 
     if len(sequences) > 1:
         first_job, first = next(iter(sequences.items()))
@@ -226,33 +271,67 @@ def report(args):
             if seq != first:
                 out(f"  NOTE: {job} saw a different list of attacks from {first_job} (attacks over 2 frames); "
                     f"merged results after the first difference may mix attacks")
-    horizons = data["horizons"] if sequences else []
+    out(f"\nTolerance: {tol:g} px. Path pool full {totals['path_overflows']} times; untracked bullets "
+        f"{totals['untracked']}; effect groups that didn't fit {totals['group_overflow']}.")
+
     out("\n== Problems ==")
     problems = 0
+
+    def problem(text):
+        nonlocal problems
+        problems += 1
+        out("  " + text)
+
     for key, m in merged.items():
-        for (mask, horizon), p in sorted(m["paths"].items()):
-            if p[2] > 0.5 and horizon in (1, 30):
-                problems += 1
-                out(f"  path: {m['label']} (#{key[1]}), effects {hex(mask)}"
-                    f"{' (unmodelled ' + hex(mask & ~MODELLED) + ')' if mask & ~MODELLED else ''}, {horizon} frames "
-                    f"ahead: {p[3]} of {p[0]} off by more than 0.5 px, mean {p[1] / max(p[0], 1):.2f}, max {p[2]:.2f}")
+        name = f"{m['label']} (#{key[1]})"
+        bad = [(t + 1, row) for t, row in enumerate(m["paths"]) if row[1]]
+        if bad:
+            worst_t, worst_row = max(bad, key=lambda tr: tr[1][3])
+            problem(f"path: {name}: off by more than {tol:g} px from {bad[0][0]} frames ahead; "
+                    f"at {worst_t} ahead {worst_row[1]} of {worst_row[0]}, max {worst_row[3]:.3f}")
+            for (mask, horizon), p in sorted(m["groups"].items()):
+                if p[3] and horizon in (1, 30):
+                    out(f"      effects {hex(mask)}"
+                        f"{' (unmodelled ' + hex(mask & ~MODELLED) + ')' if mask & ~MODELLED else ''}, {horizon} ahead: "
+                        f"{p[3]} of {p[0]} over, mean {p[1] / max(p[0], 1):.3f}, max {p[2]:.3f}")
+        n, over, mx, box = m["radius"]
+        if over:
+            problem(f"hitbox radius: {name}: {over} of {n} checks off by more than {tol:g}, max {mx:.3f}")
+        if box:
+            problem(f"hitbox radius: {name}: {box} checks of box bullets, which have no rule here")
+        n, more, less = m["timing"]
+        if more or less:
+            problem(f"test timing: {name}: of {n} checks, the game tested more often than predicted in {more}, "
+                    f"less often in {less}")
+        after, before = m["tested"]
+        if before:
+            problem(f"test order: {name}: tested before its move {before} times (after {after})")
+        gone, hit, checks, unpredicted, alive_checks, alive_unpredicted, most = m["gone"]
+        if unpredicted:
+            kinds = {GONE_NAMES[k]: v for k, v in enumerate(m["gone_kinds"]) if v}
+            problem(f"removal: {name}: {gone} bullets gone ({hit} after a hit; became {kinds}; up to {most} "
+                    f"in one frame); {unpredicted} of {checks} earlier predictions said still there")
+        if alive_unpredicted:
+            problem(f"removal: {name}: {alive_unpredicted} of {alive_checks} checks found a bullet predicted gone")
         for k in range(4):
             tests, both, game_only, ours_only = m["hits"][k]
             if game_only or ours_only:
-                problems += 1
-                out(f"  hits: {m['label']} (#{key[1]}), {KIND_NAMES[k]} bullets: {tests} tests, both hit {both}, "
-                    f"only the game {game_only}, only the look-ahead {ours_only}")
-        for k, (n, total, mx, over) in enumerate(m["move"]):
-            if over:
-                problems += 1
-                out(f"  player movement: {m['label']} (#{key[1]}), {horizons[k]} frames ahead: {over} of {n} "
-                    f"off by more than 0.5 px, mean {total / max(n, 1):.2f}, max {mx:.2f}")
+                problem(f"hits: {name}, {KIND_NAMES[k]} bullets: {tests} tests, both hit {both}, only the game "
+                        f"{game_only}, only the look-ahead {ours_only} ({m['borderline']} within {tol:g} px of touching, "
+                        f"all shapes)")
+        bad = [(t + 1, row) for t, row in enumerate(m["move"]) if row[1]]
+        if bad:
+            worst_t, worst_row = max(bad, key=lambda tr: tr[1][3])
+            problem(f"player movement: {name}: off by more than {tol:g} px from {bad[0][0]} frames ahead; "
+                    f"at {worst_t} ahead {worst_row[1]} of {worst_row[0]}, max {worst_row[3]:.3f}")
         if m["nonfinite"]:
-            problems += 1
-            out(f"  non-finite path errors: {m['label']} (#{key[1]}): {m['nonfinite']}")
+            problem(f"non-finite path errors: {name}: {m['nonfinite']}")
         if m["grown"]:
-            problems += 1
-            out(f"  player hitbox grown: {m['label']} (#{key[1]}) for {m['grown']} frames, factor up to {m['grow_max']:.3f}")
+            problem(f"player hitbox grown: {name} for {m['grown']} frames, factor up to {m['grow_max']:.3f}")
+    for k, text in (("path_overflows", "path pool full"), ("group_overflow", "effect groups that didn't fit"),
+                    ("untracked", "untracked bullets")):
+        if totals[k]:
+            problem(f"{text}: {totals[k]}")
     if not problems:
         out("  none")
 
@@ -268,26 +347,48 @@ def report(args):
         hits = [f"{KIND_NAMES[k]} {m['hits'][k][0]} tests ({m['hits'][k][1]} hits)" for k in range(4) if m["hits"][k][0]]
         if hits:
             out(f"  hit tests: {'; '.join(hits)}; {m['excluded']} skipped (dialogue or player not in play)")
-        out(f"  player radius {sorted(m['radius'])}, box (width, height) {sorted(m['box'])}")
-        moves = [f"{horizons[k]} ahead n {n} max {mx:.2f}" for k, (n, _, mx, _) in enumerate(m["move"]) if n]
-        if moves:
-            out(f"  player movement: {'; '.join(moves)}")
+        out(f"  player radius {sorted(m['radius_player'])}, box (width, height) {sorted(m['box'])}")
+        out(f"  player steps (straight, diagonal, focused straight, focused diagonal; min-max) {sorted(m['steps'])}; "
+            f"speed factor {m['factor'][0]:g}-{m['factor'][1]:g} ({m['factor'][2]} frames not 1), push frames {m['push']}")
+        p30, p1 = m["paths"][29], m["paths"][0]
+        out(f"  paths: 1 ahead n {p1[0]} max {p1[3]:.3f}; 30 ahead n {p30[0]} max {p30[3]:.3f}; "
+            f"checks left out: {m['skips'][0]} predicted in an earlier attack, {m['skips'][1]} action changed")
+        out(f"  hitbox radius checks {m['radius'][0]} (max off {m['radius'][2]:.3f}); test timing checks {m['timing'][0]}; "
+            f"tested after the move {m['tested'][0]}, before {m['tested'][1]}")
+        gone = m["gone"]
+        kinds = {GONE_NAMES[k]: v for k, v in enumerate(m["gone_kinds"]) if v}
+        out(f"  bullets gone {gone[0]} ({gone[1]} after a hit; became {kinds}; up to {gone[6]} in one frame)")
+        mv = [(t + 1, row) for t, row in enumerate(m["move"]) if row[0]]
+        if mv:
+            out(f"  player movement: 1 ahead n {m['move'][0][0]} max {m['move'][0][3]:.3f}; "
+                f"30 ahead n {m['move'][29][0]} max {m['move'][29][3]:.3f}")
         if m["timer_resets"]:
             out(f"  bullets whose timer went back in place: {m['timer_resets']}")
-        for (mask, horizon), p in sorted(m["paths"].items()):
+        for (mask, horizon), p in sorted(m["groups"].items()):
             if horizon in (1, 8, 30):
                 out(f"  path {hex(mask):>12s} {horizon:2d} ahead: n {p[0]:8d}, mean {p[1] / max(p[0], 1):7.3f}, "
-                    f"max {p[2]:7.2f}, over 0.5 px {p[3]}")
+                    f"max {p[2]:7.2f}, over {tol:g} px {p[3]}")
 
-    out("\n== Worst 30-frame predictions (error, attack, effects, [error, frame, timer, state, effects, vx, vy, speed, angle]) ==")
+    out(f"\n== Worst 30-frame predictions (error, attack, effects, [error, frame, timer, state, effects, vx, vy, "
+        f"speed, angle]) ==")
     for w in sorted(worst, reverse=True)[:30]:
-        out(f"  {w[0]:.2f} {w[1]} {w[2]} {w[3]}")
+        out(f"  {w[0]:.3f} {w[1]} {w[2]} {w[3]}")
     out(f"\n== Hit disagreements ({len(hit_examples)} recorded, up to 200 per copy) ==")
     for e in hit_examples[:60]:
         out(f"  {e['label']} frame {e['frame']}: {KIND_NAMES[e['kind']]} flags {hex(e['flags'])} w {e['w']:g} h {e['h']:g} "
             f"scale {e['scale']:g}, effects {hex(e['effects'])}, game {e['game']} ours {e['ours']}, offset ({e['dx']:.2f}, {e['dy']:.2f}), "
             f"radius {e['radius']:.2f}, player radius {e['player_radius']:.2f}, player box {e['box']}, "
             f"grown {e['grown']} ({e['grow_factor']:.3f})")
+    out(f"\n== Bullets gone, not after a hit ({len(gone_examples)} recorded, up to 200 per copy) ==")
+    for e in gone_examples[:60]:
+        out(f"  {e['label']} frame {e['frame']}: became {GONE_NAMES[e['kind']]} (state {e['state']}, flags {hex(e['flags'])}), "
+            f"effects {hex(e['effects'])}, timer {e['timer']}, at ({e['x']:.1f}, {e['y']:.1f})")
+    out(f"\n== Test timing disagreements ({len(timing_examples)} recorded, up to 200 per copy) ==")
+    for e in timing_examples[:60]:
+        out(f"  {e['label']} frame {e['frame']}, predicted {e['back']} frames before: {e['predicted']} tests predicted, "
+            f"{e['actual']} by the game; when predicted state {e['state']} timer {e['timer']}; now effects "
+            f"{hex(e['effects'])} flags {hex(e['flags'])} at ({e['x']:.1f}, {e['y']:.1f}); player state "
+            f"{e['player_state']}, dialogue {e['dialogue']}")
     text = "\n".join(lines) + "\n"
     (folder / "report.txt").write_text(text)
     print(text)

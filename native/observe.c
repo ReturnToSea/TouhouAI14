@@ -38,7 +38,7 @@
 // States 3 (hit the player) and 4 (fading out) are never tested (th14-map.md, "Bullets").
 #define SPAWN_STATE 2
 #define SPAWN_FRAMES 15
-#define SPAWN_HARMLESS 8
+#define SPAWN_HARMLESS 8 // the timer must already be 8 at the start of an update for a test in it
 #define NEAR_ALL_STATES 0x80000000 // read_bullets for the death log only: keep bullets in every state
 // Movement effects (+0xc04), applied each frame in state 1 before the move (0x416883):
 // 0x1 (0x419490): for 17 frames, speed = base + 5 - count * 5 / 16 along the angle: a burst that
@@ -94,10 +94,18 @@
 #define MAX_BULLETS 2048
 #define MAX_LIST 5000
 #define POS_SCALE (1.0f / 200.0f)
-#define SPEED_FAST 4.5f // measured, see docs/log.md
+#define SPEED_FAST 4.5f // straight, per frame; diagonals are slightly shorter (STEP below)
 #define SPEED_FOCUSED 2.0f
-// Where the player can go. Assumed from the play area (x -192 to 192, y 0 to 448) and the
-// positions seen so far; to check by moving into each edge.
+// The player's position is a whole number of 1/128 px steps (+0x5ec, +0x5f0), moved each frame by a
+// whole number of steps per axis (0x44d5f2): 576 straight and 407 diagonal at full speed, 256 and
+// 181 focused (+0x5f4, +0x5fc, +0x5f8, +0x600; the same in all six stages, measured by the audit,
+// with the speed factor +0xd6dc always 1). So a diagonal is 3.1796875 px per axis, not 4.5 / sqrt 2.
+#define STEP_FAST (576.0f / 128.0f)
+#define STEP_FAST_DIAGONAL (407.0f / 128.0f)
+#define STEP_FOCUSED (256.0f / 128.0f)
+#define STEP_FOCUSED_DIAGONAL (181.0f / 128.0f)
+// Where the player can go: the game clamps the step position to -0x5c00..0x5c00 and 0x1000..0xd800
+// (0x44d7a8), which is these, exactly.
 #define AREA_LEFT -184.0f
 #define AREA_RIGHT 184.0f
 #define AREA_TOP 32.0f
@@ -124,7 +132,7 @@ static void enemy_velocity(BYTE *e, float *vx, float *vy)
 
 typedef struct {
     float x, y, vx, vy, radius, key;
-    int harmless; // frames before the game tests it against the player, else 0
+    int harmless; // spawning: the first frame ahead in which the game tests it against the player, else 0
     int path;     // index into g_path_* when it doesn't fly straight, else -1
     BYTE *ptr;    // the game's bullet, for the death log
 } Bullet;
@@ -139,6 +147,7 @@ static float g_path_reach[MAX_PATHS]; // the farthest it gets from where it is n
 static int g_path_mid_t[MAX_PATHS];
 static float g_path_mid_x[MAX_PATHS], g_path_mid_y[MAX_PATHS];
 static int g_path_count = 0;
+static unsigned long g_path_overflows = 0; // bullets left flying straight: the pool was full
 
 // Where a bullet will be t frames from now, relative to where it is now.
 static __forceinline void bullet_offset(const Bullet *b, float t, float *dx, float *dy)
@@ -181,7 +190,10 @@ static int bullet_path(BYTE *b, SHORT state)
     int burst = burst_count < 17;
     int turn = turn_count < turn_limit;
     if (!spawning && !burst && !turn) return -1;
-    if (g_path_count >= MAX_PATHS) return -1;
+    if (g_path_count >= MAX_PATHS) {
+        g_path_overflows++;
+        return -1;
+    }
     int i = g_path_count++;
     const float *v = (const float *)(b + BULLET_DATA);
     float vx = v[3], vy = v[4], x = 0.0f, y = 0.0f;
@@ -352,7 +364,10 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags)
             if (!(flags & OBS_LEGACY)) {
                 if (state == SPAWN_STATE) {
                     long timer = READ_INT(b + BULLET_TIMER);
-                    o->harmless = timer < SPAWN_HARMLESS ? (int)(SPAWN_HARMLESS - timer) : 0;
+                    // Tested in an update only if its timer was already 8 at the start of it (the timer
+                    // goes up after the test): t frames ahead the timer is timer + t - 1 at the start
+                    // of that update, so the first test is 9 - timer frames ahead (checked by the audit).
+                    o->harmless = timer < SPAWN_HARMLESS ? (int)(SPAWN_HARMLESS + 1 - timer) : 0;
                 }
                 o->path = bullet_path(b, state);
             }
@@ -425,17 +440,21 @@ static float segment_distance(const Segment *s, float px, float py)
 // Where the player would be t frames from now holding action a (0 still, then up, down, left,
 // right, up-left, up-right, down-left, down-right; 9 to 17 the same focused), kept inside the area
 // it can move in, as an offset from where it is now.
-static const float DIR[9][2] = {{0, 0},           {0, -1},          {0, 1},
-                                {-1, 0},          {1, 0},           {-0.70710678f, -0.70710678f},
-                                {0.70710678f, -0.70710678f},        {-0.70710678f, 0.70710678f},
-                                {0.70710678f, 0.70710678f}};
+// Per frame and axis, in pixels: [focused][action % 9]. All are whole 1/128 steps, so every sum
+// below is exact in floats.
+static const float DIR[2][9][2] = {
+    {{0, 0}, {0, -STEP_FAST}, {0, STEP_FAST}, {-STEP_FAST, 0}, {STEP_FAST, 0},
+     {-STEP_FAST_DIAGONAL, -STEP_FAST_DIAGONAL}, {STEP_FAST_DIAGONAL, -STEP_FAST_DIAGONAL},
+     {-STEP_FAST_DIAGONAL, STEP_FAST_DIAGONAL}, {STEP_FAST_DIAGONAL, STEP_FAST_DIAGONAL}},
+    {{0, 0}, {0, -STEP_FOCUSED}, {0, STEP_FOCUSED}, {-STEP_FOCUSED, 0}, {STEP_FOCUSED, 0},
+     {-STEP_FOCUSED_DIAGONAL, -STEP_FOCUSED_DIAGONAL}, {STEP_FOCUSED_DIAGONAL, -STEP_FOCUSED_DIAGONAL},
+     {-STEP_FOCUSED_DIAGONAL, STEP_FOCUSED_DIAGONAL}, {STEP_FOCUSED_DIAGONAL, STEP_FOCUSED_DIAGONAL}}};
 
 static __forceinline void player_offset(int a, float px, float py, int t, float *dx, float *dy)
 {
-    float speed = a >= 9 ? SPEED_FOCUSED : SPEED_FAST;
-    const float *d = DIR[a % 9];
-    *dx = clamp(px + d[0] * speed * t, AREA_LEFT, AREA_RIGHT) - px;
-    *dy = clamp(py + d[1] * speed * t, AREA_TOP, AREA_BOTTOM) - py;
+    const float *d = DIR[a >= 9][a % 9];
+    *dx = clamp(px + d[0] * (float)t, AREA_LEFT, AREA_RIGHT) - px;
+    *dy = clamp(py + d[1] * (float)t, AREA_TOP, AREA_BOTTOM) - py;
 }
 
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
@@ -890,12 +909,13 @@ int observe_near(int bullet_count, unsigned flags, NearObject *out, int max)
     return kept;
 }
 
-// For the look-ahead audit (audit.c): the look-ahead's own prediction for one bullet, as offsets
-// from where it is now for frames 0 to OBS_LOOKAHEAD_FRAMES, using bullet_path and bullet_offset
-// exactly as observe_build does. Borrows the top of the path pool and gives it back, so a frame's
+// For the look-ahead audit (audit.c): the look-ahead's own prediction for one bullet, frames 0 to
+// OBS_LOOKAHEAD_FRAMES ahead, using bullet_path, bullet_offset and the spawn rules exactly as
+// build_lookahead does. Borrows the top of the path pool and gives it back, so a frame's
 // observation is left as it was. Returns 0 when the bullet isn't in a state the look-ahead uses.
-int observe_audit_path(BYTE *b, float *dx, float *dy)
+int observe_audit_path(BYTE *b, int action, ObsAuditPath *p)
 {
+    (void)action; // nothing in the look-ahead depends on the action yet
     SHORT state = READ_SHORT(b + BULLET_STATE);
     if (state != 1 && state != SPAWN_STATE) return 0;
     int saved = g_path_count;
@@ -904,12 +924,28 @@ int observe_audit_path(BYTE *b, float *dx, float *dy)
     memset(&o, 0, sizeof(o));
     o.vx = v[3];
     o.vy = v[4];
-    o.path = bullet_path(b, state);
-    for (int t = 0; t <= OBS_LOOKAHEAD_FRAMES; t++) {
-        bullet_offset(&o, (float)t, &dx[t], &dy[t]);
+    if (state == SPAWN_STATE) {
+        long timer = READ_INT(b + BULLET_TIMER);
+        o.harmless = timer < SPAWN_HARMLESS ? (int)(SPAWN_HARMLESS + 1 - timer) : 0; // as read_bullets
     }
+    o.path = bullet_path(b, state);
+    int start = o.harmless > 1 ? o.harmless : 1; // as build_lookahead
+    int mid_t = o.path >= 0 ? g_path_mid_t[o.path] : 0;
+    float radius = bullet_radius(b);
+    for (int t = 0; t <= OBS_LOOKAHEAD_FRAMES; t++) {
+        bullet_offset(&o, (float)t, &p->dx[t], &p->dy[t]);
+        p->radius[t] = radius;
+        p->tests[t] = (unsigned char)(t == 0 ? 0 : (t >= start) + (t == mid_t));
+        p->alive[t] = 1;
+    }
+    p->aimed = 0;
     g_path_count = saved;
     return 1;
+}
+
+unsigned long observe_path_overflows(void)
+{
+    return g_path_overflows;
 }
 
 // For the audit: whether the look-ahead counts this bullet as touching the player when its centre

@@ -814,6 +814,15 @@ static void episode_tick(long game_frame, int decided, unsigned long action)
     }
     log_line("episode %ld: section %d ended at game frame %ld after %ld frames, reason %d, return %.3f",
              g_episode_index, g_episode_section, game_frame, g_episode_frames, end, g_episode_return);
+    {
+        // Bullets the look-ahead had to leave flying straight because its path pool was full.
+        static unsigned long logged_overflows = 0;
+        unsigned long overflows = observe_path_overflows();
+        if (overflows != logged_overflows) {
+            log_line("look-ahead: path pool full for %lu bullets in all so far", overflows);
+            logged_overflows = overflows;
+        }
+    }
     if (g_rewards_file) fflush(g_rewards_file);
     g_shared->ai_last_end = (unsigned long)end;
     g_shared->ai_last_return = (long)(g_episode_return * 1000.0);

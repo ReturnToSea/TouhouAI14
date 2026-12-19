@@ -53,9 +53,19 @@ void observe_reset(void);
 int observe_near(int bullet_count, unsigned flags, NearObject *out, int max);
 
 // For the look-ahead audit (audit.c), reading only. observe_audit_path gives the look-ahead's
-// predicted offsets of a bullet for frames 0 to OBS_LOOKAHEAD_FRAMES (0 if it isn't in state 1 or
-// 2); observe_audit_touch whether the look-ahead counts it as touching at offset (dx, dy).
-int observe_audit_path(unsigned char *bullet, float *dx, float *dy);
+// prediction for one bullet, frames 0 to OBS_LOOKAHEAD_FRAMES ahead, with the player holding
+// `action` (see observe_audit_player): returns 0 if the bullet isn't in state 1 or 2.
+// observe_audit_touch: whether the look-ahead counts it as touching at offset (dx, dy).
+typedef struct {
+    float dx[OBS_LOOKAHEAD_FRAMES + 1], dy[OBS_LOOKAHEAD_FRAMES + 1]; // offsets from where it is now
+    float radius[OBS_LOOKAHEAD_FRAMES + 1];         // its hitbox radius, as the game's test uses it
+    unsigned char tests[OBS_LOOKAHEAD_FRAMES + 1];  // times the game tests it against the player in frame t
+    unsigned char alive[OBS_LOOKAHEAD_FRAMES + 1];  // 1 while it still exists and can hit
+    int aimed;                                      // 1 if the path depends on the action held
+} ObsAuditPath;
+int observe_audit_path(unsigned char *bullet, int action, ObsAuditPath *path);
+// Times a bullet that needed a path was left flying straight because the path pool was full.
+unsigned long observe_path_overflows(void);
 int observe_audit_touch(unsigned char *bullet, float dx, float dy, float *radius, float *player_radius);
 // observe_audit_player: where the look-ahead puts the player after t frames of action a (0 still,
 // 1-8 up, down, left, right, up-left, up-right, down-left, down-right; +9 focused), as an offset.

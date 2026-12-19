@@ -109,11 +109,11 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
     - [ ] 9. Turning (`0x8`) bullets slightly wrong in the Stage 4 boss: mean 1.1 px, max 8.9 px (done with block A)
     - [ ] 10. The player's hitbox grows in Stage 6's fourth boss spell card only (572 hits the look-ahead missed). Decoded: radius × `+0x18308` × 3.6 while `+0x182d4` bit `0x10` is set
     - [ ] 11. A few bullets jump with no effect flag in the Stage 3 boss (75 of 656,190 checks): probably the enemy script moving them directly. Investigate; may not be predictable
-    - [ ] 12. Player movement off at the starts of stages 2 and 5 (2.5 px a frame less than predicted), and one 338 px jump in Stage 6. Cause unknown; investigate
+    - [ ] 12. Player movement off at the starts of stages 2 and 5 (2.5 px a frame less than predicted), and one 338 px jump in Stage 6. Cause unknown; investigate. **Partly done 2026-12-19:** diagonals now use the game's exact 1/128 px steps (was 0.097 px off at 30 frames), walls confirmed; left: position jumps in stages 2, 3 and 6
   - **C. Not checked by the audit yet** (add to the audit, then fix what it finds):
     - [ ] 13. Laser hits: two laser types in stages 2, 4 and 6; the look-ahead treats lasers as solid lines the whole time, ignoring any harmless warning phase
     - [ ] 14. Enemy-body contact: the look-ahead treats enemies as moving circles, never checked against the game
-    - [ ] 15. Hit timing: "harmless until timer 8" and the double test when spawning ends, against the frames the game actually tests
+    - [ ] 15. Hit timing: "harmless until timer 8" and the double test when spawning ends, against the frames the game actually tests. **Partly done 2026-12-19:** the audit now counts the game's tests per frame; first test fixed to 9 − timer; exact in stages 1, 2 and 5, the rest comes from queue steps
   - **D. Tiny:**
     - [ ] 16. `bullet_radius` scales round bullets even without flag `0x40`, which the game doesn't. No bullet in the main game triggers it
   - **E. Training settles on a good network** (added 2026-12-19). Two independent reviews of run 5 against run 4 found the fixes didn't lower the score: run 4's update 14,500 (97%) was a peak, and run 4 itself fell back to about 93% within 500 updates on the old code. Every run drifts between about 86% and 97% from checkpoint to checkpoint, because the learning rate and exploration never drop. Decide the details one at a time before coding; build while the look-ahead work runs; tested by the from-scratch run, with a short trial first

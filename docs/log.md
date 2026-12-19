@@ -4,6 +4,29 @@ Newest first.
 
 ## 2026-12-19
 
+### Audit upgraded; player movement and first hit test made exact
+
+**Audit upgrade** (first step of the look-ahead fixes, from the second review): every frame 1 to 30
+ahead is checked (not only 1, 2, 4, 8, 16, 30), with a 0.01 px tolerance; also the predicted hitbox
+radius, the number of hit tests the game makes in each frame and whether it tests after the move,
+bullets disappearing against what was predicted, predictions made in an earlier attack left out,
+path-pool overflows (also in the hook log), and the player's step sizes and speed factor. The
+wandering now also presses into walls and corners and stands still. Built in `native/build-audit2`.
+Whole game, 3 copies, about 242,000 frames each, 3 minutes. Details in `notes/audit.md`.
+
+**Found and fixed in the look-ahead:**
+- Player diagonals: the game moves the player in whole 1/128 px steps, 407 per axis on a fast
+  diagonal (3.1797 px) and 181 focused, not 4.5 / sqrt 2. The look-ahead was up to 0.097 px off at
+  30 frames; now 0.000 px everywhere except item 12's position jumps (stages 2, 3, 6). The walls
+  (x -184 to 184, y 32 to 432) are confirmed from the code.
+- A spawning bullet's first hit test is 9 − timer frames ahead, not 8 − timer (the game checks the
+  timer before increasing it). Test timing now exact in stages 1, 2 and 5.
+
+**Still open, as expected:** paths for the unmodelled queue effects, removal (never predicted yet),
+Stage 6's growing bullets (13.4 million radius checks off) and grown player hitbox (709 hits),
+test timing in stages 3, 4 and 6 (queue steps), position jumps (item 12). Every one of about 133
+million other game hit tests agreed with the look-ahead.
+
 ### Run 5 wasn't worse than run 4: training never settles
 
 **Run 5 continued** (`stage1-run5b-train`, from run 5's update 16,500, build-fix) was stopped at
