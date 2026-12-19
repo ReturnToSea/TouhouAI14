@@ -66,6 +66,10 @@ typedef struct {
 int observe_audit_path(unsigned char *bullet, int action, ObsAuditPath *path);
 // Times a bullet that needed a path was left flying straight because the path pool was full.
 unsigned long observe_path_overflows(void);
+// Paths of aimed bullets that got the standing-still path for every move (pool full), paths cut short
+// by something the copy of the bullet update doesn't do, and paths whose sprite size is a guess after
+// a type change; all counted since the game started.
+void observe_path_counts(unsigned long *aim_overflows, unsigned long *unmodelled, unsigned long *sprite_guesses);
 int observe_audit_touch(unsigned char *bullet, float dx, float dy, float *radius, float *player_radius);
 // observe_audit_player: where the look-ahead puts the player after t frames of action a (0 still,
 // 1-8 up, down, left, right, up-left, up-right, down-left, down-right; +9 focused), as an offset.

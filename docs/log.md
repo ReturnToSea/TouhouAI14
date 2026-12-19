@@ -4,6 +4,35 @@ Newest first.
 
 ## 2026-12-19
 
+### C copy of the bullet rules in the look-ahead; the bullet animation decides spawns and sprites
+
+Step 4 (in progress). `native/observe.c` now runs a copy of the game's bullet update (the same rules
+as `tools/train/bullet_rules.py`) for every bullet that isn't flying straight. It gives a place, a
+hitbox size, a hit-test count and removal for each frame ahead, with a path per move for aimed
+bullets. Whole-game audit (3 copies, `audit-v3-full3`): bullet paths, hitbox sizes and test timing
+**exact in stages 1, 2 and 4** (paths), and hitbox sizes exact everywhere. Fixed in the audit itself:
+bullets are told apart by their age (`+0x13d8`), not their timer; bullet clears (state 4) are left
+out; once a bullet is predicted gone it isn't compared further.
+
+What's left came from two causes, both found from the code:
+- **The bullet's animation script** (animation player at bullet `+0x28`, the game's interpreter
+  `0x46fe50`) decides when a spawn ends (the bullet flies once the script sets its variable `I0`
+  at `+0x4d4`; interrupt labels 7/8/9 give spawns of 8, 15 or 25 frames), its sprite (used by the
+  off-screen test and wrapping), and restarts after a type change (interrupt 2 if the colour has bit
+  `0x8000`) or a respawn (interrupt `7 + entry int0`). Bullet scripts use 18 instruction types; a
+  Python copy of the interpreter for those, checked on a new recording (`record7`, with the scripts
+  and sprite tables dumped to `runs/`): **772,633 checks, spawn ends 0 wrong, sprite sizes 0 wrong,
+  removals 0 wrong** (before: 608 sprite sizes and 5 removals wrong). Not yet in C.
+- **A Stage 6 spell where bullets react to the player:** special enemy-script function 4
+  (`0x42cb00`, table `0x4d4cf0`) moves a bullet with `+0xbe8` = 1 to queue entry 5 when the player
+  comes within the enemy's `+0x29c`, and one with `+0xbe8` = 2 to entry 14 when the player is
+  beyond `+0x2a0`, clearing its effects. This is all 396 remaining errors in the recording (up to
+  31 px). Not modelled yet: needs the radii and where in the frame enemy scripts run (enemies update
+  at priority `0x15`, after the player `0x12` and before bullets `0x17`, from the manager table:
+  to be confirmed).
+- Not yet investigated: Stage 5 "tested before its move" (~7,500), the final boss's post-defeat
+  slowdown (doesn't matter for play), the grown player hitbox (item 10).
+
 ### Python copy of the bullet rules: exact on recorded bullets
 
 Step 3 of the look-ahead fixes. The audit can now record bullets (`audit.py run --record`): every 300

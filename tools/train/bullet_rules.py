@@ -30,6 +30,9 @@ TOL = 0.01
 STRIDE = 0x13F4
 SPRITE = 0x80
 HEAD = struct.Struct("<4s3i3fi")
+H = 30
+# native/observe.h ObsAuditPath: dx, dy, radius (31 floats each), tests, alive (31 bytes each), aimed
+LOOK = struct.Struct(f"<{H + 1}f{H + 1}f{H + 1}f{H + 1}B{H + 1}B2xi")
 ROW = struct.Struct("<7i10fI2fi")
 ROW_FIELDS = ("present", "state", "flags", "effects", "timer", "age", "queue_next",
               "x", "y", "z", "vx", "vy", "vz", "speed", "angle", "scale", "width", "sprite", "sprite_w", "sprite_h",
@@ -43,15 +46,19 @@ def read_record(path):
         tag, a, b, c, px, py, gs, act = HEAD.unpack_from(data, pos)
         pos += HEAD.size
         if tag == b"SNAP":
-            if pos + c * (4 + STRIDE + SPRITE) > len(data):
+            if pos + c * (4 + STRIDE + SPRITE + LOOK.size) > len(data):
                 break
             snap = {"stage": a, "frame": b, "player": [(px, py)], "speed": [gs], "action": [act], "bullets": [],
                     "rows": []}
             for _ in range(c):
                 ptr = struct.unpack_from("<I", data, pos)[0]
+                v = LOOK.unpack_from(data, pos + 4 + STRIDE + SPRITE)
+                n = H + 1
+                look = {"dx": v[0:n], "dy": v[n:2 * n], "radius": v[2 * n:3 * n], "tests": v[3 * n:4 * n],
+                        "alive": v[4 * n:5 * n], "aimed": v[5 * n]}
                 snap["bullets"].append({"ptr": ptr, "raw": data[pos + 4:pos + 4 + STRIDE],
-                                        "sprite": data[pos + 4 + STRIDE:pos + 4 + STRIDE + SPRITE]})
-                pos += 4 + STRIDE + SPRITE
+                                        "sprite": data[pos + 4 + STRIDE:pos + 4 + STRIDE + SPRITE], "look": look})
+                pos += 4 + STRIDE + SPRITE + LOOK.size
             out.append(snap)
         elif tag == b"FRAM":
             if pos + c * ROW.size > len(data):
@@ -115,8 +122,173 @@ class Timer:
         self.cur = int(self.f)
 
 
+# --- the bullet's animation (the game's interpreter 0x46fe50, the instructions bullet scripts use) ---
+
+ANM_TYPE_TABLE = 0x4D1E90
+# Instructions that only change how the bullet is drawn: they never move the script, its clock, its
+# sprite or its variables (read from their handlers). Types 0 and 5 (a label) do nothing at all.
+ANM_DRAW_ONLY = {0, 5, 302, 303, 304, 401, 402, 403, 409, 412, 415, 424, 436}
+
+
+class AnmData:
+    """The game's animation data the recorded bullets use (<record>.anm, written by native/audit.c)."""
+
+    def __init__(self, path):
+        d = open(path, "rb").read()
+        self.scripts, self.sprites, self.script_tables, self.types = {}, {}, {}, b""
+        pos = 0
+        while pos + 16 <= len(d):
+            tag, a, b, n = d[pos:pos + 4], *struct.unpack_from("<3I", d, pos + 4)
+            body = d[pos + 16:pos + 16 + n]
+            pos += 16 + n
+            if tag == b"SCRP":
+                self.scripts[a] = body
+            elif tag == b"SPRT":
+                self.sprites[a] = body
+            elif tag == b"SCPT":
+                self.script_tables[a] = struct.unpack(f"<{n // 4}I", body)
+            elif tag == b"TYPE":
+                self.types = body
+
+    def type_int(self, addr):
+        return struct.unpack_from("<i", self.types, addr - ANM_TYPE_TABLE)[0]
+
+    def sprite_size(self, file, index):
+        table = self.sprites.get(file)
+        if table is None or (index + 1) * 0x48 > len(table):
+            raise Unmodelled("sprite not in the dump")
+        return tuple(F(v) for v in struct.unpack_from("<2f", table, index * 0x48 + 0x34))
+
+    def ins(self, ip):
+        for start, body in self.scripts.items():
+            if start <= ip < start + len(body):
+                off = ip - start
+                t, size, time, mask = struct.unpack_from("<hHhH", body, off)
+                return t, size, time, mask, body[off + 8:off + size]
+        raise Unmodelled("script not in the dump")
+
+
+class Anm:
+    """A bullet's animation player (bullet +0x28, 0x5cc bytes): what it decides for the bullet is its
+    sprite (the size the off-screen test and wrapping use), when its spawn ends (I0 at +0x4ac, which the
+    script sets) and whether the script ends (which deletes the bullet)."""
+
+    def __init__(self, data, raw, base=0x28):
+        self.data = data
+        u = lambda o: struct.unpack_from("<I", raw, base + o)[0]
+        i = lambda o: struct.unpack_from("<i", raw, base + o)[0]
+        self.ip, self.start, self.file = u(0x28), u(0x38), u(0x30)
+        self.sprite = struct.unpack_from("<H", raw, base + 0x34)[0]
+        self.flags18, self.flags1c = u(0x18), u(0x1C)
+        self.cur, self.clock = i(0x54C), F(struct.unpack_from("<f", raw, base + 0x550)[0])
+        self.ivars = [i(0x4AC + 4 * k) for k in range(4)]
+        self.interrupt = i(0x4A0)
+        self.cb_sprite = u(0x5AC)
+        self.cb_interrupt = u(0x5C4)
+        for off, what in ((0x5B8, "a callback before its step"), (0x5A8, "a callback after its step"),
+                          (0x594, "a slowdown object")):
+            if u(off):
+                raise Unmodelled(f"animation with {what}")
+        if struct.unpack_from("<f", raw, base + 0x598)[0] > 0:
+            raise Unmodelled("animation with a slowdown")
+        if self.cb_sprite not in (0, 0x41BB70):
+            raise Unmodelled("animation with another sprite callback")
+
+    def load(self, script_number):
+        """A type change (0x4186ae): the player is cleared (0x40cc90), the bullet's sprite callback set
+        again, the type's script loaded at clock 0 (0x46f520) and stepped once straight away."""
+        table = self.data.script_tables.get(self.file)
+        if table is None or script_number >= len(table):
+            raise Unmodelled("script table not in the dump")
+        self.ip = self.start = table[script_number]
+        self.flags18 = self.flags1c = 0
+        self.ivars = [0, 0, 0, 0]
+        self.interrupt = 0
+        self.sprite = 0
+        self.cb_sprite = 0x41BB70
+        self.cb_interrupt = 0
+        self.cur, self.clock = 0, F(0.0)
+
+    def int_var(self, n):
+        if 10000 <= n <= 10003:
+            return n - 10000
+        raise Unmodelled(f"animation variable {n}")
+
+    def step(self, bullet_type, bullet_color):
+        """One step (0x46fe50). Returns 1 if the script ended (the bullet is deleted)."""
+        if not self.ip or self.flags18 & 0x100000:
+            return 0
+        if self.interrupt:
+            # Jump to the label for it (type 5 with that number), or one numbered -1 (0x46ffe1).
+            found = fallback = None
+            ip = self.start
+            while True:
+                t, size, time, mask, args = self.data.ins(ip)
+                if t == -1:
+                    break
+                if t == 5:
+                    n = struct.unpack_from("<i", args, 0)[0]
+                    if n == self.interrupt:
+                        found = ip
+                        break
+                    if n == -1:
+                        fallback = ip
+                ip += size
+            self.flags18 &= ~0x4000
+            self.interrupt = 0
+            target = found if found is not None else fallback
+            if target is None:
+                raise Unmodelled("animation interrupt with no label")
+            t, size, time, mask, args = self.data.ins(target)
+            self.cur, self.clock = time, F(float(time))
+            self.ip = target + size
+            self.flags18 |= 1
+        while True:
+            t, size, time, mask, args = self.data.ins(self.ip)
+            if time > self.cur:
+                break
+            a = struct.unpack_from(f"<{len(args) // 4}i", args) if len(args) >= 4 else ()
+            if t in (-1, 1):
+                self.ip = 0
+                return 1
+            if t == 2:
+                self.ip = 0
+                return 0  # no clock step
+            if t in (3, 4):
+                # Waits here for an interrupt: the clock is wound back one step and stepped again below.
+                self.flags18 |= 0x4000
+                self.cur, self.clock = self.cur - 1, F(self.clock - F(1.0))
+                break
+            if t == 100:
+                value = self.ivars[self.int_var(a[1])] if mask & 2 else a[1]
+                if mask & 1:
+                    self.ivars[self.int_var(a[0])] = value
+            elif t == 200:
+                self.cur, self.clock = a[1], F(float(a[1]))
+                self.ip = self.start + a[0]
+                continue
+            elif t == 300:
+                n = self.ivars[self.int_var(a[0])] if mask & 1 else a[0]
+                if self.cb_sprite:
+                    # The bullet's callback (0x41bb70): a sprite by type and colour, unless the type has none.
+                    row = ANM_TYPE_TABLE + 4 + bullet_type * 0x114
+                    if self.data.type_int(row) >= 0:
+                        n = self.data.type_int(ANM_TYPE_TABLE + 4 + 4 * (bullet_type * 0x45 + n + bullet_color * 4))
+                if n < 0:
+                    raise Unmodelled("animation's default sprite")
+                self.sprite = n
+            elif t not in ANM_DRAW_ONLY:
+                raise Unmodelled(f"animation instruction {t}")
+            self.ip += size
+        self.cur, self.clock = self.cur + 1, F(self.clock + F(1.0))
+        return 0
+
+    def size(self):
+        return self.data.sprite_size(self.file, self.sprite)
+
+
 class Bullet:
-    def __init__(self, raw, sprite):
+    def __init__(self, raw, sprite, anm=None):
         self.raw = raw
         i = lambda o: struct.unpack_from("<i", raw, o)[0]
         f = lambda o: F(struct.unpack_from("<f", raw, o)[0])
@@ -169,6 +341,8 @@ class Bullet:
         self.keep_mode = i(0x128C)
         self.gone = None  # why it was removed, once it is
         self.used = set()  # rules this bullet went through, for the report
+        self.btype, self.bcolor = struct.unpack_from("<2h", raw, 0x13EC)
+        self.anm = Anm(anm, raw) if anm is not None else None
 
     # --- aiming and the queue (0x418140) ---
 
@@ -214,6 +388,11 @@ class Bullet:
                 self.y = F(self.y - F(self.vy * F(4.0)))
                 self.z = F(self.z - F(self.vz * F(4.0)))
                 self.respawned = True
+                if self.anm is not None:
+                    # 0x4113e0: its animation gets interrupt 7 + the entry's first int (the spawn labels).
+                    if self.anm.cb_interrupt:
+                        raise Unmodelled("animation with an interrupt callback")
+                    self.anm.interrupt = ei[0] + 7
             elif kind == 0x4:
                 self.effects |= 0x4
                 self.acc_speed = ef[0]
@@ -255,8 +434,15 @@ class Bullet:
                     self.hit_keep = ei[0]
                 if kind == 0x200:
                     self.used.add("type change")  # hitbox and sprite change; position unaffected
-                    if not ei[1] & 0x8000:
-                        pass
+                    self.btype, self.bcolor = ei[0] & 0xFFFF, ei[1] & 0x7FFF
+                    if self.anm is not None:
+                        self.anm.load(self.anm.data.type_int(ANM_TYPE_TABLE + self.btype * 0x114))
+                        if self.anm.step(self.btype, self.bcolor):
+                            raise Unmodelled("animation ended at a type change")
+                        if ei[1] & 0x8000:
+                            self.anm.interrupt = 2  # 0x41bd80: straight to its label 2
+                        # Its sprite changes now: this update's wrap and off-screen test use the new one.
+                        self.sprite_w, self.sprite_h = self.anm.size()
             elif kind == 0x100:
                 self.effects |= 0x100
                 self.keep.reset(ei[0])
@@ -402,10 +588,14 @@ class Bullet:
         return 0
 
     def do_keep(self):
+        """0x100 (0x41a830): counts down; with mode 0 the flag clears once the count is 0 or less."""
         self.keep.down()
         if self.keep_mode:
             raise Unmodelled("0x100 with a mode")
-        return 0  # not read past here: the flag's end isn't modelled yet
+        if self.keep.cur <= 0:
+            self.effects ^= 0x100
+            return 1
+        return 0
 
     # --- one frame (0x416700) ---
 
@@ -420,6 +610,7 @@ class Bullet:
             self.z = F(self.z + F(F(self.vz * F(1.0)) * F(0.5)))
             if not self.spawn_ends_now():
                 self.after_move()
+                self.animate()
                 return
             self.state = 1
             self.used.add("spawn ends")
@@ -474,11 +665,25 @@ class Bullet:
             self.y = F(self.y + F(self.vy * F(1.0)))
             self.z = F(self.z + F(self.vz * F(1.0)))
         self.after_move()
+        self.animate()
+
+    def animate(self):
+        """0x416d25: at the end of the update, unless frozen (0x200), the animation steps; its sprite is
+        the one the next update's off-screen test uses, and the end of its script deletes the bullet."""
+        if self.anm is None or self.gone or self.flags & 0x200:
+            return
+        if self.anm.step(self.btype, self.bcolor):
+            self.gone = "its animation ended"
+            return
+        self.sprite_w, self.sprite_h = self.anm.size()
 
     def spawn_ends_now(self):
-        """The game switches to flying when its sprite says so (+0x4d4), which this copy can't see.
-        Measured: a new bullet flies on the update that starts with its timer at 14; one sent back to
-        spawning by its queue (0x2) flies again on the very next update."""
+        """0x41686a: flying from this update once its animation has set I0 (+0x4d4), which the spawn part
+        of its script does at its end. Without the animation (no dump): measured, a new bullet flies on
+        the update that starts with its timer at 14; one sent back to spawning by its queue (0x2) flies
+        again on the very next update."""
+        if self.anm is not None:
+            return self.anm.ivars[0] != 0
         return getattr(self, "respawned", False) or self.timer + 1 >= 15
 
     def after_move(self):
@@ -531,9 +736,14 @@ def check(args):
     examples = []
     unmodelled = collections.Counter()
     per_key = collections.Counter()
+    anm = AnmData(args.record[:-len(".record")] + ".anm") if args.sprite == "anm" else None
     for s in snaps:
         for k, rb in enumerate(s["bullets"]):
-            b = Bullet(rb["raw"], rb["sprite"])
+            try:
+                b = Bullet(rb["raw"], rb["sprite"], anm)
+            except Unmodelled as e:
+                unmodelled[(s["stage"], str(e))] += 1
+                continue
             age0 = struct.unpack_from("<i", rb["raw"], 0x13D8)[0]
             if b.state not in (1, 2):
                 continue
@@ -545,7 +755,7 @@ def check(args):
                 if row["present"] and row["age"] == age0 + t and row["state"] == 3:
                     break  # hit the player: left out
                 aim_player = s["player"][t - 1] if args.aim_player == "now" else s["player"][t]
-                if args.sprite == "recorded" and t > 1:
+                if args.sprite == "recorded" and t > 1 and b.anm is None:
                     # The sprite is the game's animation, which this copy doesn't run: its size as the
                     # game had it at the end of the frame before (the off-screen test comes before the
                     # animation's step).
@@ -577,6 +787,15 @@ def check(args):
                     break
                 err = math.hypot(float(b.x) - row["x"], float(b.y) - row["y"])
                 stats[key]["checks"] += 1
+                if b.state != row["state"]:
+                    stats[key]["state wrong"] += 1
+                if b.anm is not None and (float(b.sprite_w), float(b.sprite_h)) != (row["sprite_w"], row["sprite_h"]):
+                    stats[key]["sprite wrong"] += 1
+                    if len(examples) < args.examples and per_key[(key, "sprite")] < 2:
+                        per_key[(key, "sprite")] += 1
+                        examples.append((s["stage"], s["frame"], k, t, f"sprite {float(b.sprite_w)}x{float(b.sprite_h)}"
+                                         f" (number {b.anm.sprite}), real {row['sprite_w']}x{row['sprite_h']}",
+                                         f"used {sorted(b.used - {'frame'})}"))
                 if abs(float(b.scale) - row["scale"]) > 1e-5 or bool(b.flags & 0x40) != bool(row["flags"] & 0x40):
                     stats[key]["scale wrong"] += 1
                 if err > TOL:
@@ -593,14 +812,80 @@ def check(args):
     print(f"{len(snaps)} recordings, {sum(len(s['bullets']) for s in snaps)} bullets; aim at the player "
           f"{args.aim_player}")
     print("\nby stage and the rules a bullet went through: checks, over 0.01 px, worst, removal right/wrong,"
-          " cleared by the game (left out), hitbox scale wrong")
+          " cleared by the game (left out), hitbox scale wrong, state wrong, sprite size wrong")
     for key in sorted(stats):
         c = stats[key]
         print(f"  stage {key[0]} {key[1][:90]:90s} {c['checks']:7d} {c['over']:6d} {worst[key]:9.4f}"
-              f"  {c['removal right']:5d}/{c['removal wrong']:<5d} {c['cleared']:5d} {c['scale wrong']:5d}")
+              f"  {c['removal right']:5d}/{c['removal wrong']:<5d} {c['cleared']:5d} {c['scale wrong']:5d}"
+              f" {c['state wrong']:5d} {c['sprite wrong']:5d}")
+    print("totals:", {k: sum(c[k] for c in stats.values()) for k in ("checks", "over", "removal right",
+                                                                     "removal wrong", "state wrong", "sprite wrong")})
     print("\nnot modelled (stage, what): bullets")
     for (st, what), n in sorted(unmodelled.items()):
         print(f"  stage {st}: {what}: {n}")
+    print("\nexamples (stage, recording frame, bullet, frames ahead, what):")
+    for e in examples:
+        print("  ", *e)
+
+
+def compare(args):
+    """The C look-ahead's own prediction (recorded with each bullet) against the game and this copy,
+    for the action held throughout: where C is off and this copy isn't, C has a bug."""
+    snaps = read_record(args.record)
+    stats = collections.defaultdict(collections.Counter)
+    examples = []
+    for s in snaps:
+        for k, rb in enumerate(s["bullets"]):
+            look = rb["look"]
+            b = Bullet(rb["raw"], rb["sprite"])
+            if b.state not in (1, 2):
+                continue
+            age0 = struct.unpack_from("<i", rb["raw"], 0x13D8)[0]
+            for t in range(1, len(s["rows"]) + 1):
+                if s["action"][t - 1] != s["action"][0] and look["aimed"]:
+                    break  # C predicted for the action held at the start
+                row = s["rows"][t - 1][k]
+                there = row["present"] and row["age"] == age0 + t
+                if there and row["state"] in (3, 4):
+                    break
+                if t > 1:
+                    prev = s["rows"][t - 2][k]
+                    b.sprite_w, b.sprite_h = F(prev["sprite_w"]), F(prev["sprite_h"])
+                try:
+                    if not b.gone:
+                        b.update(s["player"][t - 1], s["player"][t])
+                except Unmodelled:
+                    break
+                key = (s["stage"], ",".join(sorted(b.used - {"frame"})) or "plain")
+                c_alive = bool(look["alive"][t])
+                if not there or not c_alive or b.gone:
+                    stats[key]["removal C right" if c_alive == there else "removal C wrong"] += 1
+                    if c_alive != there and len(examples) < args.examples:
+                        examples.append((s["stage"], s["frame"], k, t, f"C alive {c_alive}, real there {there}, "
+                                         f"python gone {b.gone}; C ({look['dx'][t]:.2f},{look['dy'][t]:.2f}) "
+                                         f"python ({float(b.x) - struct.unpack_from('<f', rb['raw'], 0xBC0)[0]:.2f},"
+                                         f"{float(b.y) - struct.unpack_from('<f', rb['raw'], 0xBC4)[0]:.2f}) "
+                                         f"used {sorted(b.used - {'frame'})}"))
+                    break
+                x0, y0 = struct.unpack_from("<2f", rb["raw"], 0xBC0)
+                ce = math.hypot(look["dx"][t] - (row["x"] - x0), look["dy"][t] - (row["y"] - y0))
+                pe = math.hypot(float(b.x) - row["x"], float(b.y) - row["y"])
+                stats[key]["checks"] += 1
+                if ce > TOL:
+                    stats[key]["C over"] += 1
+                    if pe <= TOL and len(examples) < args.examples:
+                        examples.append((s["stage"], s["frame"], k, t, f"C off {ce:.3f}, python {pe:.4f}; used "
+                                         f"{sorted(b.used - {'frame'})}"))
+                if pe > TOL:
+                    stats[key]["python over"] += 1
+    print("stage, rules: checks, C over 0.01 px, python over, C removal right/wrong")
+    for key in sorted(stats):
+        c = stats[key]
+        if c["C over"] or c["removal C wrong"] or c["python over"]:
+            print(f"  stage {key[0]} {key[1][:90]:90s} {c['checks']:7d} {c['C over']:6d} {c['python over']:6d}"
+                  f"  {c['removal C right']}/{c['removal C wrong']}")
+    print("totals:", {k: sum(c[k] for c in stats.values()) for k in ("checks", "C over", "python over",
+                                                                     "removal C right", "removal C wrong")})
     print("\nexamples (stage, recording frame, bullet, frames ahead, what):")
     for e in examples:
         print("  ", *e)
@@ -646,16 +931,19 @@ def main():
     c.add_argument("--aim-player", choices=("now", "next"), default="next",
                    help="the player's place used for aiming during an update: recorded before it, or after")
     c.add_argument("--examples", type=int, default=40)
-    c.add_argument("--sprite", choices=("recorded", "first"), default="recorded",
+    c.add_argument("--sprite", choices=("recorded", "first", "anm"), default="recorded",
                    help="sprite size for wrap and off-screen removal: as the game had it each frame, or the one "
                         "at the start of the prediction throughout")
+    m = sub.add_parser("compare")
+    m.add_argument("--record", required=True)
+    m.add_argument("--examples", type=int, default=30)
     w = sub.add_parser("show")
     w.add_argument("--record", required=True)
     w.add_argument("--stage", type=int, required=True)
     w.add_argument("--frame", type=int, required=True)
     w.add_argument("--bullet", type=int, required=True)
     args = p.parse_args()
-    check(args) if args.command == "check" else show(args)
+    {"check": check, "compare": compare, "show": show}[args.command](args)
 
 
 if __name__ == "__main__":

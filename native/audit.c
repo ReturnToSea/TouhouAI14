@@ -69,6 +69,8 @@ static const DWORD HIT_CALLS[3] = {0x41685C, 0x416B05, 0x41715C};
 #define BULLET_EFFECTS 0xC04
 #define BULLET_STATE 0xC0E
 #define BULLET_SCALE 0x13BC
+#define PER_ATTACK_EXAMPLES 6
+#define BULLET_AGE 0x13D8
 #define BULLET_TIMER 0x13C4
 
 #define MANAGER_BOSS 0x5C
@@ -160,7 +162,8 @@ typedef struct {
     unsigned long tests[SHAPE_KINDS], both[SHAPE_KINDS], game_only[SHAPE_KINDS], ours_only[SHAPE_KINDS];
     unsigned long borderline;
     unsigned long excluded; // tests skipped: dialogue running or the player not in state 1
-    unsigned long timer_resets; // bullets whose timer went back in place (kept as the same bullet)
+    unsigned long timer_resets; // frames on which a bullet's timer went back (the same bullet, by its age)
+    int timing_examples, gone_examples; // examples kept from this attack (at most PER_ATTACK_EXAMPLES)
     unsigned long nonfinite;    // path checks with a non-finite error, left out
     // Paths at every frame ahead: checks, over TOL, sum, max.
     unsigned long path_n[H + 1], path_over[H + 1];
@@ -178,6 +181,7 @@ typedef struct {
     // checks of predictions made before it, and how many said it would still be there; and checks
     // of bullets still there that a prediction said would be gone.
     unsigned long gone, gone_hit, gone_kind[GONE_KINDS];
+    unsigned long cleared, cleared_checks; // cancelled by the game (state 4) when no prediction said so: left out
     unsigned long gone_checks, gone_unpredicted, alive_checks, alive_unpredicted;
     unsigned long max_gone_in_frame;
     // Checks left out: the prediction was made in an earlier attack, or depends on the action and
@@ -249,13 +253,15 @@ static int g_installed = 0;
 
 // Recorder (audit 2), for checking a copy of the bullet rules outside the game
 // (tools/train/bullet_rules.py): every RECORD_EVERY frames it picks up to RECORD_BULLETS bullets at
-// random, writes each one whole, and then a few fields of each for the next RECORD_AHEAD frames.
+// random (those with movement effects first), writes each one whole, and then a few fields of each
+// for the next RECORD_AHEAD frames.
 // <log>.record, little-endian, one block per recording:
 //   'SNAP' stage frame count  player_x player_y game_speed action
-//   count x (pointer, the bullet's 0x13f4 bytes, 0x80 bytes of its sprite at +0x54 or zeros)
+//   count x (pointer, the bullet's 0x13f4 bytes, 0x80 bytes of its sprite at +0x54 or zeros, the
+//            look-ahead's own prediction for it as an ObsAuditPath for the action held from now)
 //   then for t = 1..RECORD_AHEAD: 'FRAM' t player_x player_y game_speed action
 //     count x RecordRow
-#define RECORD_EVERY 300
+#define RECORD_EVERY 150
 #define RECORD_BULLETS 32
 #define RECORD_AHEAD 30
 #define RECORD_SPRITE 0x80
@@ -269,6 +275,20 @@ typedef struct {
     LONG grace;                  // +0xbfc, frames left in which it isn't removed off screen
 } RecordRow;
 static FILE *g_record = NULL;
+// With the recording, <log>.anm holds the game's animation data the recorded bullets use, for checking
+// a copy of their animation offline (game data: runs/ only, never committed):
+//   'TYPE' addr len bytes: the bullet type table (0x4d1e90, 0x114 bytes a type)
+//   'SCRP' addr len bytes: an animation script, from its start (+0x38 in an animation player) to its
+//                          end instruction (type -1) or the first instruction of length 0
+//   'SPRT' file base len bytes: an animation file's sprite table (+0x11c), 0x48 bytes a sprite, as
+//                          far as the highest sprite number the type table names
+//   'SCPT' file base len pointers: its script table (+0x120), as far as the highest script number the
+//                          type table names (each type's +0 and +0x110), and then a 'SCRP' for each of
+//                          those scripts
+static FILE *g_anm = NULL;
+#define ANM_SEEN 512
+static DWORD g_anm_seen[ANM_SEEN];
+static int g_anm_seen_count = 0;
 static BYTE *g_record_ptr[RECORD_BULLETS];
 static int g_record_count = 0, g_record_t = -1;
 static long g_listed[MAX_SLOTS];
@@ -491,6 +511,11 @@ int audit_start(const char *log_path, unsigned long seed, int record)
         _snprintf(path, sizeof(path) - 1, "%s.record", log_path);
         path[sizeof(path) - 1] = 0;
         g_record = fopen(path, "wb");
+        _snprintf(path, sizeof(path) - 1, "%s.anm", log_path);
+        path[sizeof(path) - 1] = 0;
+        if (g_anm) fclose(g_anm);
+        g_anm = fopen(path, "wb");
+        g_anm_seen_count = 0;
     }
     if (!g_installed) {
         for (int i = 0; i < 3; i++) {
@@ -628,7 +653,27 @@ static void bullet_gone(Slot *s, long frame)
     a->gone++;
     a->gone_kind[kind]++;
     if (hit) a->gone_hit++;
-    if (g_gone_example_count < MAX_GONE_EXAMPLES && !hit) {
+    // Cancelled by the game (state 4: a bomb or the end of an attack) without the queue: a bullet
+    // clear, left out (decided 2026-12-19). One the copy predicted (queue 0x400) counts as right.
+    int cleared = 0;
+    if (!hit && state == 4) {
+        int r = (frame - 1) & (RING - 1);
+        cleared = s->frame[r] == frame - 1 && s->palive[r][1];
+    }
+    if (cleared) {
+        a->cleared++;
+        for (int back = 1; back <= H; back++) {
+            int r = (frame - back) & (RING - 1);
+            if (s->frame[r] != frame - back) break;
+            g_attacks[s->attack[r]].cleared_checks++;
+        }
+        return;
+    }
+    // Examples of removals the look-ahead got wrong, from its prediction 1 frame earlier.
+    int r1 = (frame - 1) & (RING - 1);
+    int wrong = s->frame[r1] == frame - 1 && s->palive[r1][1];
+    if (g_gone_example_count < MAX_GONE_EXAMPLES && !hit && wrong && a->gone_examples < PER_ATTACK_EXAMPLES) {
+        a->gone_examples++;
         int r = (frame - 1) & (RING - 1);
         GoneExample *e = &g_gone_examples[g_gone_example_count++];
         e->stage = g_stage;
@@ -679,26 +724,22 @@ static void check_bullets(long stage, long frame)
         }
         Slot *s = &g_slots[index];
         long timer = READ_INT(b + BULLET_TIMER);
-        LONG birth = frame - timer;
+        // Its age (+0x13d8) counts its updates from 0 and, unlike its timer, nothing sets it back, so
+        // the frame it was made in tells bullets in the same slot apart.
+        LONG birth = frame - READ_INT(b + BULLET_AGE);
         unsigned long effects = (unsigned long)READ_INT(b + BULLET_EFFECTS);
         const float *v = (const float *)(b + BULLET_DATA);
         float x = v[0], y = v[1];
         if (s->birth != birth || s->stage != stage) {
-            // The same bullet whose timer went back (seen last frame, nearby): keep its history.
-            int prev = (frame - 1) & (RING - 1);
-            int same = s->stage == stage && s->frame[prev] == frame - 1 && fabsf(x - s->x[prev]) < 32.0f &&
-                       fabsf(y - s->y[prev]) < 32.0f && timer < s->timer[prev];
-            if (same) {
-                a->timer_resets++;
-            } else {
-                // A new bullet in the slot: the old one, if seen last frame, has gone.
-                if (s->ptr && s->seen == frame - 1 && s->stage == stage) bullet_gone(s, frame);
-                for (int r = 0; r < RING; r++) s->frame[r] = -1;
-                s->hit_frame = -1;
-                a->bullets++;
-            }
+            // A new bullet in the slot: the old one, if seen last frame, has gone.
+            if (s->ptr && s->seen == frame - 1 && s->stage == stage) bullet_gone(s, frame);
+            for (int r = 0; r < RING; r++) s->frame[r] = -1;
+            s->hit_frame = -1;
+            a->bullets++;
             s->birth = birth;
             s->stage = stage;
+        } else if (s->frame[(frame - 1) & (RING - 1)] == frame - 1 && timer < s->timer[(frame - 1) & (RING - 1)]) {
+            a->timer_resets++;
         }
         s->ptr = b;
         s->seen = frame;
@@ -734,6 +775,11 @@ static void check_bullets(long stage, long frame)
                 pa->skip_action++;
                 continue;
             }
+            pa->alive_checks++;
+            if (!s->palive[r][back]) {
+                pa->alive_unpredicted++; // predicted gone but still here: counted only as that
+                continue;
+            }
             float ex = x - s->px[r][back], ey = y - s->py[r][back];
             float err = sqrtf(ex * ex + ey * ey);
             if (!_finite(err)) {
@@ -755,7 +801,9 @@ static void check_bullets(long stage, long frame)
             pa->timing_n++;
             if (tests_now > s->ptests[r][back]) pa->timing_more++;
             if (tests_now < s->ptests[r][back]) pa->timing_less++;
-            if (tests_now != s->ptests[r][back] && g_timing_example_count < MAX_EXAMPLES) {
+            if (tests_now != s->ptests[r][back] && g_timing_example_count < MAX_EXAMPLES &&
+                pa->timing_examples < PER_ATTACK_EXAMPLES) {
+                pa->timing_examples++;
                 TimingExample *e = &g_timing_examples[g_timing_example_count++];
                 BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
                 e->stage = stage;
@@ -773,8 +821,6 @@ static void check_bullets(long stage, long frame)
                 e->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
                 e->dialogue = dialogue_running();
             }
-            pa->alive_checks++;
-            if (!s->palive[r][back]) pa->alive_unpredicted++;
             if (!group_horizon) continue;
             // Filed under the attack the prediction was made in.
             Group *g = find_group(s->attack[r], mask, next_h - 1);
@@ -1028,6 +1074,104 @@ static void write_report(void);
 
 static unsigned long g_input = 0; // the input chosen for the current frame
 
+// How many bytes from a are committed, readable memory, up to len.
+static DWORD readable(const BYTE *a, DWORD len)
+{
+    DWORD done = 0;
+    while (done < len) {
+        MEMORY_BASIC_INFORMATION info;
+        if (!VirtualQuery(a + done, &info, sizeof(info)) || info.State != MEM_COMMIT ||
+            (info.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || !info.Protect) {
+            break;
+        }
+        DWORD left = (DWORD)((const BYTE *)info.BaseAddress + info.RegionSize - (a + done));
+        done += left;
+    }
+    return done < len ? done : len;
+}
+
+static int anm_seen(DWORD key)
+{
+    for (int i = 0; i < g_anm_seen_count; i++) {
+        if (g_anm_seen[i] == key) return 1;
+    }
+    if (g_anm_seen_count < ANM_SEEN) g_anm_seen[g_anm_seen_count++] = key;
+    return 0;
+}
+
+static void anm_block(const char *tag, DWORD a, DWORD b, const BYTE *bytes, DWORD len)
+{
+    fwrite(tag, 4, 1, g_anm);
+    fwrite(&a, 4, 1, g_anm);
+    fwrite(&b, 4, 1, g_anm);
+    fwrite(&len, 4, 1, g_anm);
+    fwrite(bytes, len, 1, g_anm);
+}
+
+#define ANM_TYPE_TABLE 0x4D1E90
+#define ANM_TYPES 64
+static void dump_script(BYTE *start)
+{
+    if (!start || anm_seen((DWORD)(size_t)start)) return;
+    DWORD room = readable(start, 0x10000), len = 0;
+    while (len + 8 <= room) {
+        SHORT type = *(SHORT *)(start + len);
+        WORD size = *(WORD *)(start + len + 2);
+        if (type == -1 || size == 0) {
+            len += 8;
+            break;
+        }
+        len += size;
+    }
+    if (len > room) len = room;
+    anm_block("SCRP", (DWORD)(size_t)start, 0, start, len);
+}
+
+static void record_anm(BYTE *b)
+{
+    if (!g_anm) return;
+    if (!anm_seen(1)) {
+        DWORD len = readable((BYTE *)ANM_TYPE_TABLE, ANM_TYPES * 0x114);
+        anm_block("TYPE", ANM_TYPE_TABLE, 0, (BYTE *)ANM_TYPE_TABLE, len);
+    }
+    static const DWORD VMS[2] = {0x28, 0x5F4};
+    for (int v = 0; v < 2; v++) {
+        BYTE *vm = b + VMS[v];
+        dump_script(READ_PTR(vm + 0x38));
+        BYTE *file = READ_PTR(vm + 0x30);
+        if (file && !anm_seen((DWORD)(size_t)file | 1u)) {
+            BYTE *base = READ_PTR(file + 0x11C);
+            // The highest sprite number in the type table (0x45 numbers a type after its script number).
+            long most = 0;
+            DWORD tlen = readable((BYTE *)ANM_TYPE_TABLE, ANM_TYPES * 0x114) / 4;
+            for (DWORD i = 0; i < tlen; i++) {
+                long n = ((LONG *)ANM_TYPE_TABLE)[i];
+                if (i % 0x45 != 0 && n > most && n < 4096) most = n;
+            }
+            if (base) {
+                DWORD len = readable(base, (DWORD)(most + 1) * 0x48);
+                anm_block("SPRT", (DWORD)(size_t)file, (DWORD)(size_t)base, base, len);
+            }
+            // Its scripts: those the type table names for the two animation players.
+            BYTE **scripts = (BYTE **)READ_PTR(file + 0x120);
+            long top = -1;
+            for (DWORD t = 0; t < tlen / 0x45; t++) {
+                long a = ((LONG *)ANM_TYPE_TABLE)[t * 0x45], c = ((LONG *)ANM_TYPE_TABLE)[t * 0x45 + 0x44];
+                if (a > top && a < 4096) top = a;
+                if (c > top && c < 4096) top = c;
+            }
+            if (scripts && top >= 0) {
+                DWORD len = readable((BYTE *)scripts, (DWORD)(top + 1) * 4);
+                anm_block("SCPT", (DWORD)(size_t)file, (DWORD)(size_t)scripts, (BYTE *)scripts, len);
+                for (DWORD k = 0; k < len / 4; k++) {
+                    if (readable(scripts[k], 8) == 8) dump_script(scripts[k]);
+                }
+            }
+        }
+    }
+    fflush(g_anm);
+}
+
 static void record_header(const char *tag, long a, long b, long c)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
@@ -1045,9 +1189,10 @@ static void record_frame(long stage, long frame)
 {
     BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
     if (!g_record || !manager) return;
-    // Which slots are in the list now, and a random choice of up to RECORD_BULLETS live ones.
-    BYTE *pick[RECORD_BULLETS];
-    int picks = 0, live = 0;
+    // Which slots are in the list now, and a random choice of up to RECORD_BULLETS live ones: bullets
+    // with movement effects other than the spawn burst (0x1) first, the rest from the others.
+    BYTE *pick[RECORD_BULLETS], *plain[RECORD_BULLETS];
+    int picks = 0, live = 0, plains = 0, plain_live = 0;
     int start = g_record_t < 0 && frame % RECORD_EVERY == 0;
     BYTE *node = READ_PTR(manager + BULLET_LIST);
     for (int n = 0; node && n < 5000; n++) {
@@ -1060,16 +1205,20 @@ static void record_frame(long stage, long frame)
         if (!start) continue;
         SHORT state = READ_SHORT(b + BULLET_STATE);
         if ((state != 1 && state != 2) || !(READ_INT(b + BULLET_FLAGS) & 0x2)) continue;
-        live++;
-        if (picks < RECORD_BULLETS) {
-            pick[picks++] = b;
+        int moving = ((unsigned long)READ_INT(b + BULLET_EFFECTS) & ~0x1ul) != 0;
+        BYTE **into = moving ? pick : plain;
+        int *count = moving ? &picks : &plains, *seen = moving ? &live : &plain_live;
+        (*seen)++;
+        if (*count < RECORD_BULLETS) {
+            into[(*count)++] = b;
         } else {
             // Its own random numbers, so recording doesn't change how the player wanders.
             g_record_rng = g_record_rng * 1103515245u + 12345u;
-            unsigned long r = (g_record_rng >> 8) % (unsigned long)live;
-            if (r < RECORD_BULLETS) pick[r] = b;
+            unsigned long r = (g_record_rng >> 8) % (unsigned long)*seen;
+            if (r < RECORD_BULLETS) into[r] = b;
         }
     }
+    for (int i = 0; i < plains && picks < RECORD_BULLETS; i++) pick[picks++] = plain[i];
     if (start && picks > 0) {
         g_record_count = picks;
         g_record_t = 0;
@@ -1082,6 +1231,11 @@ static void record_frame(long stage, long frame)
             fwrite(&ptr, sizeof(ptr), 1, g_record);
             fwrite(b, BULLET_STRIDE, 1, g_record);
             fwrite(sprite ? sprite : zeros, RECORD_SPRITE, 1, g_record);
+            record_anm(b);
+            static ObsAuditPath path;
+            memset(&path, 0, sizeof(path));
+            observe_audit_path(b, g_action, &path);
+            fwrite(&path, sizeof(path), 1, g_record);
         }
         return;
     }
@@ -1163,6 +1317,8 @@ void audit_stop(void)
     if (g_slots && g_attack >= 0) write_report();
     if (g_record) fclose(g_record);
     g_record = NULL;
+    if (g_anm) fclose(g_anm);
+    g_anm = NULL;
     g_attack = -1; // the hit-test wrapper only calls through from now on
 }
 
@@ -1192,6 +1348,10 @@ static void write_report(void)
     fprintf(f, "{\"version\": 2, \"tolerance\": %g, \"frames\": %lu, \"untracked\": %lu, \"path_skips\": %lu, "
                "\"group_overflow\": %d, \"path_overflows\": %lu,\n",
             TOL, g_frames, g_untracked, g_path_skips, g_group_overflow, observe_path_overflows() - g_overflows_at_start);
+    unsigned long aim_overflows, unmodelled, sprite_guesses;
+    observe_path_counts(&aim_overflows, &unmodelled, &sprite_guesses);
+    fprintf(f, "\"aim_overflows\": %lu, \"unmodelled\": %lu, \"sprite_guesses\": %lu,\n", aim_overflows, unmodelled,
+            sprite_guesses);
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
@@ -1205,10 +1365,11 @@ static void write_report(void)
         fprintf(f, ", ");
         write_list(f, "move", a->move_n, a->move_over, a->move_sum, a->move_max);
         fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], "
-                   "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"gone_kinds\": [",
+                   "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"cleared\": [%lu, %lu], \"gone_kinds\": [",
                 a->radius_n, a->radius_over, fin(a->radius_max), a->radius_box, a->timing_n, a->timing_more,
                 a->timing_less, a->tested_after_move, a->tested_before_move, a->gone, a->gone_hit, a->gone_checks,
-                a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame);
+                a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame, a->cleared,
+                a->cleared_checks);
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
         fprintf(f, "], \"skips\": [%lu, %lu], \"steps\": [", a->skip_attack, a->skip_action);
         for (int k = 0; k < 4; k++) fprintf(f, "%s[%ld, %ld]", k ? ", " : "", a->steps_min[k], a->steps_max[k]);

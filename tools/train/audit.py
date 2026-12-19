@@ -207,7 +207,7 @@ def report(args):
                                         "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0],
-                                        "gone": [0] * 7, "gone_kinds": [0] * 10, "skips": [0, 0],
+                                        "gone": [0] * 7, "cleared": [0, 0], "gone_kinds": [0] * 10, "skips": [0, 0],
                                         "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
             m["frames"] += a["frames"]
@@ -223,6 +223,7 @@ def report(args):
             m["gone"][6] = max(m["gone"][6], gone[6])
             add(m["gone"], gone[:6] + [0])
             add(m["gone_kinds"], a["gone_kinds"])
+            add(m["cleared"], a.get("cleared", [0, 0]))
             add(m["skips"], a["skips"])
             m["steps"].add(tuple(tuple(x) for x in a["steps"]))
             lo, hi, n = a["speed_factor"]
@@ -309,8 +310,9 @@ def report(args):
         gone, hit, checks, unpredicted, alive_checks, alive_unpredicted, most = m["gone"]
         if unpredicted:
             kinds = {GONE_NAMES[k]: v for k, v in enumerate(m["gone_kinds"]) if v}
-            problem(f"removal: {name}: {gone} bullets gone ({hit} after a hit; became {kinds}; up to {most} "
-                    f"in one frame); {unpredicted} of {checks} earlier predictions said still there")
+            problem(f"removal: {name}: {gone} bullets gone ({hit} after a hit, {m['cleared'][0]} cleared by the "
+                    f"game and left out; became {kinds}; up to {most} in one frame); {unpredicted} of {checks} "
+                    f"earlier predictions said still there")
         if alive_unpredicted:
             problem(f"removal: {name}: {alive_unpredicted} of {alive_checks} checks found a bullet predicted gone")
         for k in range(4):
@@ -363,7 +365,7 @@ def report(args):
             out(f"  player movement: 1 ahead n {m['move'][0][0]} max {m['move'][0][3]:.3f}; "
                 f"30 ahead n {m['move'][29][0]} max {m['move'][29][3]:.3f}")
         if m["timer_resets"]:
-            out(f"  bullets whose timer went back in place: {m['timer_resets']}")
+            out(f"  frames on which a bullet's timer went back: {m['timer_resets']}")
         for (mask, horizon), p in sorted(m["groups"].items()):
             if horizon in (1, 8, 30):
                 out(f"  path {hex(mask):>12s} {horizon:2d} ahead: n {p[0]:8d}, mean {p[1] / max(p[0], 1):7.3f}, "
@@ -379,11 +381,11 @@ def report(args):
             f"scale {e['scale']:g}, effects {hex(e['effects'])}, game {e['game']} ours {e['ours']}, offset ({e['dx']:.2f}, {e['dy']:.2f}), "
             f"radius {e['radius']:.2f}, player radius {e['player_radius']:.2f}, player box {e['box']}, "
             f"grown {e['grown']} ({e['grow_factor']:.3f})")
-    out(f"\n== Bullets gone, not after a hit ({len(gone_examples)} recorded, up to 200 per copy) ==")
+    out(f"\n== Bullets gone that the look-ahead had still there 1 frame earlier (not hits or clears; {len(gone_examples)} recorded, up to 200 per copy) ==")
     for e in gone_examples[:60]:
         out(f"  {e['label']} frame {e['frame']}: became {GONE_NAMES[e['kind']]} (state {e['state']}, flags {hex(e['flags'])}), "
             f"effects {hex(e['effects'])}, timer {e['timer']}, at ({e['x']:.1f}, {e['y']:.1f})")
-    out(f"\n== Test timing disagreements ({len(timing_examples)} recorded, up to 200 per copy) ==")
+    out(f"\n== Test timing disagreements ({len(timing_examples)} recorded, up to 200 per copy and 6 per attack) ==")
     for e in timing_examples[:60]:
         out(f"  {e['label']} frame {e['frame']}, predicted {e['back']} frames before: {e['predicted']} tests predicted, "
             f"{e['actual']} by the game; when predicted state {e['state']} timer {e['timer']}; now effects "
