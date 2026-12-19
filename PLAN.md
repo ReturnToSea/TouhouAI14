@@ -91,8 +91,31 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 ### Supporting reverse engineering
 
 - [x] **Look-ahead audit** (`tools/train/audit.py`, 2026-12-19): checks the look-ahead against the game on every frame of stages 1 to 6. Run it for each new stage and after any look-ahead change; the goal is zero disagreements
-- [ ] Fix what the first audit found: unmodelled movement effects (`0x200000`, `0x80000000` chains, `0x4`, `0x10`, `0x1000`, `0x400000`, `0x4000000`, `0x100`), the Stage 4 boss turn case, the grown hitbox in Stage 6, and the movement oddities at stage starts
-- [ ] Audit laser hits, enemy contact and hit timing too
+- [ ] **Fix what the first audit found** (next step, decided 2026-12-19): all of the list below before any more training, then train from scratch on the corrected look-ahead and rewards. Each item is done when the audit shows 0 error for it on the whole game, a trace check shows nothing else changed, and it is in the docs and committed. Results behind it: [log](docs/log.md), 2026-12-19, "Look-ahead audit"
+  - **A. Bullet movement effects the look-ahead doesn't model**, done as one block:
+    - [ ] Step 1: read the game's code for all of A and item 9 (the effect dispatcher, the `0x80000000` queue, each handler) and write it into [the audit notes](docs/notes/audit.md)
+    - [ ] Step 2: design the look-ahead changes for all of them, and agree them before coding
+    - Step 3: add them one at a time, with the audit after each (items 1 to 8)
+    - [ ] Step 4: check the look-ahead's speed after all of them
+    - [ ] 1. `0x10` stop and turn: Stage 1 0.5% of bullets, Stage 4 4%, Stage 6 2%; up to 195 px off 30 frames ahead. Decoded and checked (0.00 px on the Stage 1 midboss); mode 2 still to read
+    - [ ] 2. `0x200000`: Stage 2 11%, Stage 3 3%, Stage 4 27%, Stage 5 57%, Stage 6 19%; about 95% off by more than 2 px, up to 79 px
+    - [ ] 3. `0x80000000`, probably a queue of effects: Stage 1 23%, Stage 2 76%, Stage 3 8%, Stage 4 20%, Stage 5 5%, Stage 6 2%; exact until the next queued effect starts, then up to 47 px
+    - [ ] 4. `0x4`: Stage 2 4%, Stage 3 1%, Stage 5 5%, Stage 6 5%; about 98% off, up to 413 px
+    - [ ] 5. `0x1000`: Stage 5 5%; up to 632 px (wrapping or bouncing at the screen edge?)
+    - [ ] 6. `0x400000`: Stage 6 2%; up to 19 px
+    - [ ] 7. `0x4000000`: Stage 3 5%; up to 14 px
+    - [ ] 8. `0x100`: Stage 4 0.1%; up to 47 px
+  - **B. Other look-ahead errors the audit found:**
+    - [ ] 9. Turning (`0x8`) bullets slightly wrong in the Stage 4 boss: mean 1.1 px, max 8.9 px (done with block A)
+    - [ ] 10. The player's hitbox grows in Stage 6's fourth boss spell card only (572 hits the look-ahead missed). Decoded: radius × `+0x18308` × 3.6 while `+0x182d4` bit `0x10` is set
+    - [ ] 11. A few bullets jump with no effect flag in the Stage 3 boss (75 of 656,190 checks): probably the enemy script moving them directly. Investigate; may not be predictable
+    - [ ] 12. Player movement off at the starts of stages 2 and 5 (2.5 px a frame less than predicted), and one 338 px jump in Stage 6. Cause unknown; investigate
+  - **C. Not checked by the audit yet** (add to the audit, then fix what it finds):
+    - [ ] 13. Laser hits: two laser types in stages 2, 4 and 6; the look-ahead treats lasers as solid lines the whole time, ignoring any harmless warning phase
+    - [ ] 14. Enemy-body contact: the look-ahead treats enemies as moving circles, never checked against the game
+    - [ ] 15. Hit timing: "harmless until timer 8" and the double test when spawning ends, against the frames the game actually tests
+  - **D. Tiny:**
+    - [ ] 16. `bullet_radius` scales round bullets even without flag `0x40`, which the game doesn't. No bullet in the main game triggers it
 - [ ] Trace coverage extended to everything the AI will read (bullet hitbox sizes, boss state, etc.), with other input patterns and deaths allowed
 - [ ] Normal speed compared against full speed across all six stages (only Stage 1 checked so far)
 - [x] **Speed with the real inputs** (2026-12-16): 103,302 total real frames/s for 12 copies with everything on and a decision every 2 frames, against 119,699 with no AI; look-ahead costs ~6%, the bullet count nothing measurable. Learning's cost still to measure
