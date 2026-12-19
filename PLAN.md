@@ -79,8 +79,12 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Automatic evaluation during training** (`train.py --eval-updates`, `tools/train/evals.py`, 2026-12-18)
 - [x] **Evaluation seeds 1001-1005 and 1007** (2026-12-18): 1006 can't be evaluated on the old build (its section 3 setup can't finish)
 - [x] **Decisiveness measured** (2026-12-18, `tools/train/decisiveness.py`): greedy play is barely decided when something threatens (see the log)
-- [ ] **Next run** with the dialogue end, -200, refreshes and automatic evaluation, copy counts rebalanced from a short measurement
-- [ ] **Deaths the look-ahead misses** (2026-12-18): 7 of 10 replayed were at the top of the screen, all by small bullets that moved 1.5-4 pixels off their straight line in the last 1-2 frames. Cause not known yet
+- [x] **Next run** with the dialogue end, -200, refreshes and automatic evaluation, copy counts rebalanced (2026-12-18: run 3, then run 4 from its update-2,500 checkpoint)
+- [x] **Full Stage 1 runs in evaluation** (2026-12-18): found the midboss join gap (6% of full runs with no death)
+- [x] **Full-stage training copies** (2026-12-18, `--full-copies`): full runs with no death 6% → 88% (update 3,001) → 92% (update 3,501)
+- [ ] **Train Stage 1 a bit longer** on run 4, then move on to Stage 2 (decided 2026-12-18)
+- [ ] **Evaluation starts made by a trained network** (decided 2026-12-18: not now): the random-player starts give the boss 183 power against about 242 in real runs, and keep the player low on the screen. Full runs already test real play, and changing starts breaks comparison with past evaluations, so do it when Stage 2's evaluation starts are made, for both stages at once
+- [x] **Deaths the look-ahead misses** (2026-12-18): spawning bullets and movement effects 0x1 and 0x8; now followed exactly (17 of 17 replayed misses flagged)
 - [ ] **Snapshots spread through each section** (parked 2026-12-18): a surviving episode plays the whole section anyway, and the network kills bosses fast in real runs too, so it would mostly add practice on situations a real run rarely reaches. Revisit if deaths show up late in long phases, for example after a death in a full run
 - [x] **Baselines**: random, standing still, and a look-ahead dodger. At checkpoint 809 the network beats every baseline on return in every section; on clear rate, the dodger is ahead on the midboss (100% against 96%) and they tie on section 3. **Decided:** the bar uses return, with deaths reported, so checkpoint 809 meets it. Watch boss deaths against the dodger (network 3%, dodger 1%)
 
