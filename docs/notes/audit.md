@@ -68,6 +68,151 @@ then add the offset; 3 uses a stored angle `+0x12b8` plus the offset; 4 uses the
 calls `0x44ee00` (not read yet). Checked against the Stage 1 midboss: a Python copy of these rules
 predicted every 0x10 bullet with 0.00 px error up to 30 frames ahead.
 
+## Bullet movement, as read from the code (step 1 of the fixes, in progress)
+
+**Status: read from the code, not yet checked against the game** unless marked. Each rule gets a
+Python copy that must predict real bullets with 0.00 px error before it counts.
+
+**The frame update (`0x4166d0` onwards), for a bullet in state 1:**
+1. Unless flag `0x4000000` is set, run the bullet's effect queue (`0x418140`, below).
+2. Apply the movement effects that are set, in this order: `0x1` burst (`0x419490`), `0x4`
+   acceleration (`0x419560`), `0x200000` second acceleration (`0x419780`), `0x8` turn
+   (`0x419970`), `0x10` stop and turn (`0x419ae0`), `0x40` (`0x41a1a0`), `0x20000` (`0x41a4f0`),
+   `0x80000` (`0x41a750`), `0x100` (`0x41a830`). Each returns 1 on the frame it finishes (and
+   clears its own flag).
+3. Wait `0x80000000`: counts `+0x10ac` down by one a frame; when it is already at 0 or below,
+   the flag is cleared (counts as finishing).
+4. Wait `0x4000000`: counts `+0x12ec` down; while counting, sets `+0x20` bit `0x200` (the bullet
+   doesn't move); at 0 clears both (counts as finishing).
+5. **If anything finished, go back to step 1 in the same frame**, so the queue can start the next
+   effect at once.
+6. Unless `+0x20` bit `0x200` is set, move: position += velocity (`+0xbcc`) × game speed
+   (`0x4d8f58`, 1.0).
+7. Then `0x1000` (`0x41a380`, after the move, probably the screen edge); `0x100` keeps the bullet
+   from being removed off screen. Not read yet.
+
+`0x400000` (`0x416781`, before all of this): interpolates the hitbox scale `+0x13bc`. Not a
+movement: the bullet's hitbox grows or shrinks over time.
+
+**`0x4` and `0x200000`, acceleration (the same rule in two slots):** until the count (`+0xf8c`,
+`+0x1214`) reaches its limit (`+0xfbc`, `+0x1244`): speed += a number (`+0xf9c`, `+0x1224`);
+velocity += a vector (`+0xfb0`, `+0x1238`); if either velocity part is above 0.0001 in size, the
+angle becomes atan2(vy, vx) (kept within ±π) and the speed the velocity's length; count += 1.
+
+**`0x40`, bounce (`0x41a1a0`):** when the bullet reaches an edge of its box (the play area by
+default), reflects its angle for each side allowed by `+0x10a0` (bits 1, 2, 4, 8: four small
+functions at `0x41a000`, `0x41a0d0`, `0x419ed0`, `0x419d90`, not read yet), sets the speed to
+`+0x1074` unless that is ≤ −990, and rebuilds the velocity; after `+0x1098` bounces the flag
+clears. Not seen in the whole-game audit.
+
+**`0x1000`, wrap (`0x41a380`, after the move):** when the bullet is fully past an edge allowed by
+`+0x112c` (bits 1 top, 2 bottom, 4 left, 8 right), it is moved to the opposite edge (by the screen
+size plus its sprite size); after `+0x1128` wraps the flag clears. This is where the 632 px errors
+come from.
+
+**`0x20000`, move to a point (`0x41a4f0`):** each frame the velocity is the step to the next
+point of an eased path (`0x409bd0`) from the start to the target; at the end the bullet is put
+exactly on the target. Not seen in the whole-game audit.
+
+**`0x80000` (`0x41a750`):** adds a fixed vector to the position each frame for `+0x11fc` frames
+(on top of the normal move). On finishing it clears flags `0x1` and `0x8`, not its own (as read;
+odd). Not seen in the whole-game audit.
+
+**`0x100` (`0x41a830`):** a countdown only; while set, the bullet isn't removed off screen. Not a
+movement.
+
+**`0x8`, turn:** until `+0xfd4` reaches `+0x1004`: angle += `+0xfe8` (kept within ±π); speed +=
+`+0xfe4`; velocity = (cos angle, sin angle) × speed. The look-ahead already does this.
+
+**The queue (`0x418140`):** each bullet holds up to 18 entries of 44 bytes from `+0xc28`; the next
+one to run is `+0xc20`. An entry's effect is its flag value at entry `+0x20`. It runs only if
+that effect isn't already active, and only if no effect other than `0x100` is active unless
+entry `+0x24` is set. Running an entry sets the effect's flag and fields from the entry, then moves
+on to the next entry in the same pass. So the whole future of a bullet is in the bullet itself.
+Entry `0x4`: acceleration = entry `+0`; angle = the bullet's own if entry `+4` ≤ −990, aimed at the
+player plus entry `+8` if ≥ 990, else entry `+4`; duration = entry `+0x10`; the vector =
+(cos, sin)(angle) × acceleration. Entry fields: floats at `+0`, `+4`, `+8`, `+0xc`; ints at `+0x10`, `+0x14`, `+0x18`, `+0x1c`. An
+angle of −990 or less means "keep the bullet's own", 990 or more means "aimed at the player"
+(`0x44ee00`, from the bullet's position) plus an offset.
+
+| Entry | What it does | Matters for the look-ahead |
+|---|---|---|
+| `0x1` | Starts the burst (flag `0x1`) | Movement: modelled |
+| `0x2` | Back into the spawn state (state 2), stepped back by its velocity times a constant | Movement and harmless time |
+| `0x4` | Acceleration (flag `0x4`), as above | Movement |
+| `0x8` | Turn (flag `0x8`): speed change `+0`, turn rate `+4`, frames `+0x10` | Movement: modelled once started |
+| `0x10` | Stop and turn (flag `0x10`): new speed `+4` (or the current one), wait `+0x10`, times `+0x14`, mode `+0x18`. Some modes use the game's random numbers (`0x4034b0`) | Movement; random modes can't be predicted exactly |
+| `0x20` | Nothing | |
+| `0x40` | Flag `0x40` with a count `+0`, a box (`+4`, `+8` if `+0x14` has `0x20`, else 384 × 448, the play area), `+0x10`, `+0x14`. Probably bouncing off the edges; handler not read yet | Movement |
+| `0x80` | `+0x24` = `+0x10`: frames in which a hit doesn't remove the bullet | No |
+| `0x100` | Flag `0x100` with a timer: kept when off screen | No |
+| `0x200` | Changes the bullet's type, **including its hitbox size** | Hitbox |
+| `0x400` | Removes the bullet | Danger ends |
+| `0x800` | Plays a sound | No |
+| `0x1000` | Flag `0x1000` with `+0x10`, `+0x14`; handler (after the move) not read yet | Movement |
+| `0x2000` | Splits: takes the next entry (always `0x4000` in the game) as its settings, fires new bullets from this one (copying the rest of its queue), then removes this one (`0x41ac70`) | New bullets; danger ends |
+| `0x4000` | Settings for the `0x2000` before it; does nothing alone | |
+| `0x8000` | Sets `+0xbe8` = `+0x10` (unknown) | Unknown |
+| `0x10000` | Jumps to entry `+0x10`: **the queue can loop** | Order |
+| `0x20000` | Flag `0x20000`: moves to a point (`+0`, `+4`, relative if `+0x14` has `0x100`) over `+0x10` frames, with an easing mode; handler not read yet | Movement |
+| `0x40000` | Once: new angle (kept, fixed, or aimed) and speed `+4` (unless ≤ −990), velocity from them | Movement (no flag left behind) |
+| `0x80000` | Flag `0x80000`: a vector from angle `+0` and length `+4`, for `+0x10` frames; handler not read yet | Movement |
+| `0x100000` | Drawing flags | No |
+| `0x200000` | Second acceleration (flag `0x200000`): reaches speed `+0` over `+0x10` frames along an angle (kept, fixed or aimed) | Movement |
+| `0x400000` | Hitbox scale from `+0` to `+4` over `+0x10` frames (mode `+0x14`), and sets the scaled-hitbox flag | Hitbox |
+| `0x800000` | Stores the bullet's position, angle and speed (used by `0x10` mode 3) | Movement, later |
+| `0x1000000` | Creates something else (`0x421ef0`, probably an enemy or effect) | Unknown |
+| `0x2000000` | Sets `+0xc24` = `+0x10` | Unknown |
+| `0x4000000` | Waits `+0x10` frames, frozen in place | Movement (stands still) |
+| `0x80000000` | Waits `+0x10` frames, moving as it was | Order |
+
+## Which queue steps the game uses (survey, 2026-12-19)
+
+A one-off survey (a scratch script, not committed) played the whole main game like the audit and
+read the queue of every bullet it saw: 964,420 bullets, sampled about once every 58 frames, so an
+attack made only of bullets living under a second could be missed (the audit checks every frame,
+so anything missed still shows up there).
+
+- Used: `0x2` (every bullet), `0x200000`, `0x800`, `0x80000000`, `0x100000`, `0x200` (stages 5,
+  6), `0x8`, `0x400` (2, 4), `0x1`, `0x2000000` (2, 6), `0x2000` + `0x4000` (3, 4), `0x10` (1, 4,
+  6), `0x80` (5, 6), `0x4`, `0x4000000` (3, 4), `0x10000` loops (4, 6), `0x1000` (5), `0x400000`
+  (6), `0x8000` (4, 6), `0x100` (4).
+- Never seen: `0x40`, `0x20000`, `0x40000`, `0x80000`, `0x800000`, `0x1000000`.
+- `0x10` modes: 0 (stages 1, 4, 6), 4 (stage 4), 1 (aimed, stage 6). **The random modes 5 and 6
+  and the unread mode 2 never appear, so every bullet movement in the main game can be predicted
+  exactly.**
+- Aimed at the player: `0x200000` when it starts (54,220 bullets, stages 4 and 6), `0x4` (2,951,
+  stage 6), `0x10` mode 1 (6,050, stage 6). None in stages 1, 2, 3 and 5.
+
+## Decisions for the fix (agreed 2026-12-19)
+
+1. Aimed effects are predicted per move: for each of the 18 moves, the bullet aims where the
+   player would be under that move at the aim frame. Exact while a move is held, which every
+   look-ahead answer assumes anyway. An independent review reached the same choice.
+2. Random turns need no handling (none in the main game).
+3. Hitbox size changes (`0x400000`, `0x200`) are modelled over the prediction, checked against the
+   game's own hit test to zero mismatches.
+4. Speed: correct first, then measure with a trace, optimise without losing exactness, report.
+5. Each bullet's own inputs and the ranking of bullets use one path: for an aimed bullet, aimed as
+   if the player stands still (exact once it has aimed). The 18-move look-ahead keeps the per-move
+   paths.
+6. "Exact" means at most 0.01 px; anything larger is a bug to trace. Hits: zero mismatches, except
+   bullets within 0.01 px of the touching distance, which are counted separately. The largest
+   rounding error seen is reported.
+7. Old networks stay testable on the current build (`native/build-fix`), which is left as it is;
+   the new look-ahead goes into a new build folder.
+
+A second independent review agreed with the plan and these decisions, and added: upgrade the
+audit first (every frame 1 to 30 ahead, predicted hitbox size per frame, bullets removed or split
+when predicted, path pool overflow counted, bullet clears left out, more seeds, focused play and
+walls, aim compared only while a move is held); check the player model (walls, speeds, item 12)
+and hit timing (item 15) before the aim work; model removal off screen; count any random `0x10`
+mode or mode 2 if one ever appears.
+
+**Order of work:** upgrade the audit; check the player model and hit timing; Python copy of the
+rules against live bullets; the C changes one at a time with the audit after each; trace, the
+observation check and speed.
+
 ## Results
 
 The first whole-game run (2026-12-19) is in the [log](../log.md): hits exact except where the

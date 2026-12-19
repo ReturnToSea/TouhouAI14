@@ -4,6 +4,36 @@ Newest first.
 
 ## 2026-12-19
 
+### Run 5 wasn't worse than run 4: training never settles
+
+**Run 5 continued** (`stage1-run5b-train`, from run 5's update 16,500, build-fix) was stopped at
+update 19,289. Its evaluations (600 full runs each, no-death rate): 17,000 96%, 17,500 93%, 18,000
+90%, 18,500 94%.
+
+**Two independent reviews** (read-only, working separately) of why run 5 scored below run 4's
+update-14,500 network both found it didn't get worse:
+- Run 4's own evaluations average about 93.2% (36 evaluations, spread 2.65 points); run 5 and 5b's
+  seven average 92.9%. Chance alone with 600 runs is about ±1 point, so checkpoints really differ.
+- Update 14,500 (97%) was joint-best of run 4's 36. Run 4 itself, on the old code, scored 92%,
+  94%, 86% at 15,000, 15,500 and 16,000 (verified in its result files): the same fall run 5 had.
+- Training metrics (value loss, explained variance, KL, entropy) carry on smoothly from run 4 into
+  run 5, with no sign the reward-timing fix upset the value function.
+- The earlier comparison set a best-of-36 checkpoint against ordinary ones. Only run 4's best
+  checkpoints were ever retested with 3,000 runs.
+- The greedy score evaluated doesn't follow training's own death rate (correlation −0.05 over 36
+  checkpoints): training improves the sampled play, and greedy play drifts as near-ties flip.
+
+**Taken from it:** keep all the fixes. The real problem is that the learning rate and entropy
+weight never drop, so the policy keeps drifting. Added to the plan as items 17–20: lower both
+toward the end of a run, keep an averaged copy of the weights, pick networks in two stages with an
+ordinary checkpoint as a baseline, and judge runs by averages and by the sampled play's death rate.
+Not yet tested: a retest of unselected run-4 checkpoints (15,000 and 16,000) with 3,000 runs would
+confirm it directly.
+
+**Look-ahead fixes, decisions:** a survey of 964,420 bullets found no random turns in the main game
+and aimed effects only in stages 4 and 6; seven decisions for the fix were agreed, and a second
+independent review added audit upgrades to do first. Details in `notes/audit.md`.
+
 ### Look-ahead audit: the whole game checked against the look-ahead
 
 A permanent test that what the network is told about bullets matches the game, on every frame and every bullet, for stages 1 to 6. Built after measuring the Stage 1 midboss by hand showed its stop-and-turn bullets were predicted wrongly while every other check had passed. Method and code: [Look-ahead audit](notes/audit.md).
