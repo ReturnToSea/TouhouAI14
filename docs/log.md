@@ -4,6 +4,10 @@ Newest first.
 
 ## 2026-12-19
 
+### What makes the player's hitbox grow
+
+The open question from the reviews: the game multiplies the player's hit radius by `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set, and the look-ahead doesn't. Nothing about it turned up online (searches only confirm that Reimu's hitbox is smaller than other characters'). In the disassembly of the local game copy (`dumpbin`), only one function sets the bit, and it's reached only through two entries of a special-function table that enemy scripts call by number: one grows the player (sprite and hitbox, over 120 frames) to a size the script gives, the other puts it back. So it happens only where a stage's script asks for it. Not yet checked: which stages do (that needs the stage scripts, or logging the bit in play, which is deferred). Details in `th14-map.md`.
+
 ### Code reviews of the whole codebase, and fixes
 
 Seven independent reviews, one per area: learning maths, the network in the hook against PyTorch, episodes and rewards, observations, snapshots, evaluation tools, and running copies. Every finding below was checked against the code (and logs where possible) before fixing. Reviews of the observations and snapshots found nothing important.
