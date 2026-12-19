@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-18
 
+### Full runs find a gap between sections
+
+**Section evaluations:** run 3's update-1,500 evaluation matches run 2's 3,001-update baseline in every section: 98%, 100%, 99%, 97%, with 41 deaths. The boss section's drop to 65% at update 1,001 was a swing, and it recovered.
+
+**Full runs** (100 per seed, 6 seeds, `build-full`):
+
+| Network | Runs | No death | Deaths per run | By section (1, midboss, 3, boss) | First deaths by section |
+|---|---|---|---|---|---|
+| Update 1,000 | 600 | 11% | 1.42 | 0.04, 0.82, 0.02, 0.53 | 26, 460, 0, 47 |
+| Update 1,500 | 600 | 6% | 1.07 | 0.04, 0.94, 0.05, 0.04 | 23, 531, 12, 0 |
+
+**The midboss kills it in almost every full run,** while its section evaluation clears the midboss 100% of the time.
+- **Checked (update 1,500):** all 565 midboss deaths were real hits (a bullet overlapping, player state 4). 534 of them came between game frames 2,600 and 2,700, about 250 frames after the midboss appears (2,423).
+- **Where the player was:** about 85 frames after the midboss appears, the greedy network was at a median y of 36, the top of the screen (quartiles 32 to 49).
+- **The start points never put it there.** The midboss section's start points come from setup passes: y 274 to 405 in training (the network sampling, invincible), and 301 to 316 in evaluation (random moves kept low).
+- **Section 1 never pays for it either.** Its episodes end when the midboss appears, with the value estimate of section 1, so being at the top when the midboss attacks costs it nothing.
+
+Why the greedy network goes to the top in section 1 is not verified. The likely reason is the power reward: items are collected automatically near the top of the screen. That was already on the list to check.
+
+`tools/train/evals.py` now leaves full-run results out of its section table.
+
 ### Full Stage 1 runs in evaluation
 
 **Why:** section evaluations start from fixed snapshots. They can't show carried-over state (the power the AI actually collects), the joins between sections, or play after a death. A full run measures the goal directly: getting through the stage without dying.

@@ -39,7 +39,8 @@ def main():
         key = (a["run"], data["update"], a.get("ai_flags", 0), a.get("build", "build"))
         row = rows.setdefault(key, {"evals": [], "results": []})
         row["evals"].append(path.parent.name)
-        row["results"] += [r for r in data["results"] if r["policy"] == args.policy and
+        # Full Stage 1 runs (evaluate.py --full-runs) are reported in each evaluation's results.md.
+        row["results"] += [r for r in data["results"] if r["policy"] == args.policy and not r.get("full") and
                            (not want or r["seed"] in want)]
     lines = [f"# Evaluations of {', '.join(runs)}, {args.policy}", "",
              "Each cell: clear rate, deaths per episode. Fixed starts.", "",
