@@ -278,14 +278,20 @@ def main():
         threads = [threading.Thread(target=setup_copy, args=(c, weights_ready, errors)) for c in copies]
         for t in threads:
             t.start()
-        deadline = time.monotonic() + 180
-        while True:
-            try:
-                first = Steps(copies[0]["pid"])
-                break
-            except (RuntimeError, OSError, ValueError):
+        # The network's input size comes from whichever copy makes its step buffer first. (Waiting on
+        # copy 1 alone failed a start when copy 1 needed a relaunch; the time allows for one.)
+        deadline = time.monotonic() + 420
+        first = None
+        while first is None:
+            for c in copies:
+                try:
+                    first = Steps(c["pid"])
+                    break
+                except (RuntimeError, OSError, ValueError):
+                    pass
+            if first is None:
                 if time.monotonic() > deadline:
-                    raise RuntimeError("no step buffer from the first copy")
+                    raise RuntimeError("no step buffer from any copy")
                 time.sleep(0.2)
         torch.manual_seed(args.seed)
         model = PolicyValue(first.inputs, s["hidden"]).to(device)

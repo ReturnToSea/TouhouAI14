@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-18
 
+### Full-stage training copies, and run 4
+
+**What changed:** a new hook setting, `ai_full_stage` (shared block version 24), makes a section 1 training copy play the whole of Stage 1 as one episode: from the stage start through every section, ending at a death or when the boss is beaten. It reuses the full-run code from evaluation, except that a death ends the episode as in normal training (including a hit between sections). The point is that the network meets each section join from wherever its own play takes it, which the fixed section starts never showed it. `train.py --full-copies N` adds such copies; `--init-from RUN/CHECKPOINT` starts a new run from another run's checkpoint (network, optimizer, update count). Python still opens version 23 hooks: the new field is at the end and the block is well under one page (verified: a view larger than the mapping opens as long as it stays inside the 4 KB page).
+
+**Checks:** a trace of `build-full` is IDENTICAL to `eval-trace-v22` over 13,000 frames. A 4-minute test (one copy per section plus 2 full-stage copies, from run 3's update 2,500) ran with no problems or missed deaths. The full-stage copies' episodes either died or reached the boss's end (none hit the frame limit); their death rate fell from 0.58 to 0.31–0.39 between the first and second halves of the test, and deaths clustered at game frames 1,000–1,500 and 2,500–3,000 (the midboss).
+
+**Menu slips:** copies that land in the wrong game from the menus ("Not Lunatic Reimu A", e.g. Normal difficulty) are now relaunched like startup freezes. Seen twice in run 3's update-2,000 evaluation, and four times when run 4 first started while run 3's 13 copies were still closing (about 25 games at once).
+
+**Run 3:** stopped at update 2,785. Evaluations at updates 2,001 and 2,501: 96/99/98/98% and 96/99/99/97% clear rates, about where update 1,501 was.
+
+**Run 4** (`stage1-run4b-train`): starts from run 3's update-2,500 checkpoint, with 3,2,2,2 section copies plus 3 full-stage copies, refresh every 300 updates, evaluation every 500 with 100 full runs per seed. Its first start (`stage1-run4-failedstart`) failed: `train.py` waited only for copy 1's step buffer, for 180 s, and copy 1 needed a relaunch. It now takes whichever copy is ready first and waits up to 420 s.
+
 ### Full runs find a gap between sections
 
 **Section evaluations:** run 3's update-1,500 evaluation matches run 2's 3,001-update baseline in every section: 98%, 100%, 99%, 97%, with 41 deaths. The boss section's drop to 65% at update 1,001 was a swing, and it recovered.
