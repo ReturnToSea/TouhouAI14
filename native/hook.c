@@ -863,9 +863,11 @@ static long g_full_boss_frame = -1, g_full_boss_power = -1, g_full_boss_lives = 
 static long g_full_timeouts = 0, g_full_beaten = 0;
 static FILE *g_fullruns_file = NULL;
 
+// Full Stage 1 episodes: in evaluation (ai_eval 2, playing on after deaths) or in training
+// (ai_full_stage: a death ends the episode as usual), on a section 1 copy.
 static int full_runs(int section)
 {
-    return g_shared->ai_eval == 2 && section == SECTION_OPENING;
+    return (g_shared->ai_eval == 2 || g_shared->ai_full_stage) && section == SECTION_OPENING;
 }
 
 static long g_full_last_state = 1; // the player state last frame, for hits between sections
@@ -1300,18 +1302,25 @@ static void train_frame(long game_frame, unsigned long *input)
     }
     g_train_since_decision++;
     int full = full_runs(section);
-    if (full && g_full_waiting) {
+    int full_eval = full && g_shared->ai_eval == 2; // evaluation plays on after deaths; training ends there
+    int was_waiting = full && g_full_waiting;
+    int waiting_death = 0;
+    if (was_waiting) {
         // Between sections: the network keeps playing; the next section starts when ready.
         int next;
         BYTE *p = READ_PTR(ADDR_PLAYER_PTR);
         long state_now = p ? READ_INT(p + PLAYER_STATE) : 1;
-        if (state_now == 4 && g_full_last_state != 4) {
+        int hit = state_now == 4 && g_full_last_state != 4;
+        g_full_last_state = state_now;
+        if (hit && full_eval) {
             full_count_death(); // a hit outside a section: counted, with no death record
         }
-        g_full_last_state = state_now;
-        full_keep_lives();
+        if (full_eval) {
+            full_keep_lives();
+        }
+        waiting_death = hit && !full_eval; // training: the episode ends below, as a death
         long lives_now = READ_INT(ADDR_LIVES);
-        if (episode_next_ready(g_cur_section, game_frame, &next)) {
+        if (!waiting_death && episode_next_ready(g_cur_section, game_frame, &next)) {
             g_full_waiting = 0;
             g_cur_section = next;
             g_shared->ai_section = (unsigned long)next;
@@ -1323,16 +1332,19 @@ static void train_frame(long game_frame, unsigned long *input)
                 g_full_boss_lives = lives_now;
             }
         }
-        g_episode_frames++;
-        g_shared->train_frames++;
-        *input = episode_dialogue() ? ((g_ai_last_input & ~0x1ul) | ((game_frame % 10) ? 0x1ul : 0)) : g_ai_last_input;
-        if (g_episode_frames < FULL_LIMIT) {
-            return;
+        if (!waiting_death) {
+            g_episode_frames++;
+            g_shared->train_frames++;
+            *input = episode_dialogue() ? ((g_ai_last_input & ~0x1ul) | ((game_frame % 10) ? 0x1ul : 0))
+                                        : g_ai_last_input;
+            if (g_episode_frames < FULL_LIMIT) {
+                return;
+            }
         }
     }
     RewardFrame r;
     memset(&r, 0, sizeof(r));
-    int end = (full && g_full_waiting) ? END_CUTOFF : episode_frame(game_frame, &r);
+    int end = waiting_death ? END_DEATH : was_waiting ? END_CUTOFF : episode_frame(game_frame, &r);
     int full_limit = full && g_episode_frames >= FULL_LIMIT;
     // Safety net: a dying player or lost life that the episode logic didn't end on. Counted and
     // logged, and ended as a death, so the copy can never reach game over (which crashes with no
@@ -1343,24 +1355,27 @@ static void train_frame(long game_frame, unsigned long *input)
     int missed = 0;
     if (full) {
         if (r.events & EVENT_PHASE_TIMEOUT) g_full_timeouts++;
-        if (end == END_DEATH) {
+        if (end == END_DEATH && full_eval) {
             if (g_shared->ai_death_log) {
                 death_log_write(game_frame, state, lives);
             }
             full_count_death();
             end = END_NONE;
-        } else if (end == END_CUTOFF && !full_limit) {
+        } else if (end == END_CUTOFF && !full_limit && !was_waiting) {
             g_full_waiting = 1; // waits above for the next section
             g_full_last_state = state;
             end = END_NONE;
         } else if (end == END_BOSS_DONE) {
             g_full_beaten = r.parts.clear > 0.0f;
         }
-        full_keep_lives();
+        if (full_eval) {
+            full_keep_lives();
+        }
         if (full_limit && end == END_NONE) {
             end = END_CUTOFF;
         }
-    } else if (end != END_DEATH && (state == 2 || lives < g_train_lives_start)) {
+    }
+    if (!full_eval && end != END_DEATH && (state == 2 || lives < g_train_lives_start)) {
         missed = 1;
         if (++g_train_missed <= 20) {
             log_line("episode loop: MISSED DEATH in episode %ld at game frame %ld, %ld frames in: state %ld (start %ld), "
@@ -1378,7 +1393,7 @@ static void train_frame(long game_frame, unsigned long *input)
     g_train_sum.power += r.parts.power;
     g_train_sum.phase += r.parts.phase;
     g_train_sum.clear += r.parts.clear;
-    if (!(full && g_full_waiting)) {
+    if (!was_waiting) {
         g_episode_frames++;
         g_shared->train_frames++;
     }
@@ -1389,7 +1404,7 @@ static void train_frame(long game_frame, unsigned long *input)
     if (end == END_NONE) {
         return;
     }
-    if (full) {
+    if (full_eval) {
         full_write(game_frame, end, full_limit);
     }
     if (r.events & EVENT_SECOND_LIMIT) {
@@ -1400,7 +1415,7 @@ static void train_frame(long game_frame, unsigned long *input)
         }
     }
     ai_end_episode(end, end == END_CUTOFF ? ai_value_now(section, game_frame - g_train_section_start) : 0.0f);
-    if (end == END_DEATH && g_shared->ai_death_log && !full) {
+    if (end == END_DEATH && g_shared->ai_death_log && !full_eval) {
         death_log_write(game_frame, state, lives);
     }
     if (g_episodes_file) {

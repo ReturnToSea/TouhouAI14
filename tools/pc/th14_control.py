@@ -31,7 +31,10 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 23
+SHARED_VERSION = 24
+# Version 24 only adds ai_full_stage at the end, and the block is far smaller than a page, so a
+# version 23 hook (such as a run started before it) still opens; just don't use ai_full_stage there.
+SUPPORTED_VERSIONS = (23, 24)
 SNAP_TAKE = 1  # shared.h SNAP_*
 SNAP_RESTORE = 2
 FIELDS = [
@@ -132,6 +135,7 @@ FIELDS = [
     "ai_replay_end",
     "ai_hold_frame",
     "ai_hold_done",
+    "ai_full_stage",
 ]
 SIGNED_FIELDS = {
     "difficulty",
@@ -241,7 +245,7 @@ class Hook:
         kernel32.CloseHandle(handle)
         self.memory = mmap.mmap(-1, BLOCK_SIZE, tagname=name, access=mmap.ACCESS_WRITE)
         magic, version = self.get("magic"), self.get("version")
-        if magic != SHARED_MAGIC or version != SHARED_VERSION:
+        if magic != SHARED_MAGIC or version not in SUPPORTED_VERSIONS:
             raise RuntimeError(f"Unexpected hook block: magic {magic:#x}, version {version}")
 
     def get(self, field):

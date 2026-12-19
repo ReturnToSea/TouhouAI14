@@ -104,7 +104,11 @@ def start_copy_game(copy_info):
         hook = Hook(copy_info["pid"])
         copy_info["hook"] = hook
         start_game(hook)
-    except (TimeoutError, OSError) as e:
+    except (TimeoutError, OSError, RuntimeError) as e:
+        # Also a menu slip: the game started at another difficulty or character (seen 5 times on
+        # 2026-12-18, probably a key press lost while many copies were running).
+        if isinstance(e, RuntimeError) and "Not Lunatic Reimu A" not in str(e):
+            raise
         stop(copy_info["job"], copy_info["pid"])
         copy_info["job"] += "-again"
         copy_info["pid"] = launch(copy_info["job"])
@@ -128,6 +132,8 @@ def setup_copy(copy_info, weights_ready, errors):
         if not weights_ready.wait(120):
             raise TimeoutError("weights never published")
         hook.set("ai_sync", 1)
+        # Full-stage copies (train.py --full-copies): section 1 setup, then whole-stage episodes.
+        hook.set("ai_full_stage", 1 if copy_info.get("full") else 0)
         hook.set("ai_train", 1)
         hook.set("ai_playthrough", 1)
         hook.set("ai_setup", copy_info["section"])

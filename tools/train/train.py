@@ -222,11 +222,18 @@ def main():
                         help="give each copy fresh start points every N updates, staggered across copies: a new "
                              "copy for the same section plays its own setup pass, joins, and the old one stops (0: off)")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--full-copies", type=int, default=0,
+                        help="copies whose episodes are the whole of Stage 1 (ai_full_stage), besides --per-section")
+    parser.add_argument("--init-from", default="",
+                        help="RUN/CHECKPOINT: start from that checkpoint's network, optimizer and update count "
+                             "(a new run carrying on from another; --resume is for the run's own latest)")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
     counts = [int(n) for n in args.per_section.split(",")]
     assert len(counts) == 4 and sum(counts) > 0, "--per-section needs four counts"
     slots = [section for section, n in zip((1, 2, 3, 4), counts) for _ in range(n)]
+    full_from = len(slots)  # slot numbers past this play full-stage episodes
+    slots += [1] * args.full_copies
     s = SETTINGS
     run = Run(args.name)
     checkpoints = run.dir / "checkpoints"
@@ -241,6 +248,10 @@ def main():
         with open(run.dir / "events.jsonl", "a") as f:
             f.write(json.dumps(values) + "\n")
 
+    def kind(c):
+        """A copy's section for counts and events: 1 to 4, or "full" for a full-stage copy."""
+        return "full" if c.get("full") else c["section"]
+
     copies, launched = [], []
     model = optimizer = None
     update = 0
@@ -252,13 +263,13 @@ def main():
         for n, section in enumerate(slots):
             job = f"{args.name}-{session}-c{n + 1}"
             copies.append({"job": job, "section": section, "slot": n + 1, "pid": launch(job),
-                           "weights_tag": weights_tag(args.name)})
+                           "full": n >= full_from, "weights_tag": weights_tag(args.name)})
             launched.append(copies[-1])
             time.sleep(1)
 
         def write_copies():
             (run.dir / "copies.json").write_text(json.dumps(
-                [{k: c[k] for k in ("job", "pid", "section", "slot")} for c in copies], indent=1))
+                [{k: c.get(k, False) for k in ("job", "pid", "section", "slot", "full")} for c in copies], indent=1))
 
         write_copies()
         run.set(phase="setup")
@@ -279,12 +290,14 @@ def main():
         torch.manual_seed(args.seed)
         model = PolicyValue(first.inputs, s["hidden"]).to(device)
         optimizer = torch.optim.Adam(model.parameters(), lr=s["lr"], eps=1e-5)
-        if args.resume:
-            saved = torch.load(checkpoints / "latest.pt", map_location=device)
+        if args.resume or args.init_from:
+            source = checkpoints / "latest.pt" if args.resume else \
+                REPO / "runs" / args.init_from.split("/")[0] / "checkpoints" / f"{args.init_from.split('/')[1]}.pt"
+            saved = torch.load(source, map_location=device)
             model.load_state_dict(saved["model"])
             optimizer.load_state_dict(saved["optimizer"])
             update, totals = saved["update"], saved["totals"]
-            event(kind="resumed", update=update)
+            event(kind="resumed" if args.resume else "initialized", source=str(source), update=update)
         weights = Weights(model, weights_tag(args.name))
         update += 1
         weights.publish(model, update)
@@ -350,8 +363,9 @@ def main():
             last_refresh[old["slot"]] = update
             refresh_count[0] += 1
             new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": old["section"],
-                   "slot": old["slot"], "weights_tag": weights_tag(args.name), "refreshes": old["job"]}
-            event(kind="refresh started", job=old["job"], new_job=new["job"], section=old["section"], update=update)
+                   "slot": old["slot"], "full": old.get("full", False), "weights_tag": weights_tag(args.name),
+                   "refreshes": old["job"]}
+            event(kind="refresh started", job=old["job"], new_job=new["job"], section=kind(old), update=update)
             start_copy(new)
 
         def replace(old, reason, state=None):
@@ -360,22 +374,23 @@ def main():
             refreshing = next((p for p in pending if p.get("refreshes") == old["job"]), None)
             if refreshing:
                 refreshing["refreshes"] = None
-                event(kind="copy replaced", job=old["job"], new_job=refreshing["job"], section=old["section"],
+                event(kind="copy replaced", job=old["job"], new_job=refreshing["job"], section=kind(old),
                       reason=reason + " (its refresh takes over)", state=state, update=update)
                 return
             now = time.monotonic()
-            recent = [t for t in failures.get(old["section"], []) if now - t < 3600]
+            recent = [t for t in failures.get(kind(old), []) if now - t < 3600]
             if len(recent) >= args.max_replacements:
-                event(kind="copy dropped", job=old["job"], section=old["section"], reason=reason,
+                event(kind="copy dropped", job=old["job"], section=kind(old), reason=reason,
                       detail=f"{len(recent)} replacements for this section in the last hour", state=state,
                       update=update)
-                failures[old["section"]] = recent
+                failures[kind(old)] = recent
                 return
-            failures[old["section"]] = recent + [now]
+            failures[kind(old)] = recent + [now]
             replacement_count[0] += 1
             new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
-                   "section": old["section"], "slot": old["slot"], "weights_tag": weights_tag(args.name)}
-            event(kind="copy replaced", job=old["job"], new_job=new["job"], section=old["section"], reason=reason,
+                   "section": old["section"], "slot": old["slot"], "full": old.get("full", False),
+                   "weights_tag": weights_tag(args.name)}
+            event(kind="copy replaced", job=old["job"], new_job=new["job"], section=kind(old), reason=reason,
                   state=state, update=update)
             run.set(replacements=replacement_count[0])
             start_copy(new)
@@ -419,15 +434,15 @@ def main():
                         stop(old["job"], old["pid"])
                     copies.append(new)
                     event(kind="refreshed" if new.get("refreshes") else "copy joined", job=new["job"],
-                          replaced=new.get("refreshes"), section=new["section"], update=update)
+                          replaced=new.get("refreshes"), section=kind(new), update=update)
                     write_copies()
                 elif new.get("refreshes"):
                     # The old copy is still training: only this attempt is lost.
-                    event(kind="refresh failed", job=new["job"], section=new["section"], error=new["error"])
+                    event(kind="refresh failed", job=new["job"], section=kind(new), error=new["error"])
                     if "pid" in new:
                         stop(new["job"], new["pid"])
                 else:
-                    event(kind="replacement failed", job=new["job"], section=new["section"], error=new["error"])
+                    event(kind="replacement failed", job=new["job"], section=kind(new), error=new["error"])
                     if "pid" in new:
                         replace(new, "replacement failed")
             due = refresh_due()
@@ -501,8 +516,8 @@ def main():
             published = time.monotonic()
             per_section = {}
             for c in copies:
-                per_section.setdefault(c["section"], []).extend(c["episodes"].new())
-            sections = {str(k): section_stats(v) for k, v in sorted(per_section.items())}
+                per_section.setdefault(kind(c), []).extend(c["episodes"].new())
+            sections = {str(k): section_stats(v) for k, v in sorted(per_section.items(), key=lambda kv: str(kv[0]))}
             totals["steps"] += len(batch["action"])
             totals["episodes"] += sum(v["episodes"] for v in sections.values())
             totals["rounds"] += 1

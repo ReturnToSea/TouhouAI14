@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 23
+#define SHARED_VERSION 24
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -193,6 +193,10 @@ typedef struct {
     // ai_hold_done to it and holds the game until Python changes ai_hold_frame, for a screenshot.
     volatile unsigned long ai_hold_frame;
     volatile unsigned long ai_hold_done;
+    // Training (version 24): on a section 1 copy, 1 makes each episode the whole of Stage 1, from
+    // the stage start to the boss beaten or a death. Sections follow on from each other as in a
+    // real run, so the network meets each join from wherever its own play takes it.
+    volatile unsigned long ai_full_stage;
 } SharedBlock;
 
 #define POLICY_SAMPLE 0 // the network, sampling its action (training)
