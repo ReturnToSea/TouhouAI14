@@ -38,7 +38,7 @@ from net import PolicyValue  # noqa: E402
 from rollout import Weights  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
-from th14_control import Hook, MODE_AI, SPEEDS, request_restart, start_game  # noqa: E402
+from th14_control import MODE_AI, SPEEDS, request_restart  # noqa: E402
 
 OBS_LEGACY = 0x10  # native/observe.h
 LEGACY_INPUTS = 589
@@ -75,19 +75,7 @@ def episode_numbers(row, section):
 def play_copy(copy_info, args, tag, results, errors):
     section, seed = copy_info["section"], copy_info["seed"]
     try:
-        hook = Hook(copy_info["pid"])
-        copy_info["hook"] = hook
-        try:
-            start_game(hook)
-        except TimeoutError:
-            # Frozen at startup: one new copy in its place (the job name gets a suffix).
-            stop(copy_info["job"], copy_info["pid"])
-            copy_info["job"] += "-again"
-            copy_info["pid"] = launch(copy_info["job"])
-            print(f"{copy_info['job']}: relaunched after a startup freeze", flush=True)
-            hook = Hook(copy_info["pid"])
-            copy_info["hook"] = hook
-            start_game(hook)
+        hook = run_random.start_copy_game(copy_info)
         hook.set("ai_weights_tag", tag)
         hook.set("ai_seed", seed)
         hook.set("ai_eval", 1)

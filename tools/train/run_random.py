@@ -94,23 +94,33 @@ class Run:
             f.write(json.dumps(row) + "\n")
 
 
+def start_copy_game(copy_info):
+    """Connects to a launched copy and takes it to Stage 1, relaunching it once if it fails at
+    startup. Copies sometimes crash or freeze while the game sets up its graphics (always by game
+    frame 194, with crashes inside the graphics driver, nvd3dum.dll): a freeze shows as a
+    TimeoutError, a copy that already exited as an OSError (no hook block). The new copy's job
+    gets the suffix "-again". Returns the hook, also kept in copy_info["hook"]."""
+    try:
+        hook = Hook(copy_info["pid"])
+        copy_info["hook"] = hook
+        start_game(hook)
+    except (TimeoutError, OSError) as e:
+        stop(copy_info["job"], copy_info["pid"])
+        copy_info["job"] += "-again"
+        copy_info["pid"] = launch(copy_info["job"])
+        print(f"{copy_info['job']}: relaunched after a startup failure ({e!r})", flush=True)
+        hook = Hook(copy_info["pid"])
+        copy_info["hook"] = hook
+        start_game(hook)
+    return hook
+
+
 def setup_copy(copy_info, weights_ready, errors):
     """Menus, then the setup pass with the episode loop already switched on, so the copy goes
     straight from its setup into episodes. (Switching the loop on afterwards left a gap where the
     random AI played on without invincibility and reached the Game Over menu.)"""
     try:
-        hook = Hook(copy_info["pid"])
-        try:
-            start_game(hook)
-        except TimeoutError:
-            # Frozen while the game sets up its graphics (always at game frame 194; one logged a crash
-            # in the graphics driver's own thread). One new copy in its place.
-            stop(copy_info["job"], copy_info["pid"])
-            copy_info["job"] += "-again"
-            copy_info["pid"] = launch(copy_info["job"])
-            print(f"{copy_info['job']}: relaunched after a startup freeze", flush=True)
-            hook = Hook(copy_info["pid"])
-            start_game(hook)
+        hook = start_copy_game(copy_info)
         hook.set("ai_weights_tag", copy_info.get("weights_tag", 0))  # read when the episode loop starts
         hook.set("ai_hidden", 128)  # starts the AI, which makes the step buffer
         hook.set("mode", MODE_AI)

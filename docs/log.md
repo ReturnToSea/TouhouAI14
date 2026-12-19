@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-18
 
+### Startup crashes: relaunch also when the copy exits
+
+Run 3's first two automatic evaluations each lost one copy at startup (7:03 PM and 7:13 PM). Both crashed inside the graphics driver (`nvd3dum.dll`) while the game set up its graphics, the same as the earlier freezes, but these copies exited instead of hanging. The relaunch only caught a hang, so these went unrelaunched. The missing copy was re-run alone.
+
+The relaunch now covers both cases, in one helper (`start_copy_game` in `tools/train/run_random.py`) used by training setups, evaluation and replays. Tested by stopping a copy before connecting to it: it raised the same error as the real crash, then was relaunched and reached Stage 1.
+
+**Windows' logs (read-only check):**
+- Application log: 15 crashes of `th14.exe` in 3 days. The recent ones are all in `nvd3dum.dll` (NVIDIA's Direct3D 9 driver, version 32.0.16.1664). Two older ones were in the game itself, and one in `d3d9.dll`.
+- System log: no hardware error (WHEA) and no unexpected shutdown. One group of display driver resets (`nvlddmkm` 153, Display 4101) at 10:37 AM on 2026-12-16, none since.
+
+So it looks like a software fault in the driver's 32-bit Direct3D 9 code at device setup, more likely with many copies starting at once. Not proven: the hook wraps the game's device check, and that hasn't been ruled out.
+
 ### Baseline on the new build, and run 3 started
 
 **Baseline:** the 3,001-update network from run 2, evaluated on the new build (6 seeds, 100 episodes per section, greedy): 41 deaths, against 55 on the old build. Look-ahead misses fell from 23 to 0, including the boss sections, which couldn't be replayed before. Wrong choices: 37 (32 before). Enemy contact: 4. Two of those were flagged in time, and in the other two a fairy moving sideways overlapped the player by 0.1 pixels or less; enemy movement is still assumed straight. Clear rates: 98%, 100%, 99%, 97% by section. One copy (seed 1007, section 3) ended up in the wrong game from the menus, probably a lost key press under load, and was re-run alone.
