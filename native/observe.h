@@ -66,6 +66,9 @@ typedef struct {
 int observe_audit_path(unsigned char *bullet, int action, ObsAuditPath *path);
 // Times a bullet that needed a path was left flying straight because the path pool was full.
 unsigned long observe_path_overflows(void);
+// Bullets whose animation the look-ahead's copy couldn't follow (it then falls back to the measured
+// spawn length and sprite sizes), since the game started.
+unsigned long observe_anm_fallbacks(void);
 // Paths of aimed bullets that got the standing-still path for every move (pool full), paths cut short
 // by something the copy of the bullet update doesn't do, and paths whose sprite size is a guess after
 // a type change; all counted since the game started.

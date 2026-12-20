@@ -184,6 +184,8 @@ static __forceinline void bullet_offset(const Bullet *b, float t, float *dx, flo
 #define QUEUE_ENTRY 0x2C
 #define BULLET_GRACE 0xBFC // frames left in which it isn't removed off screen
 #define BULLET_SPRITE 0x54
+#define BULLET_TYPE 0x13EC
+#define BULLET_COLOR 0x13EE
 #define BULLET_TYPES 0x4D1E90 // bullet type table, 0x114 per type; hitbox width at +0x104
 #define BULLET_TYPE_SIZE 0x114
 #define BULLET_TYPE_WIDTH 0x104
@@ -209,6 +211,13 @@ typedef struct {
     int wrap_count, wrap_max, wrap_sides;
     int keep_cur, keep_mode; float keep_f;
     int scale_cur, scale_limit, scale_mode; float scale_f, scale_start, scale_end;
+    // The bullet's animation (its animation player at +0x28): see anm_step.
+    int anm;                    // followed (0: fall back to the measured spawn length and sprite sizes)
+    BYTE *anm_ip, *anm_start, *anm_file;
+    int anm_sprite, anm_cur, anm_ivars[4], anm_interrupt, anm_type, anm_color;
+    unsigned long anm_flags;    // +0x18
+    float anm_clock;
+    DWORD anm_cb_sprite, anm_cb_interrupt;
 } Sim;
 
 // The game's angle wrap (0x407170 and its copies): into -pi..pi, a bounded number of steps.
@@ -243,6 +252,193 @@ static float sim_radius(const Sim *s)
     return 0.5f * (s->w > s->h ? s->w : s->h) * scale; // a box, approximated by a circle
 }
 
+// --- A copy of the bullet's animation (the game's interpreter 0x46fe50, for the instructions bullet
+// scripts use; checked offline against recorded bullets with tools/train/bullet_rules.py). The script
+// decides when a spawn ends (it sets I0, +0x4ac in the player, bullet +0x4d4), the sprite (the size the
+// off-screen test and wrapping use) and, at its end, deletes the bullet. Read from the code: an
+// instruction is (s16 type, u16 size, s16 time, u16 variable mask, arguments); the player runs every
+// instruction whose time has come, then steps its clock by one (game speed 1).
+#define ANM_VM 0x28
+static unsigned long g_anm_fallbacks = 0; // paths on which the copy couldn't follow the animation
+
+static void anm_init(Sim *s, BYTE *b)
+{
+    BYTE *vm = b + ANM_VM;
+    s->anm = 0;
+    s->anm_ip = READ_PTR(vm + 0x28);
+    s->anm_start = READ_PTR(vm + 0x38);
+    s->anm_file = READ_PTR(vm + 0x30);
+    s->anm_sprite = *(WORD *)(vm + 0x34);
+    s->anm_flags = (unsigned long)READ_INT(vm + 0x18);
+    s->anm_cur = READ_INT(vm + 0x54C);
+    s->anm_clock = READ_FLOAT(vm + 0x550);
+    for (int k = 0; k < 4; k++) s->anm_ivars[k] = READ_INT(vm + 0x4AC + 4 * k);
+    s->anm_interrupt = READ_INT(vm + 0x4A0);
+    s->anm_cb_sprite = (DWORD)READ_INT(vm + 0x5AC);
+    s->anm_cb_interrupt = (DWORD)READ_INT(vm + 0x5C4);
+    s->anm_type = READ_SHORT(b + BULLET_TYPE);
+    s->anm_color = READ_SHORT(b + BULLET_COLOR);
+    // Callbacks other than the bullet's sprite choice, or a slowdown, aren't in the copy.
+    if (READ_INT(vm + 0x5B8) || READ_INT(vm + 0x5A8) || READ_INT(vm + 0x594) || READ_FLOAT(vm + 0x598) > 0.0f ||
+        (s->anm_cb_sprite && s->anm_cb_sprite != 0x41BB70) || !s->anm_start || !s->anm_file) {
+        g_anm_fallbacks++;
+        return;
+    }
+    s->anm = 1;
+}
+
+static int anm_int_var(Sim *s, LONG n)
+{
+    if (n >= 10000 && n <= 10003) return (int)(n - 10000);
+    s->anm = 0;
+    return -1;
+}
+
+// The size of sprite number n of the bullet's animation file (+0x11c, 0x48 bytes a sprite).
+static void anm_size(Sim *s)
+{
+    BYTE *table = READ_PTR(s->anm_file + 0x11C);
+    if (!table) {
+        s->anm = 0;
+        return;
+    }
+    s->sprite_w = READ_FLOAT(table + s->anm_sprite * 0x48 + 0x34);
+    s->sprite_h = READ_FLOAT(table + s->anm_sprite * 0x48 + 0x38);
+}
+
+// One step. Returns 1 if the script ended (the game deletes the bullet). Clears s->anm (and the
+// caller falls back) on anything the copy doesn't follow.
+static int anm_step(Sim *s)
+{
+    if (!s->anm_ip || (s->anm_flags & 0x100000)) return 0;
+    if (s->anm_interrupt) {
+        // 0x46ffe1: to the label (type 5) with its number, or else one numbered -1.
+        BYTE *found = NULL, *fallback = NULL, *ip = s->anm_start;
+        for (int n = 0; n < 1024; n++) {
+            SHORT type = *(SHORT *)ip;
+            if (type == -1) break;
+            if (type == 5) {
+                LONG label = *(LONG *)(ip + 8);
+                if (label == s->anm_interrupt) {
+                    found = ip;
+                    break;
+                }
+                if (label == -1) fallback = ip;
+            }
+            ip += *(WORD *)(ip + 2);
+        }
+        s->anm_flags &= ~0x4000ul;
+        s->anm_interrupt = 0;
+        if (!found) found = fallback;
+        if (!found) {
+            s->anm = 0;
+            return 0;
+        }
+        s->anm_cur = *(SHORT *)(found + 4);
+        s->anm_clock = (float)s->anm_cur;
+        s->anm_ip = found + *(WORD *)(found + 2);
+        s->anm_flags |= 1;
+    }
+    for (int n = 0; n < 256; n++) {
+        BYTE *ip = s->anm_ip;
+        SHORT type = *(SHORT *)ip;
+        WORD size = *(WORD *)(ip + 2), mask = *(WORD *)(ip + 6);
+        if (*(SHORT *)(ip + 4) > s->anm_cur) break;
+        const LONG *a = (const LONG *)(ip + 8);
+        switch (type) {
+        case -1:
+        case 1: // the end: the bullet is deleted
+            s->anm_ip = NULL;
+            return 1;
+        case 2: // stops, without stepping the clock
+            s->anm_ip = NULL;
+            return 0;
+        case 3:
+        case 4: // waits here for an interrupt: the clock is wound back a step, then stepped below
+            s->anm_flags |= 0x4000;
+            s->anm_cur--;
+            s->anm_clock = s->anm_clock - 1.0f;
+            goto stepped;
+        case 100: { // an integer variable set
+            int value = a[1];
+            if (mask & 2) {
+                int k = anm_int_var(s, a[1]);
+                if (k < 0) return 0;
+                value = s->anm_ivars[k];
+            }
+            if (mask & 1) {
+                int k = anm_int_var(s, a[0]);
+                if (k < 0) return 0;
+                s->anm_ivars[k] = value;
+            }
+            break;
+        }
+        case 200: // a jump, setting the clock
+            s->anm_cur = a[1];
+            s->anm_clock = (float)a[1];
+            s->anm_ip = s->anm_start + a[0];
+            continue;
+        case 300: { // the sprite; for a bullet chosen by its type and colour (0x41bb70)
+            int number = a[0];
+            if (mask & 1) {
+                int k = anm_int_var(s, a[0]);
+                if (k < 0) return 0;
+                number = s->anm_ivars[k];
+            }
+            if (s->anm_cb_sprite && READ_INT(BULLET_TYPES + 4 + s->anm_type * BULLET_TYPE_SIZE) >= 0) {
+                number = READ_INT(BULLET_TYPES + 4 + 4 * (s->anm_type * 0x45 + number + s->anm_color * 4));
+            }
+            if (number < 0) { // the game's default sprite: not in the copy
+                s->anm = 0;
+                return 0;
+            }
+            s->anm_sprite = number;
+            break;
+        }
+        // Only how it is drawn (read from their handlers); 0 does nothing, 5 is a label.
+        case 0: case 5: case 302: case 303: case 304: case 401: case 402: case 403: case 409: case 412:
+        case 415: case 424: case 436:
+            break;
+        default:
+            s->anm = 0;
+            return 0;
+        }
+        s->anm_ip = ip + size;
+    }
+stepped:
+    s->anm_cur++;
+    s->anm_clock = s->anm_clock + 1.0f;
+    return 0;
+}
+
+// A type change (0x4186ae): the player is cleared (0x40cc90), the bullet's sprite callback set again,
+// the type's script loaded at clock 0 (0x46f520) and stepped once straight away; with bit 0x8000 of
+// the colour it also gets interrupt 2 (0x41bd80). The new sprite counts from this update on.
+static void anm_load(Sim *s, int type, int color, int jump)
+{
+    s->anm_type = type;
+    s->anm_color = color;
+    if (!s->anm) return;
+    BYTE **scripts = (BYTE **)READ_PTR(s->anm_file + 0x120);
+    LONG number = READ_INT(BULLET_TYPES + type * BULLET_TYPE_SIZE);
+    if (!scripts || number < 0) {
+        s->anm = 0;
+        return;
+    }
+    s->anm_ip = s->anm_start = scripts[number];
+    s->anm_flags = 0;
+    for (int k = 0; k < 4; k++) s->anm_ivars[k] = 0;
+    s->anm_interrupt = 0;
+    s->anm_sprite = 0;
+    s->anm_cb_sprite = 0x41BB70;
+    s->anm_cb_interrupt = 0;
+    s->anm_cur = 0;
+    s->anm_clock = 0.0f;
+    if (anm_step(s)) s->anm = 0; // ended at once: not in the copy
+    if (jump) s->anm_interrupt = 2;
+    if (s->anm) anm_size(s);
+}
+
 static void sim_init(Sim *s, BYTE *b, SHORT state)
 {
     const float *v = (const float *)(b + BULLET_DATA);
@@ -269,6 +465,7 @@ static void sim_init(Sim *s, BYTE *b, SHORT state)
         s->sprite_w = READ_FLOAT(sprite + 0x34);
         s->sprite_h = READ_FLOAT(sprite + 0x38);
     }
+    anm_init(s, b);
     s->stored_speed = READ_FLOAT(b + 0x12B4);
     s->stored_angle = READ_FLOAT(b + 0x12B8);
     s->stored_x = READ_FLOAT(b + 0x12BC);
@@ -340,8 +537,6 @@ static void sim_init(Sim *s, BYTE *b, SHORT state)
 // it to that type: the game takes the new sprite from its animation, which this copy doesn't run, so
 // it uses the commonest size among live flying bullets of that type now. Remembered for one
 // observation (g_sprite_generation). Returns 0 if no live bullet has that type.
-#define BULLET_TYPE 0x13EC
-#define BULLET_COLOR 0x13EE
 static unsigned long g_sprite_generation = 1;
 static struct { unsigned long generation; long key; int found; float w, h; } g_sprite_memo[64];
 static int sprite_of_type(int type, int color, float *w, float *h)
@@ -434,6 +629,9 @@ static void sim_queue(Sim *s, float ppx, float ppy)
             s->x = s->x - s->vx * 4.0f;
             s->y = s->y - s->vy * 4.0f;
             s->respawned = 1;
+            // 0x4113e0: its animation gets interrupt 7 + i0 (the spawn labels).
+            if (s->anm_cb_interrupt) s->anm = 0;
+            s->anm_interrupt = i0 + 7;
             break;
         case 0x4: {
             s->effects |= 0x4;
@@ -495,7 +693,8 @@ static void sim_queue(Sim *s, float ppx, float ppy)
             int type = (int)(SHORT)(i0 & 0xFFFF), color = (int)(i1 & 0x7FFF);
             s->w = s->h = READ_FLOAT(BULLET_TYPES + (DWORD)type * BULLET_TYPE_SIZE + BULLET_TYPE_WIDTH);
             s->flags |= 0x10;
-            if (!sprite_of_type(type, color, &s->sprite_w, &s->sprite_h)) s->sprite_guess = 1;
+            anm_load(s, type, color, (i1 & 0x8000) != 0);
+            if (!s->anm && !sprite_of_type(type, color, &s->sprite_w, &s->sprite_h)) s->sprite_guess = 1;
             break;
         }
         case 0x400: // cancelled (state 4): can't hit any more
@@ -690,6 +889,18 @@ static void sim_after_move(Sim *s)
     s->timer++;
 }
 
+// 0x416d25: at the end of the update, unless frozen (0x200), the animation steps; its sprite is the one
+// the next update's off-screen test uses, and the end of its script deletes the bullet.
+static void sim_animate(Sim *s)
+{
+    if (!s->anm || s->gone || (s->flags & 0x200)) return;
+    if (anm_step(s)) {
+        s->gone = 1;
+        return;
+    }
+    if (s->anm) anm_size(s);
+}
+
 // One update of the bullet, with the player at (ppx, ppy) after its own move in that frame (the
 // player updates first). Returns the number of times the game tests it against the player in it;
 // for two, (mx, my) is where the first test is.
@@ -710,10 +921,13 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my)
             *mx = s->x;
             *my = s->y;
         }
-        // The game flies on when its sprite says so (+0x4d4); measured: on the update that starts
-        // with the timer at 14, or the next one after being sent back to spawning by the queue.
-        if (!s->respawned && s->timer + 1 < SPAWN_FRAMES) {
+        // The game flies on once its animation has set I0 (+0x4d4). Without the animation, as
+        // measured: on the update that starts with the timer at 14, or the next one after being sent
+        // back to spawning by the queue.
+        int flies = s->anm ? s->anm_ivars[0] != 0 : (s->respawned || s->timer + 1 >= SPAWN_FRAMES);
+        if (!flies) {
             sim_after_move(s);
+            sim_animate(s);
             return tests;
         }
         s->state = 1;
@@ -792,6 +1006,7 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my)
         tests++;
     }
     sim_after_move(s);
+    sim_animate(s);
     return tests;
 }
 
@@ -856,6 +1071,7 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     Path *p = &g_paths[i];
     static Sim s;
     sim_init(&s, b, state);
+    int anm_started = s.anm;
     float x0 = s.x, y0 = s.y;
     p->x[0] = p->y[0] = p->mx[0] = p->my[0] = 0.0f;
     p->tests[0] = 0;
@@ -865,6 +1081,7 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     sim_frames(&s, p, 1, px, py, 0, slow_from, x0, y0, &aim_t);
     if (s.unmodelled) g_unmodelled++;
     if (s.sprite_guess) g_sprite_guesses++;
+    if (anm_started && !s.anm) g_anm_fallbacks++;
     path_finish(p);
     if (aim_t < 0) return i;
     if (g_aim_count >= MAX_AIMED) {
@@ -1635,6 +1852,11 @@ int observe_audit_path(BYTE *b, int action, ObsAuditPath *out)
     g_path_count = saved;
     g_aim_count = saved_aim;
     return 1;
+}
+
+unsigned long observe_anm_fallbacks(void)
+{
+    return g_anm_fallbacks;
 }
 
 unsigned long observe_path_overflows(void)

@@ -1350,8 +1350,8 @@ static void write_report(void)
             TOL, g_frames, g_untracked, g_path_skips, g_group_overflow, observe_path_overflows() - g_overflows_at_start);
     unsigned long aim_overflows, unmodelled, sprite_guesses;
     observe_path_counts(&aim_overflows, &unmodelled, &sprite_guesses);
-    fprintf(f, "\"aim_overflows\": %lu, \"unmodelled\": %lu, \"sprite_guesses\": %lu,\n", aim_overflows, unmodelled,
-            sprite_guesses);
+    fprintf(f, "\"aim_overflows\": %lu, \"unmodelled\": %lu, \"sprite_guesses\": %lu, \"anm_fallbacks\": %lu,\n",
+            aim_overflows, unmodelled, sprite_guesses, observe_anm_fallbacks());
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
