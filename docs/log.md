@@ -4,6 +4,26 @@ Newest first.
 
 ## 2026-12-19
 
+### Speed of the exact look-ahead, and two exact speed-ups
+
+Measured with a new speed mode of the audit (`audit.py run --speed`): the same wandering game
+through all six stages with the checks off, timing every frame and, every 2 frames, a decision as
+in training; 12 copies at once. Per copy, real frames per second with the AI and look-ahead, first
+as built and then after two speed-ups: Stage 1 6,631 → 6,749 (no AI: 17,146); Stage 2 3,017 →
+3,398; Stage 3 7,110 → 7,497; Stage 4 594 → 992 (no AI: 7,717); Stage 5 2,338 → 4,432; Stage 6
+3,086 → 4,382. The costs are the bullet copy (in every stage, also without the look-ahead, since the
+bullet inputs use it) and, in Stage 4, the curved lasers. Both speed-ups keep the look-ahead exact:
+each laser rectangle's sin and cos are worked out once rather than once per move, with far
+rectangles skipped; and a bullet's path is carried on from the last observation when its whole
+copied state matches byte for byte (95% of paths). Whole-game audits through the new code
+(`audit-v3-full19`, `-full20`) gave the same results as before. Details and the full table:
+[audit notes](notes/audit.md#speed-of-the-exact-look-ahead-2026-12-19).
+
+**Gameplay unchanged:** the 13,000-frame trace with the AI making decisions throughout (6,537, with
+the look-ahead) is identical to the reference `eval-trace-v22`. That trace is Stage 1 only; in the
+speed runs, the games with and without the look-ahead played exactly the same number of frames in
+each of stages 2 to 6, which they wouldn't if the look-ahead changed play.
+
 ### Lasers and enemy bodies in the look-ahead, exact one frame ahead
 
 Items 13 and 14. The look-ahead now runs copies of both laser updates (line and curved), their hit

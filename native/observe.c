@@ -1244,8 +1244,25 @@ static void enemy_move_step(EnemyMove *E)
 
 // Runs updates from..PATH_FRAMES with the player making move `action` from (px, py), writing them
 // into p as offsets from (x0, y0). *aim_t, if given, gets the first update that aimed at the player.
+// What a bullet's last path left, so the next observation can carry it on (see bullet_path).
+#define PCACHE_N 2048 // bullets are 0x13f4 apart in one array: up to 2048 in a row get different entries
+typedef struct {
+    BYTE *b;
+    long frame;   // the game frame the path started from
+    int valid;
+    int base;     // a ring: update k of the path from `frame` is at [(base + k) % (PATH_FRAMES + 1)]
+    BYTE queue[18 * QUEUE_ENTRY];
+    Sim snap[PATH_FRAMES + 1]; // the copy's state after each update (0: as read)
+    float x[PATH_FRAMES + 1], y[PATH_FRAMES + 1], mx[PATH_FRAMES + 1], my[PATH_FRAMES + 1];
+    float lx[PATH_FRAMES + 1], ly[PATH_FRAMES + 1], radius[PATH_FRAMES + 1]; // absolute, not offsets
+    unsigned char tests[PATH_FRAMES + 1];
+    int gone_t;
+} PathCache;
+static PathCache *g_pcache;
+static unsigned long g_pcache_hits = 0, g_pcache_misses = 0;
+
 static void sim_frames(Sim *s, Path *p, int from, float px, float py, int action, int slow_from, float x0,
-                       float y0, int *aim_t)
+                       float y0, int *aim_t, PathCache *c)
 {
     for (int t = from; t <= PATH_FRAMES; t++) {
         float ox, oy, mx = 0.0f, my = 0.0f, lx = 0.0f, ly = 0.0f;
@@ -1262,6 +1279,18 @@ static void sim_frames(Sim *s, Path *p, int from, float px, float py, int action
         p->tests[t] = (unsigned char)tests;
         p->radius[t] = sim_radius(s);
         if (s->gone && p->gone_t > t) p->gone_t = t;
+        if (c) {
+            int r = (c->base + t) % (PATH_FRAMES + 1);
+            c->x[r] = s->x;
+            c->y[r] = s->y;
+            c->mx[r] = mx;
+            c->my[r] = my;
+            c->lx[r] = lx;
+            c->ly[r] = ly;
+            c->tests[r] = (unsigned char)tests;
+            c->radius[r] = p->radius[t];
+            memcpy(&c->snap[r], s, sizeof(Sim));
+        }
     }
     p->vx = s->vx;
     p->vy = s->vy;
@@ -1301,7 +1330,7 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     }
     int i = g_path_count++;
     Path *p = &g_paths[i];
-    static Sim s;
+    static Sim s, cmp;
     sim_init(&s, b, state);
     int anm_started = s.anm;
     float x0 = s.x, y0 = s.y;
@@ -1310,7 +1339,61 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     p->radius[0] = sim_radius(&s);
     p->gone_t = PATH_FRAMES + 1;
     int aim_t = -1;
-    sim_frames(&s, p, 1, px, py, 0, slow_from, x0, y0, &aim_t);
+    // Carry on the path from 1 or 2 frames ago when the bullet is exactly where the copy said it would
+    // be: its whole copied state as read now equals the copy's state after those updates, and its
+    // queue is unchanged. The copy depends only on that state, the queue and fixed game data (and on
+    // the player for aimed bullets and the distance rule, which aren't carried on), so the path from
+    // here is the same as running it again. Positions are kept absolute so the offsets round the same.
+    if (!g_pcache) {
+        g_pcache = (PathCache *)VirtualAlloc(NULL, sizeof(PathCache) * PCACHE_N, MEM_COMMIT | MEM_RESERVE,
+                                             PAGE_READWRITE);
+    }
+    PathCache *c = g_pcache ? &g_pcache[((size_t)b / 0x13F4) % PCACHE_N] : NULL;
+    long now = game_frame();
+    int near_on = g_near_active && (s.near_mode == 1 || s.near_mode == 2);
+    int from = 1;
+    if (c && c->valid && c->b == b && !near_on) {
+        long d = now - c->frame;
+        if (d >= 1 && d <= 2) {
+            memcpy(&cmp, &c->snap[(c->base + d) % (PATH_FRAMES + 1)], sizeof(Sim));
+            cmp.t = s.t;
+            if (memcmp(&cmp, &s, sizeof(Sim)) == 0 && memcmp(c->queue, b + QUEUE, sizeof(c->queue)) == 0) {
+                int keep = PATH_FRAMES - (int)d;
+                for (int t = 1; t <= keep; t++) {
+                    int o = (c->base + t + (int)d) % (PATH_FRAMES + 1);
+                    p->x[t] = c->x[o] - x0;
+                    p->y[t] = c->y[o] - y0;
+                    p->mx[t] = c->mx[o] - x0;
+                    p->my[t] = c->my[o] - y0;
+                    p->lx[t] = c->lx[o] - x0;
+                    p->ly[t] = c->ly[o] - y0;
+                    p->tests[t] = c->tests[o];
+                    p->radius[t] = c->radius[o];
+                }
+                if (c->gone_t <= PATH_FRAMES) p->gone_t = c->gone_t - (int)d;
+                c->base = (c->base + (int)d) % (PATH_FRAMES + 1);
+                if (c->gone_t <= PATH_FRAMES) c->gone_t -= (int)d;
+                memcpy(&s, &c->snap[(c->base + keep) % (PATH_FRAMES + 1)], sizeof(Sim));
+                s.t = keep;
+                from = keep + 1;
+                g_pcache_hits++;
+            }
+        }
+    }
+    if (c && from == 1) {
+        g_pcache_misses++;
+        c->b = b;
+        c->base = 0;
+        memcpy(&c->snap[0], &s, sizeof(Sim));
+        memcpy(c->queue, b + QUEUE, sizeof(c->queue));
+        c->gone_t = PATH_FRAMES + 1;
+    }
+    sim_frames(&s, p, from, px, py, 0, slow_from, x0, y0, &aim_t, c);
+    if (c) {
+        if (p->gone_t < c->gone_t) c->gone_t = p->gone_t;
+        c->frame = now;
+        c->valid = aim_t < 0 && !near_on && !s.unmodelled && !s.sprite_guess && !s.aimed;
+    }
     if (s.unmodelled) g_unmodelled++;
     if (s.sprite_guess) g_sprite_guesses++;
     if (anm_started && !s.anm) g_anm_fallbacks++;
@@ -1337,7 +1420,7 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
         *q = *p;
         run = before;
         q->gone_t = p->gone_t < aim_t ? p->gone_t : PATH_FRAMES + 1;
-        sim_frames(&run, q, aim_t, px, py, a, slow_from, x0, y0, NULL);
+        sim_frames(&run, q, aim_t, px, py, a, slow_from, x0, y0, NULL, NULL);
         path_finish(q);
     }
     *aim = k;
@@ -1860,12 +1943,15 @@ static int laser_rects(const LaserSim *L, LaserRect *out, int max)
     return n;
 }
 
-// The game's test (0x44f0b0) of a player centred at (px, py) with box half-sizes (bw, bh).
-static int laser_rect_hit(const LaserRect *r, float px, float py, float bw, float bh)
+// The game's test (0x44f0b0) of a player centred at (px, py) with box half-sizes (bw, bh): the
+// player's offset rotated by -angle (sin and cos in double, rounded to float; worked out once per
+// rectangle by the caller, the same values), against the rectangle. With a quick miss when the point is surely out of reach: a hit needs along in [-bw, len + bw] and
+// |across| <= w / 2 + bh, so distance <= len + w / 2 + bw + bh (2 px spare for rounding).
+static __forceinline int laser_rect_hit_sc(const LaserRect *r, float s, float c, float reach2, float px, float py,
+                                           float bw, float bh)
 {
     float dx = px - r->x, dy = py - r->y;
-    float na = -r->angle;
-    float s = (float)sin((double)na), c = (float)cos((double)na);
+    if (dx * dx + dy * dy > reach2) return 0;
     float across = dy * c + s * dx;
     float along = c * dx - dy * s;
     if (along - bw > r->len) return 0;
@@ -1966,6 +2052,7 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
     float bw = player ? READ_FLOAT(player + 0x648) : 2.0f, bh = player ? READ_FLOAT(player + 0x64C) : 2.0f;
     static LaserSim sim;
     static LaserRect rects[LASER_MAX_RECTS];
+    static float rect_s[LASER_MAX_RECTS], rect_c[LASER_MAX_RECTS], rect_reach2[LASER_MAX_RECTS];
     for (int l = 0; l < laser_count; l++) {
         int latest = 0;
         for (int a = 0; a < 18; a++) if (first[a] > latest) latest = first[a];
@@ -1975,11 +2062,18 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
             laser_step(&sim);
             if (sim.gone) break;
             int n = laser_rects(&sim, rects, LASER_MAX_RECTS);
+            for (int k = 0; k < n; k++) {
+                float na = -rects[k].angle;
+                rect_s[k] = (float)sin((double)na);
+                rect_c[k] = (float)cos((double)na);
+                float reach = rects[k].len + rects[k].w * 0.5f + bw + bh + 2.0f;
+                rect_reach2[k] = reach * reach;
+            }
             for (int a = 0; a < 18; a++) {
                 if (t >= first[a]) continue;
                 float ax = px + path_x[a][t], ay = py + path_y[a][t];
                 for (int k = 0; k < n; k++) {
-                    if (laser_rect_hit(&rects[k], ax, ay, bw, bh)) {
+                    if (laser_rect_hit_sc(&rects[k], rect_s[k], rect_c[k], rect_reach2[k], ax, ay, bw, bh)) {
                         first[a] = t;
                         break;
                     }
@@ -2212,8 +2306,32 @@ static void build_items(float *out, float px, float py)
     }
 }
 
+// Time spent in each part of observe_build, in microseconds, summed over calls (speed measurements).
+static double g_obs_us[OBS_TIMING_PARTS];
+static LARGE_INTEGER g_obs_qpf;
+static __forceinline void obs_lap(LARGE_INTEGER *last, int part)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    g_obs_us[part] += (double)(now.QuadPart - last->QuadPart) * 1e6 / (double)g_obs_qpf.QuadPart;
+    *last = now;
+}
+void observe_path_cache(unsigned long *hits, unsigned long *misses)
+{
+    *hits = g_pcache_hits;
+    *misses = g_pcache_misses;
+}
+
+void observe_timing(double *out)
+{
+    for (int i = 0; i < OBS_TIMING_PARTS; i++) out[i] = g_obs_us[i];
+}
+
 void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, float *out, ObsInfo *info)
 {
+    LARGE_INTEGER lap;
+    if (!g_obs_qpf.QuadPart) QueryPerformanceFrequency(&g_obs_qpf);
+    QueryPerformanceCounter(&lap);
     memset(out, 0, (size_t)l->total * sizeof(float));
     BYTE *frame_object = READ_PTR(ADDR_FRAME_OBJECT);
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
@@ -2242,6 +2360,7 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
 
     int slow_from = focus_from(player);
     int count = read_bullets(px, py, player_radius, flags, slow_from);
+    obs_lap(&lap, 0);
     select_smallest(&g_bullets[0].key, sizeof(Bullet) / sizeof(float), g_order, count, l->bullet_count);
     int kept = count < l->bullet_count ? count : l->bullet_count;
     for (int i = 0; i < kept; i++) {
@@ -2263,13 +2382,17 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     if (!(flags & OBS_NO_SUMMARY)) build_summary(out + l->summary, count);
 
     static Segment segments[256];
+    obs_lap(&lap, 1);
     int laser_count = read_lasers(out + l->lasers, segments, px, py);
+    obs_lap(&lap, 2);
     if (flags & OBS_NO_LOOKAHEAD) {
         for (int a = 0; a < 18; a++) out[l->lookahead + a] = 1.0f;
     } else {
         int bodies = (flags & OBS_LEGACY) ? 0 : read_bodies(g_bodies, MAX_BODIES, px, py);
+        obs_lap(&lap, 3);
         build_lookahead(out + l->lookahead, flags, count, g_bodies, bodies, segments, laser_count, px, py,
                         player_radius_max, slow_from);
+        obs_lap(&lap, 4);
     }
 
     BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
@@ -2279,6 +2402,7 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
 
     if (g_calls++ % ITEM_SCAN_INTERVAL == 0) scan_items();
     build_items(out + l->items, px, py);
+    obs_lap(&lap, 5);
 
     if (flags & OBS_GRID) {
         float *grid = out + l->grid;

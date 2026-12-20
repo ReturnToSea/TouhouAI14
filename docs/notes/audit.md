@@ -455,6 +455,51 @@ given and read the game speed), and gives each body a full path instead of a str
 and isn't copied): for example 3,382 of 98,327 off at 8 frames in Stage 1's first section, and most
 of the Stage 4 boss's second spell, whose familiars change course often.
 
+## Speed of the exact look-ahead (2026-12-19)
+
+**How it's measured:** `audit.py run --speed ai|nolook|noai` plays the same wandering, invincible
+game as the audit through all six stages, with the checks off, and every 2 frames makes a decision
+as in training (inputs, both networks with 128 hidden units, sampling) without using it, so play is
+the same in every mode (the frame counts match exactly). The hook times each frame and each
+decision per stage, and the parts of building the inputs. 12 copies at once (as in training),
+`build-audit2`, seed 7, no-draw speed, PC otherwise idle (2–8% CPU before starting). One run each.
+
+Real frames per second per copy (median over the 12):
+
+| Stage | No AI | AI, no look-ahead | AI with look-ahead, as first built | + laser tests sped up | + bullet paths carried on |
+|---|---|---|---|---|---|
+| 1 | 17,146 | 8,274 | 6,631 | 6,550 | 6,749 |
+| 2 | 11,447 | 3,583 | 3,017 | 3,160 | 3,398 |
+| 3 | 15,788 | 8,736 | 7,110 | 7,116 | 7,497 |
+| 4 | 7,717 | 2,056 | 594 | 929 | 992 |
+| 5 | 13,818 | 2,499 | 2,338 | 2,306 | 4,432 |
+| 6 | 11,400 | 3,516 | 3,086 | 3,080 | 4,382 |
+
+Time per decision in the last version, in µs (mean): Stage 1 168 (bullets with their paths 78,
+look-ahead tests 47, network and the step record 20, enemy paths 12); Stage 2 356 (bullets 231);
+Stage 4 1,668 (look-ahead tests 1,105, nearly all the curved lasers' copy and rectangles; bullets
+491); Stage 5 282; Stage 6 252. "AI, no look-ahead" still runs the bullet copy (the bullet inputs use
+its next-frame movement and removal time), which is why it costs so much in stages 2, 4 and 5.
+
+The earlier figure (2026-12-16: the AI cost 14%) was measured waiting at the very start of Stage 1,
+with almost no bullets; these are whole stages.
+
+**Two speed-ups, both exact:**
+- **Laser tests:** each rectangle's sin and cos of −angle are worked out once instead of once per
+  move (the same expressions, so the same values), and a rectangle is skipped for a point farther
+  from its start than length + width / 2 + the box's half-sizes + 2 px, which can't be a hit (a hit
+  needs along in [−bw, length + bw] and |across| ≤ width / 2 + bh).
+- **Bullet paths carried on:** each bullet's copied state after every update of its last path is
+  kept (a ring of 31 states per bullet slot, about 29 MB per game copy). At the next observation, 1
+  or 2 frames later, if the state read from the bullet now is byte for byte the copy's state after
+  that many updates (apart from the update count) and the bullet's queue bytes are unchanged, the
+  path is carried on: the copy depends only on that state, the queue and fixed game data, so it's
+  the same as running it again; positions are kept absolute, so the offsets round the same. Aimed
+  bullets, bullets under Stage 6's distance rule and paths that used a guess are always worked out
+  afresh. 95% of paths were carried on in the speed run (98% in the audit, which observes every
+  frame). Checked by whole-game audits through the same code (`audit-v3-full19`, `-full20`): results
+  unchanged.
+
 ## Results
 
 The first whole-game run (2026-12-19) is in the [log](../log.md): hits exact except where the

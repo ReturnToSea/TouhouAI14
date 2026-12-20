@@ -2439,7 +2439,7 @@ static void update_audit(unsigned long *input)
     stop_audit_if_cleared();
     if (!g_shared->audit) return;
     if (g_audit == 0) {
-        g_audit = audit_start(g_log_path, g_shared->audit_seed, g_shared->audit == 2) ? 1 : -1;
+        g_audit = audit_start(g_log_path, g_shared->audit_seed, (int)g_shared->audit) ? 1 : -1;
         log_line("audit: %s (seed %lu)", g_audit == 1 ? "started" : "could NOT start", g_shared->audit_seed);
     }
     if (g_audit != 1) return;

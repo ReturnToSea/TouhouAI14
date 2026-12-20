@@ -26,6 +26,8 @@ from th14_control import MODE_AI, SPEEDS  # noqa: E402
 KIND_NAMES = ["circle", "circle, scaled", "box", "box, scaled"]
 MODELLED = 0x1 | 0x8  # effects the look-ahead models (native/observe.c bullet_path)
 STALL_SECONDS = 60
+# Speed mode (native/audit.c): the same wandering, no checks; times frames and training's decisions.
+SPEED_MODES = {"ai": 3, "nolook": 4, "noai": 5}
 
 
 def write_status(folder, status, lock):
@@ -61,7 +63,7 @@ def run_copy(name, index, seed, args, status, lock, pids):
         hook.set("input", 0)
         hook.set("mode", MODE_AI)
         hook.set("audit_seed", seed)
-        hook.set("audit", 2 if args.record else 1)
+        hook.set("audit", SPEED_MODES[args.speed] if args.speed else 2 if args.record else 1)
         hook.set("speed", SPEEDS["no-draw"])
         note(state="auditing")
         deadline = time.monotonic() + args.minutes * 60
@@ -126,7 +128,43 @@ def run(args):
                 run_random.stop(status["copies"][i].get("job", ""), pid)
     status["finished"] = time.ctime()
     write_status(folder, status, lock)
-    report(args)
+    speed_report(args) if args.speed else report(args)
+
+
+def speed_report(args):
+    """Per stage: each copy's real frames per second, and the decision's time (inputs + network)."""
+    folder = REPO / "runs" / args.name
+    status = json.loads((folder / "status.json").read_text())
+    rows = collections.defaultdict(list)
+    mode = None
+    for c in status["copies"]:
+        path = REPO / "runs" / c.get("job", "") / "hook.log.audit"
+        if not c.get("job") or not path.exists():
+            continue
+        data = json.loads(path.read_text())
+        mode = data.get("speed_mode")
+        for st in data.get("stages", []):
+            rows[st["stage"]].append(st)
+    names = {1: "inputs with look-ahead", 2: "inputs without look-ahead", 3: "no decisions"}
+    lines = [f"Speed: {args.name}, {names.get(mode, mode)}, {len(status['copies'])} copies at once",
+             "stage | frames (all copies) | real frames/s per copy (median) | total real frames/s | "
+             "decision mean us | decision max us | of which, mean us: bullets with paths, other bullet inputs, "
+             "lasers read, enemy paths, look-ahead tests (with laser copy), rest; network and step"]
+    for stage in sorted(rows):
+        rs = rows[stage]
+        frames = sum(r["frames"] for r in rs)
+        per_copy = sorted(r["frames"] / r["wall"] for r in rs if r["wall"] > 0)
+        med = per_copy[len(per_copy) // 2] if per_copy else 0.0
+        decisions = sum(r["decisions"] for r in rs)
+        mean_us = sum(r["ai_us"] for r in rs) / decisions if decisions else 0.0
+        max_us = max(r["ai_max"] for r in rs)
+        parts = [sum(r.get("parts", [0] * 6)[k] for r in rs) / decisions if decisions else 0.0 for k in range(6)]
+        rest = mean_us - sum(parts)
+        lines.append(f"{stage} | {frames} | {med:,.0f} | {sum(per_copy):,.0f} | {mean_us:,.1f} | {max_us:,.0f} | "
+                     + ", ".join(f"{v:,.1f}" for v in parts) + f"; {rest:,.1f}")
+    text = "\n".join(lines) + "\n"
+    (folder / "speed.txt").write_text(text)
+    print(text)
 
 
 def attack_label(a):
@@ -460,10 +498,14 @@ def main():
     r.add_argument("--build", default="build-audit")
     r.add_argument("--record", action="store_true",
                    help="also record whole bullets and their next 30 frames (<copy job>/hook.log.record)")
+    r.add_argument("--speed", choices=sorted(SPEED_MODES),
+                   help="no checks: time frames and decisions per stage (ai: with look-ahead, nolook, noai)")
     p = sub.add_parser("report")
     p.add_argument("--name", required=True)
+    p = sub.add_parser("speed")
+    p.add_argument("--name", required=True)
     args = parser.parse_args()
-    run(args) if args.command == "run" else report(args)
+    {"run": run, "report": report, "speed": speed_report}[args.command](args)
 
 
 if __name__ == "__main__":

@@ -97,7 +97,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
     - [x] Step 1: read the game's code for all of A and item 9 (the effect dispatcher, the `0x80000000` queue, each handler) and write it into [the audit notes](docs/notes/audit.md)
     - [x] Step 2: design the look-ahead changes for all of them, and agree them before coding
     - Step 3: add them one at a time, with the audit after each (items 1 to 8)
-    - [ ] Step 4: check the look-ahead's speed after all of them
+    - [x] Step 4: check the look-ahead's speed after all of them (2026-12-19: measured in all six stages, two exact speed-ups; trace identical with the AI on; see the log)
     - [x] 1. `0x10` stop and turn: Stage 1 0.5% of bullets, Stage 4 4%, Stage 6 2%; up to 195 px off 30 frames ahead. Decoded and checked (0.00 px on the Stage 1 midboss); mode 2 still to read
     - [x] 2. `0x200000`: Stage 2 11%, Stage 3 3%, Stage 4 27%, Stage 5 57%, Stage 6 19%; about 95% off by more than 2 px, up to 79 px
     - [x] 3. `0x80000000`, probably a queue of effects: Stage 1 23%, Stage 2 76%, Stage 3 8%, Stage 4 20%, Stage 5 5%, Stage 6 2%; exact until the next queued effect starts, then up to 47 px

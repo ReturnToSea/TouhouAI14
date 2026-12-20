@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "ai.h"
 #include "audit.h"
 #include "observe.h"
 #include "shared.h"
@@ -329,6 +330,7 @@ static BYTE *g_boss = NULL;
 static int g_phase = -2, g_spell = -1, g_dialogue_seen = 0;
 static long g_boss_timer = 0;
 static int g_attack = -1;
+static int g_speed = 0, g_speed_ai = 0; // speed mode: see "Speed mode" below
 
 // Input.
 static unsigned long g_rng = 1;
@@ -389,7 +391,7 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
 {
     DWORD site = (DWORD)(size_t)_ReturnAddress() - 5;
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
-    int counted = !test_only && player && g_attack >= 0 && (READ_INT(b + BULLET_FLAGS) & 0x2);
+    int counted = !g_speed && !test_only && player && g_attack >= 0 && (READ_INT(b + BULLET_FLAGS) & 0x2);
     float dx = 0, dy = 0, radius = 0, player_radius = 0;
     int ours = 0;
     if (counted) {
@@ -400,7 +402,7 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
     // The game says no hit during a dialogue or while the player is dying or reappearing.
     int excluded = counted && (dialogue_running() || READ_INT(player + PLAYER_STATE) != 1);
     int result = ((HitTest)ADDR_BULLET_HIT_TEST)(b, edx, test_only);
-    if (!test_only && g_attack >= 0) {
+    if (!g_speed && !test_only && g_attack >= 0) {
         // Every real test, for the timing check.
         Slot *s = slot_of(b);
         if (s) {
@@ -586,8 +588,23 @@ static void clear_slot(Slot *s)
     for (int r = 0; r < RING; r++) s->frame[r] = s->test_frame[r] = -1;
 }
 
-int audit_start(const char *log_path, unsigned long seed, int record)
+// Speed mode (audit 3, 4 or 5): the same wandering through the game, with no checks; times each frame
+// and, every 2 frames, a decision as in training (inputs and network, sampling), per stage.
+// 1: inputs with look-ahead; 2: without look-ahead; 3: no decisions.
+static struct {
+    unsigned long frames, decisions;
+    double wall, ai_us, ai_max, parts[OBS_TIMING_PARTS];
+} g_speed_stage[8];
+static LARGE_INTEGER g_speed_qpf, g_speed_last;
+static void write_speed_report(void);
+
+int audit_start(const char *log_path, unsigned long seed, int mode)
 {
+    int record = mode == 2;
+    g_speed = mode >= 3 ? mode - 2 : 0;
+    memset(g_speed_stage, 0, sizeof(g_speed_stage));
+    g_speed_last.QuadPart = 0;
+    QueryPerformanceFrequency(&g_speed_qpf);
     if (!g_slots) {
         Slot *slots = (Slot *)VirtualAlloc(NULL, sizeof(Slot) * MAX_SLOTS, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         Attack *attacks = (Attack *)VirtualAlloc(NULL, sizeof(Attack) * MAX_ATTACKS, MEM_COMMIT | MEM_RESERVE,
@@ -1755,6 +1772,43 @@ unsigned long audit_frame(long stage, long frame, unsigned long input)
 {
     (void)input;
     if (!g_slots || frame <= 0) return 0;
+    if (g_speed) {
+        if (frame != g_frame || stage != g_stage) {
+            LARGE_INTEGER now, t1;
+            QueryPerformanceCounter(&now);
+            int si = stage >= 1 && stage <= 7 ? (int)stage : 0;
+            if (g_speed_last.QuadPart && stage == g_stage && frame == g_frame + 1) {
+                g_speed_stage[si].wall += (double)(now.QuadPart - g_speed_last.QuadPart) / (double)g_speed_qpf.QuadPart;
+                g_speed_stage[si].frames++;
+            }
+            g_speed_last = now;
+            track_attack(stage, frame); // the wandering shoots under a midboss
+            g_frame = frame;
+            g_stage = stage;
+            g_input = choose_input();
+            if (g_speed < 3 && frame % 2 == 0) {
+                if (!g_speed_ai) {
+                    g_speed_ai = ai_init(128, OBS_DEFAULT_BULLETS, g_speed == 2 ? OBS_NO_LOOKAHEAD : 0) ? 1 : -1;
+                }
+                if (g_speed_ai == 1) {
+                    double before[OBS_TIMING_PARTS], after[OBS_TIMING_PARTS];
+                    observe_timing(before);
+                    QueryPerformanceCounter(&now);
+                    ai_step(0, frame, 0, POLICY_SAMPLE);
+                    QueryPerformanceCounter(&t1);
+                    observe_timing(after);
+                    for (int k = 0; k < OBS_TIMING_PARTS; k++) g_speed_stage[si].parts[k] += after[k] - before[k];
+                    double us = (double)(t1.QuadPart - now.QuadPart) * 1e6 / (double)g_speed_qpf.QuadPart;
+                    g_speed_stage[si].ai_us += us;
+                    if (us > g_speed_stage[si].ai_max) g_speed_stage[si].ai_max = us;
+                    g_speed_stage[si].decisions++;
+                }
+            }
+            g_frames++;
+            if (g_frames % 3600 == 0) write_speed_report();
+        }
+        return g_input;
+    }
     if (frame != g_frame || stage != g_stage) {
         if (stage != g_stage) {
             for (int r = 0; r < RING; r++) g_player[r].frame = g_actions[r].frame = -1;
@@ -1800,12 +1854,45 @@ unsigned long audit_reports(void)
 
 void audit_stop(void)
 {
+    if (g_speed) {
+        write_speed_report();
+        g_speed = 0;
+        return;
+    }
     if (g_slots && g_attack >= 0) write_report();
     if (g_record) fclose(g_record);
     g_record = NULL;
     if (g_anm) fclose(g_anm);
     g_anm = NULL;
     g_attack = -1; // the hit-test wrapper only calls through from now on
+}
+
+static void write_speed_report(void)
+{
+    char tmp[MAX_PATH + 8];
+    _snprintf(tmp, sizeof(tmp) - 1, "%s.tmp", g_path);
+    tmp[sizeof(tmp) - 1] = 0;
+    FILE *f = fopen(tmp, "w");
+    if (!f) return;
+    unsigned long ph, pm;
+    observe_path_cache(&ph, &pm);
+    fprintf(f, "{\"speed_mode\": %d, \"ai\": %d, \"frames\": %lu, \"path_cache\": [%lu, %lu], \"stages\": [", g_speed,
+            g_speed_ai, g_frames, ph, pm);
+    int first = 1;
+    for (int s = 0; s < 8; s++) {
+        if (!g_speed_stage[s].frames) continue;
+        fprintf(f, "%s{\"stage\": %d, \"frames\": %lu, \"wall\": %.6f, \"decisions\": %lu, \"ai_us\": %.3f, "
+                   "\"ai_max\": %.3f, \"parts\": [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]}",
+                first ? "" : ", ", s, g_speed_stage[s].frames, g_speed_stage[s].wall, g_speed_stage[s].decisions,
+                g_speed_stage[s].ai_us, g_speed_stage[s].ai_max, g_speed_stage[s].parts[0], g_speed_stage[s].parts[1],
+                g_speed_stage[s].parts[2], g_speed_stage[s].parts[3], g_speed_stage[s].parts[4],
+                g_speed_stage[s].parts[5]);
+        first = 0;
+    }
+    fprintf(f, "]}\n");
+    fclose(f);
+    MoveFileExA(tmp, g_path, MOVEFILE_REPLACE_EXISTING);
+    g_reports++;
 }
 
 // Non-finite numbers would make the report invalid JSON: they are written as -1e30.
@@ -1849,6 +1936,9 @@ static void write_report(void)
         for (int i = 0; i < g_attack_count; i++) skipped += g_attacks[i].laser_skipped;
         fprintf(f, "\"laser_cuts\": %lu, \"laser_queue_cancels\": %lu, \"laser_skipped\": %lu, \"enemy_pool_full\": %lu,\n",
                 a_laser_cuts, a_laser_queue_cancels, skipped, g_epend_full);
+        unsigned long ph, pm;
+        observe_path_cache(&ph, &pm);
+        fprintf(f, "\"path_cache\": [%lu, %lu],\n", ph, pm);
     }
     fprintf(f, "\"laser_pool_full\": %lu, \"laser_max_rects\": %d, \"laser_frozen\": %lu,\n", g_laser_pool_full,
             g_laser_max_rects, observe_laser_frozen());

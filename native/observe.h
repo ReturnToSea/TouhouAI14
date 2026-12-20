@@ -83,6 +83,12 @@ typedef struct {
     int alive, frozen, n; // frozen: the copy assumed it stays as it is (effects or a state it doesn't follow)
     ObsLaserRect r[OBS_LASER_RECTS];
 } ObsLaserPred;
+// Microseconds spent in observe_build's parts, summed over calls: bullets (with their paths), the
+// rest of the bullet inputs, lasers read, enemy paths, look-ahead tests (with the laser copy), the rest.
+#define OBS_TIMING_PARTS 6
+void observe_timing(double *out);
+// Bullet paths carried on from an earlier observation (exact: see bullet_path) and worked out afresh.
+void observe_path_cache(unsigned long *hits, unsigned long *misses);
 void observe_audit_laser(unsigned char *laser, int count, const int *updates, ObsLaserPred *out);
 // For the audit: an enemy's body as the look-ahead predicts it after h updates (the copy of its movement). Returns 0 when it has
 // no contact test now; kind: 0 circle, 1 rotated box (approximated by a circle), 2 its own test.
