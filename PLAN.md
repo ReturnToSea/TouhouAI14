@@ -182,3 +182,4 @@ Deferred on purpose, from the plan:
 - Stages 2-6
 - The no-death ideal goal
 - Anything in "If it doesn't learn" — only relevant once v1.0.0 has actually run
+- Blocking certain-death moves ("shielding"): a last resort only if learning stalls, decided 2026-12-20; it overrides the network instead of the network learning. Details: [plan](docs/notes/plan.md#other-approaches)
