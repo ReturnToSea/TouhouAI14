@@ -289,6 +289,25 @@ We found no public project that clears Touhou on Lunatic with AI. The search was
 | [AlphaStar](https://deepmind.google/blog/article/alphastar-mastering-real-time-strategy-game-starcraft-ii) | Transformer over units, plus an LSTM | Reached a very high level at StarCraft II | Attention works for many objects |
 | [Go-Explore](https://arxiv.org/pdf/1901.10995.pdf) | Save states, return, and explore from there | Far beat earlier scores on Montezuma's Revenge | Supports section training |
 
+## Ideas after run 6
+
+From an independent review on 2026-12-20 (network size and how to test it) and the discussion after
+it. Stage 1 can't show differences any more (run 6: 98% of full runs without a death), so these are
+tested on the stage that struggles most in the short runs, and decided before full-game training.
+
+| Idea | When | Why, and what's known |
+|---|---|---|
+| Look-ahead danger flags | Now (PLAN step 1) | The look-ahead's frames / 30 squeezes the deadly range (1-4 frames) near 0. Every death left in run 6's final evaluation was a move shown hitting within 2 frames while 1-9 other moves were clear for 30 frames. Extra inputs only. Likely helps; not proven |
+| 256 units for both networks | Tested after the short runs, decided before full-game training | 128 was enough for Stage 1 alone; one network for six stages needs more room. Measured on 2026-12-16: about +22 µs a decision over 128 (both networks), about 7% slower in Stage 1 today, under 2% in Stage 4. Keep the learning rate; watch KL and the clip fraction |
+| Value network computed on the GPU | With any size increase | The hook runs both networks every decision (`native/ai.c`), but the value is only used for learning. Training would compute it for the whole batch on the GPU (milliseconds per update, nothing per frame); the states at cut-offs, where the hook now asks for a value, would need their inputs stored. Saves about 10 µs a decision at 128, more at larger sizes, and makes a bigger value network free in the game. The value network is the one where size is known to help most |
+| Per-move shared scoring | Only if the flags don't remove most "ignored the warning" deaths | One small head applied to each move with that move's own look-ahead, instead of 18 separate links through the hidden layer. The review's judgment; untested |
+| Starts near where it dies | Candidate, tested like the rest | The remaining deaths cluster (most in the boss's opening); more practice there may beat any network change. The parked "snapshots spread through each section" item |
+| 512 units, 3 layers, a shared network, attention, memory | Not yet | Attention over bullets is the first upgrade if later stages level off |
+
+**Testing advice from the review:** judge a change by how many updates it takes to reach a level,
+not one final score; evaluate with sampled moves as well as greedy; add a second run only when a
+result is close (one run against another can't tell 98% from 99%).
+
 ## Running and monitoring
 
 - **Every run gets a folder** in `runs/`, with its settings, commit, status, logs, metrics and checkpoints.

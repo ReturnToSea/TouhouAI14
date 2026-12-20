@@ -174,6 +174,31 @@ Decided 2026-12-16: memory snapshots are the default episode reset, with an engi
 - Stage-jump address (`0x4f58a8`) — no longer the plan for starting mid-stage sections; memory snapshot covers that instead. Keep in mind only if some other use for it comes up (e.g. quickly testing a specific later stage)
 - **Considered and rejected for v1.0.0:** replaying from true frame 0 every episode, with invincibility on during the replay and off once AI control begins. Measured cost is only ~0.6s/episode at this depth (first trace: 14,400 frames in 1.3s), so it would work fine for Stage 1 specifically — but it doesn't generalize, since replay cost grows with how deep a section starts. Building the real snapshot mechanism now, while the stakes of getting it wrong are low, is worth it over building a throwaway shortcut.
 
+## Next: toward full-game training (agreed 2026-12-20)
+
+Run 6 (98% of full Stage 1 runs without a death) is the reference network. Stage 1 comparison runs
+were dropped: at 98% there's no room left to see a difference. Order:
+
+- [ ] **1. Look-ahead danger flags.** The look-ahead gives each move one number, frames until a hit
+  / 30, so "hit in 2 frames" (0.067) and "hit in 6" (0.2) look alike next to "clear" (1.0). Every
+  death left in run 6's final evaluation was a move shown hitting within 2 frames, with other moves
+  clear. Add flags per move that make the deadly range stand out (information only, not a rule; the
+  encoding to be agreed before coding). New input layout; older networks stay testable
+- [ ] **2. Short Stage 1 test with the flags:** about 2,000 updates from scratch, compared with run 6's
+  early evaluations (74% of full runs without a death at update 500, 90% at 1,000, 93% at 2,000)
+- [ ] **3. Everything the later stages need:** for each of Stages 2-6, its sections and their
+  boundaries, the setup pass and snapshots, fixed evaluation starts, and checks (full speed against
+  normal speed, trace coverage); Stage 2 first, then the rest using what it teaches. Stage 4 needs
+  the curved-laser speed-up
+- [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
+  the flags, to find setup problems and see where and why each stage dies before full-game training
+- [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value
+  network computed on the GPU, and the other ideas below; and the wider stage and section input
+- [ ] **6. Train on the full game**
+
+Kept for after the short runs (reasons in [plan](docs/notes/plan.md#ideas-after-run-6)): 256 units,
+the value network on the GPU, per-move shared scoring, starts near where it dies.
+
 ## Not part of v1.0.0
 
 Deferred on purpose, from the plan:
