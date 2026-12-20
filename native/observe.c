@@ -1197,6 +1197,61 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
 
 // The game's circle test (0x44efa0) hits when distance^2 < player radius^2 + radius^2. This is
 // the distance between centres at which a circle of `radius` touches the player.
+// --- The player's hitbox radius: the float at +4 of its shot data, times +0x18308 x 3.6 while bit
+// 0x10 of +0x182d4 is set (0x44efe8; docs/notes/th14-map.md). An enemy script grows the player
+// (0x4504c0): +0x18308 then follows an interpolator at +0x182d8 (0x414140, stepped by the player's
+// update at 0x44e1ca, which comes before the bullets' tests in a frame) from +0x182d8 to +0x182dc
+// over +0x18300 frames. g_player_r[t] is the radius in look-ahead update t (0 = now).
+#define PLAYER_GROWN 0x182D4
+#define PLAYER_GROW_FACTOR 0x18308
+static float g_player_r[OBS_LOOKAHEAD_FRAMES + 1];
+static unsigned long g_grow_guesses = 0; // growths in an interpolator mode not copied
+
+static float player_radius_now(BYTE *player)
+{
+    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
+    float base = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    if (player && (READ_INT(player + PLAYER_GROWN) & 0x10)) {
+        return READ_FLOAT(player + PLAYER_GROW_FACTOR) * 3.6f * base;
+    }
+    return base;
+}
+
+// Fills g_player_r; returns its largest value.
+static float player_radius_ahead(BYTE *player)
+{
+    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
+    float base = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    int grown = player && (READ_INT(player + PLAYER_GROWN) & 0x10);
+    float f = grown ? READ_FLOAT(player + PLAYER_GROW_FACTOR) : 1.0f;
+    int dur = grown ? READ_INT(player + 0x18300) : 0;
+    int mode = grown ? READ_INT(player + 0x18304) : 0;
+    float start = grown ? READ_FLOAT(player + 0x182D8) : 0.0f, end = grown ? READ_FLOAT(player + 0x182DC) : 0.0f;
+    float time = grown ? READ_FLOAT(player + 0x182F4) : 0.0f;
+    int cur = grown ? READ_INT(player + 0x182F0) : 0;
+    if (dur > 0 && mode != 0) {
+        g_grow_guesses++; // only the straight-line mode is copied: keep the size it has now
+        dur = 0;
+    }
+    float most = 0.0f;
+    for (int t = 0; t <= OBS_LOOKAHEAD_FRAMES; t++) {
+        if (t > 0 && dur > 0) {
+            // One step at game speed 1: the time goes up by 1.0, the frame count by 1.
+            time += 1.0f;
+            cur++;
+            if (cur >= dur) {
+                f = end;
+                dur = 0;
+            } else {
+                f = time / (float)dur * (end - start) + start;
+            }
+        }
+        g_player_r[t] = grown ? f * 3.6f * base : base;
+        if (g_player_r[t] > most) most = g_player_r[t];
+    }
+    return most;
+}
+
 static float touch_distance(float radius, float player_radius)
 {
     return sqrtf(radius * radius + player_radius * player_radius);
@@ -1462,16 +1517,17 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
         }
         if (!p) {
             // Flies straight, tested once each update, the same size throughout.
-            float hit = touch_distance_for(flags, b->radius, player_radius), hit2 = hit * hit;
-            float bx[OBS_LOOKAHEAD_FRAMES + 1], by[OBS_LOOKAHEAD_FRAMES + 1];
+            float bx[OBS_LOOKAHEAD_FRAMES + 1], by[OBS_LOOKAHEAD_FRAMES + 1], hit2[OBS_LOOKAHEAD_FRAMES + 1];
             for (int t = 1; t <= H; t++) {
                 bx[t] = b->x + b->vx * (float)t;
                 by[t] = b->y + b->vy * (float)t;
+                float hit = touch_distance_for(flags, b->radius, g_player_r[t]);
+                hit2[t] = hit * hit;
             }
             for (int a = 0; a < 18; a++) {
                 for (int t = 1; t < first[a]; t++) {
                     float ex = bx[t] - path_x[a][t], ey = by[t] - path_y[a][t];
-                    if (ex * ex + ey * ey < hit2) {
+                    if (ex * ex + ey * ey < hit2[t]) {
                         first[a] = t;
                         break;
                     }
@@ -1482,7 +1538,6 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
         // Its own path: tested 0, 1 or 2 times an update (spawning, frozen, the update spawning ends),
         // with its hitbox size in each, until it is removed. The game's circle test hits when
         // distance^2 < radius^2 + player radius^2.
-        float pr2 = player_radius * player_radius;
         for (int a = 0; a < 18; a++) {
             const Path *q = b->aim >= 0 ? &g_aim_paths[b->aim][a] : p;
             int end = q->gone_t < first[a] ? q->gone_t + 1 : first[a];
@@ -1490,8 +1545,8 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
             for (int t = 1; t < end; t++) {
                 int n = q->tests[t];
                 if (!n) continue;
-                float r = q->radius[t];
-                float hit2 = (flags & OBS_LEGACY) ? (r + player_radius) * (r + player_radius) : r * r + pr2;
+                float r = q->radius[t], pr = g_player_r[t];
+                float hit2 = (flags & OBS_LEGACY) ? (r + pr) * (r + pr) : r * r + pr * pr;
                 float ex = b->x + q->lx[t] - path_x[a][t], ey = b->y + q->ly[t] - path_y[a][t];
                 int hit = ex * ex + ey * ey < hit2;
                 if (!hit && n == 2) {
@@ -1509,7 +1564,7 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
     for (int l = 0; l < laser_count; l++) {
         for (int a = 0; a < 18; a++) {
             for (int t = 1; t < first[a]; t++) {
-                if (segment_distance(&lasers[l], path_x[a][t], path_y[a][t]) < lasers[l].half_width + player_radius) {
+                if (segment_distance(&lasers[l], path_x[a][t], path_y[a][t]) < lasers[l].half_width + g_player_r[t]) {
                     first[a] = t;
                     break;
                 }
@@ -1717,8 +1772,8 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     float px = player ? READ_FLOAT(player + PLAYER_X) : 0.0f;
     float py = player ? READ_FLOAT(player + PLAYER_Y) : 400.0f;
-    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
-    float player_radius = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    float player_radius_max = player_radius_ahead(player);
+    float player_radius = g_player_r[0];
     if (info) {
         info->player_x = px;
         info->player_y = py;
@@ -1767,7 +1822,7 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     } else {
         int bodies = (flags & OBS_LEGACY) ? 0 : read_bodies(g_bodies, MAX_BODIES, px, py);
         build_lookahead(out + l->lookahead, flags, count, g_bodies, bodies, segments, laser_count, px, py,
-                        player_radius, slow_from);
+                        player_radius_max, slow_from);
     }
 
     BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
@@ -1941,6 +1996,23 @@ int observe_audit_path(BYTE *b, int action, ObsAuditPath *out)
     return 1;
 }
 
+// For the audit: the player's predicted hitbox radius in each of the next updates (0 = now).
+void observe_audit_player_radius(float *out)
+{
+    player_radius_ahead(READ_PTR(ADDR_PLAYER_PTR));
+    for (int t = 0; t <= OBS_LOOKAHEAD_FRAMES; t++) out[t] = g_player_r[t];
+}
+
+float observe_player_radius_now(void)
+{
+    return player_radius_now(READ_PTR(ADDR_PLAYER_PTR));
+}
+
+unsigned long observe_grow_guesses(void)
+{
+    return g_grow_guesses;
+}
+
 void observe_near_rule(unsigned long *calls, float *in, float *out)
 {
     *calls = g_near_calls;
@@ -1970,8 +2042,7 @@ void observe_path_counts(unsigned long *aim_overflows, unsigned long *unmodelled
 int observe_audit_touch(BYTE *b, float dx, float dy, float *radius, float *player_radius)
 {
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
-    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
-    *player_radius = shot ? READ_FLOAT(shot + 4) : 2.0f;
+    *player_radius = player_radius_now(player);
     *radius = bullet_radius(b);
     return sqrtf(dx * dx + dy * dy) < touch_distance(*radius, *player_radius);
 }

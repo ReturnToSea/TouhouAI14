@@ -31,8 +31,9 @@ STRIDE = 0x13F4
 SPRITE = 0x80
 HEAD = struct.Struct("<4s3i3fi")
 H = 30
-# native/observe.h ObsAuditPath: dx, dy, radius (31 floats each), tests, alive (31 bytes each), aimed
-LOOK = struct.Struct(f"<{H + 1}f{H + 1}f{H + 1}f{H + 1}B{H + 1}B2xi")
+# native/observe.h ObsAuditPath: dx, dy, radius (31 floats each), tests, alive (31 bytes each), aimed,
+# then tx, ty (31 floats each: where its last test in each frame is)
+LOOK = struct.Struct(f"<{H + 1}f{H + 1}f{H + 1}f{H + 1}B{H + 1}B2xi{H + 1}f{H + 1}f")
 ROW = struct.Struct("<7i10fI2fi")
 ROW_FIELDS = ("present", "state", "flags", "effects", "timer", "age", "queue_next",
               "x", "y", "z", "vx", "vy", "vz", "speed", "angle", "scale", "width", "sprite", "sprite_w", "sprite_h",
@@ -55,7 +56,8 @@ def read_record(path):
                 v = LOOK.unpack_from(data, pos + 4 + STRIDE + SPRITE)
                 n = H + 1
                 look = {"dx": v[0:n], "dy": v[n:2 * n], "radius": v[2 * n:3 * n], "tests": v[3 * n:4 * n],
-                        "alive": v[4 * n:5 * n], "aimed": v[5 * n]}
+                        "alive": v[4 * n:5 * n], "aimed": v[5 * n], "tx": v[5 * n + 1:6 * n + 1],
+                        "ty": v[6 * n + 1:7 * n + 1]}
                 snap["bullets"].append({"ptr": ptr, "raw": data[pos + 4:pos + 4 + STRIDE],
                                         "sprite": data[pos + 4 + STRIDE:pos + 4 + STRIDE + SPRITE], "look": look})
                 pos += 4 + STRIDE + SPRITE + LOOK.size

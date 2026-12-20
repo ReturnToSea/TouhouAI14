@@ -206,7 +206,7 @@ def report(args):
                                         "box": set(), "timer_resets": 0, "nonfinite": 0,
                                         "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
-                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0],
+                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0], "hit_kept": 0, "player_radius_pred": [0, 0, 0.0],
                                         "gone": [0] * 7, "cleared": [0, 0], "gone_kinds": [0] * 10, "skips": [0, 0],
                                         "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
@@ -219,6 +219,11 @@ def report(args):
             m["radius"] = [m["radius"][0] + n, m["radius"][1] + over, max(m["radius"][2], mx), m["radius"][3] + box]
             add(m["timing"], a["timing"])
             add(m["tested"], a["tested"])
+            m["hit_kept"] += a.get("hit_kept", 0)
+            pp = a.get("player_radius_pred", [0, 0, 0.0])
+            m["player_radius_pred"][0] += pp[0]
+            m["player_radius_pred"][1] += pp[1]
+            m["player_radius_pred"][2] = max(m["player_radius_pred"][2], pp[2] or 0.0)
             tp = a.get("test_place", [0, 0, 0.0])
             m["test_place"][0] += tp[0]
             m["test_place"][1] += tp[1]
@@ -308,6 +313,9 @@ def report(args):
         if more or less:
             problem(f"test timing: {name}: of {n} checks, the game tested more often than predicted in {more}, "
                     f"less often in {less}")
+        n, over, mx = m["player_radius_pred"]
+        if over:
+            problem(f"player radius: {name}: of {n} predictions, {over} off by more than {tol:g}, max {mx:.3f}")
         n, over, mx = m["test_place"]
         if over:
             problem(f"test place: {name}: of {n} tests, {over} were more than {tol:g} px from where predicted, "
@@ -333,8 +341,6 @@ def report(args):
                     f"at {worst_t} ahead {worst_row[1]} of {worst_row[0]}, max {worst_row[3]:.3f}")
         if m["nonfinite"]:
             problem(f"non-finite path errors: {name}: {m['nonfinite']}")
-        if m["grown"]:
-            problem(f"player hitbox grown: {name} for {m['grown']} frames, factor up to {m['grow_max']:.3f}")
     for k, text in (("path_overflows", "path pool full"), ("group_overflow", "effect groups that didn't fit"),
                     ("untracked", "untracked bullets")):
         if totals[k]:
@@ -354,14 +360,17 @@ def report(args):
         hits = [f"{KIND_NAMES[k]} {m['hits'][k][0]} tests ({m['hits'][k][1]} hits)" for k in range(4) if m["hits"][k][0]]
         if hits:
             out(f"  hit tests: {'; '.join(hits)}; {m['excluded']} skipped (dialogue or player not in play)")
-        out(f"  player radius {sorted(m['radius_player'])}, box (width, height) {sorted(m['box'])}")
+        out(f"  player radius {sorted(m['radius_player'])}, box (width, height) {sorted(m['box'])}; hitbox grown "
+            f"{m['grown']} frames, factor up to {m['grow_max']:.3f}; radius predictions {m['player_radius_pred'][0]}, "
+            f"max off {m['player_radius_pred'][2]:.3f}")
         out(f"  player steps (straight, diagonal, focused straight, focused diagonal; min-max) {sorted(m['steps'])}; "
             f"speed factor {m['factor'][0]:g}-{m['factor'][1]:g} ({m['factor'][2]} frames not 1), push frames {m['push']}")
         p30, p1 = m["paths"][29], m["paths"][0]
         out(f"  paths: 1 ahead n {p1[0]} max {p1[3]:.3f}; 30 ahead n {p30[0]} max {p30[3]:.3f}; "
             f"checks left out: {m['skips'][0]} predicted in an earlier attack, {m['skips'][1]} action changed")
         out(f"  hitbox radius checks {m['radius'][0]} (max off {m['radius'][2]:.3f}); test timing checks {m['timing'][0]}; "
-            f"tested after the move {m['tested'][0]}, before {m['tested'][1]}")
+            f"tested after the move {m['tested'][0]}, before {m['tested'][1]}; hits by bullets that stay "
+            f"{m['hit_kept']} (predictions across them left out)")
         gone = m["gone"]
         kinds = {GONE_NAMES[k]: v for k, v in enumerate(m["gone_kinds"]) if v}
         out(f"  bullets gone {gone[0]} ({gone[1]} after a hit; became {kinds}; up to {gone[6]} in one frame)")
@@ -395,7 +404,8 @@ def report(args):
         out(f"  {e['label']} frame {e['frame']}, predicted {e['back']} frames before: {e['predicted']} tests predicted, "
             f"{e['actual']} by the game; when predicted state {e['state']} timer {e['timer']}; now effects "
             f"{hex(e['effects'])} flags {hex(e['flags'])} at ({e['x']:.1f}, {e['y']:.1f}); player state "
-            f"{e['player_state']}, dialogue {e['dialogue']}")
+            f"{e['player_state']}, dialogue {e['dialogue']}; the game's tests from {e.get('sites', '?')} "
+            f"(1 spawning, 2 flying, 4 other), state then {e.get('test_state', '?')}, age now {e.get('age', '?')}")
     text = "\n".join(lines) + "\n"
     (folder / "report.txt").write_text(text)
     print(text)

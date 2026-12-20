@@ -21,6 +21,7 @@
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <intrin.h>
 #include <float.h>
 #include <limits.h>
 #include <math.h>
@@ -128,6 +129,8 @@ typedef struct {
     long test_frame[RING];
     long test_age[RING]; // the age of the bullet tested (a new bullet can take the slot in the same frame)
     unsigned char tests[RING];
+    unsigned char test_sites[RING]; // which calls made them: 1 spawning (0x41685c), 2 flying (0x416b05), 4 other
+    short test_state[RING];         // its state (+0xc0e) at the first of them
     long test_at;
     float test_x, test_y;
     long hit_frame;
@@ -180,6 +183,9 @@ typedef struct {
     // it is seen next frame) or before.
     unsigned long tested_after_move, tested_before_move;
     unsigned long test_place_n, test_place_over; // where the game tested it, against the prediction
+    unsigned long hit_kept;
+    unsigned long pradius_n, pradius_over; // the player's predicted hitbox radius
+    float pradius_max;                      // hits by bullets that stay (+0x24): predictions dropped
     float test_place_max;
     // Removal: bullets that disappeared (by what they became), of them after a hit on the player;
     // checks of predictions made before it, and how many said it would still be there; and checks
@@ -228,6 +234,8 @@ typedef struct {
     unsigned long effects, flags;
     float x, y;             // where it is now
     int player_state, dialogue;
+    int sites, test_state;  // the game's tests in that update: call sites (see Slot) and state then
+    long age;
 } TimingExample;
 
 typedef struct {
@@ -303,7 +311,7 @@ static long g_frame = -1, g_stage = -1;
 static unsigned long g_frames = 0, g_reports = 0;
 
 // The player, for the movement check: position at the start of each frame and the action held in it.
-static struct { long frame; float x, y; int action; int attack; int slow_from; } g_player[RING];
+static struct { long frame; float x, y; int action; int attack; int slow_from; float radius[H + 1]; } g_player[RING];
 // The action held in each frame, whatever the player's state, for checks that depend on it.
 static struct { long frame; int action; } g_actions[RING];
 
@@ -367,6 +375,7 @@ typedef int(__fastcall *HitTest)(BYTE *bullet, void *edx, int test_only);
 
 static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
 {
+    DWORD site = (DWORD)(size_t)_ReturnAddress() - 5;
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     int counted = !test_only && player && g_attack >= 0 && (READ_INT(b + BULLET_FLAGS) & 0x2);
     float dx = 0, dy = 0, radius = 0, player_radius = 0;
@@ -389,8 +398,11 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
                 s->test_frame[r] = g_frame;
                 s->test_age[r] = age;
                 s->tests[r] = 0;
+                s->test_sites[r] = 0;
+                s->test_state[r] = READ_SHORT(b + BULLET_STATE);
             }
             if (s->tests[r] < 255) s->tests[r]++;
+            s->test_sites[r] |= site == HIT_CALLS[0] ? 1 : site == HIT_CALLS[1] ? 2 : 4;
             s->test_at = g_frame;
             s->test_x = READ_FLOAT(b + BULLET_DATA);
             s->test_y = READ_FLOAT(b + BULLET_DATA + 4);
@@ -750,6 +762,13 @@ static void check_bullets(long stage, long frame)
         s->ptr = b;
         s->seen = frame;
         survey_bullet(a, b, effects);
+        if (s->hit_frame == frame - 1) {
+            // It hit the player in its last update and stayed (+0x24 set): the game ends the bullet's
+            // update at that test (0x416e0e), so it neither finishes a spawn nor moves on as predicted.
+            // The look-ahead ends a path at its first hit, so predictions across it are left out.
+            for (int r = 0; r < RING; r++) s->frame[r] = -1;
+            a->hit_kept++;
+        }
         // Tested in last frame's update after or before its move there: compare where it was tested
         // with where it is now.
         long age_now = READ_INT(b + BULLET_AGE);
@@ -837,6 +856,10 @@ static void check_bullets(long stage, long frame)
                 e->y = y;
                 e->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
                 e->dialogue = dialogue_running();
+                int tr = (frame - 1) & (RING - 1);
+                e->sites = tests_now ? s->test_sites[tr] : 0;
+                e->test_state = tests_now ? s->test_state[tr] : -1;
+                e->age = age_now;
             }
             if (!group_horizon) continue;
             // Filed under the attack the prediction was made in.
@@ -909,6 +932,17 @@ static void check_player(long frame)
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     if (!player || READ_INT(player + PLAYER_STATE) != 1) return;
     float x = READ_FLOAT(player + PLAYER_X), y = READ_FLOAT(player + PLAYER_Y);
+    // Its hitbox radius (it grows in a Stage 6 spell), whatever was held.
+    float radius = observe_player_radius_now();
+    for (int back = 1; back <= H; back++) {
+        int r = (frame - back) & (RING - 1);
+        if (g_player[r].frame != frame - back) break;
+        Attack *a = &g_attacks[g_player[r].attack];
+        float e = fabsf(radius - g_player[r].radius[back]);
+        a->pradius_n++;
+        if (e > TOL || !_finite(e)) a->pradius_over++;
+        if (e > a->pradius_max) a->pradius_max = e;
+    }
     for (int back = 1; back <= H; back++) {
         int r = (frame - back) & (RING - 1);
         if (g_player[r].frame != frame - back) break;
@@ -961,6 +995,7 @@ static void record_player(long frame)
     g_player[r].action = g_action;
     g_player[r].attack = g_attack;
     g_player[r].slow_from = observe_focus_from();
+    observe_audit_player_radius(g_player[r].radius);
 }
 
 static void survey_frame(void)
@@ -1375,6 +1410,7 @@ static void write_report(void)
     float near_in, near_out;
     observe_near_rule(&near_calls, &near_in, &near_out);
     fprintf(f, "\"near_rule\": [%lu, %g, %g],\n", near_calls, near_in, near_out);
+    fprintf(f, "\"grow_guesses\": %lu,\n", observe_grow_guesses());
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
@@ -1387,11 +1423,11 @@ static void write_report(void)
         write_list(f, "paths", a->path_n, a->path_over, a->path_sum, a->path_max);
         fprintf(f, ", ");
         write_list(f, "move", a->move_n, a->move_over, a->move_sum, a->move_max);
-        fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], \"test_place\": [%lu, %lu, %.6g], "
+        fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], \"test_place\": [%lu, %lu, %.6g], \"hit_kept\": %lu, \"player_radius_pred\": [%lu, %lu, %.6g], "
                    "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"cleared\": [%lu, %lu], \"gone_kinds\": [",
                 a->radius_n, a->radius_over, fin(a->radius_max), a->radius_box, a->timing_n, a->timing_more,
                 a->timing_less, a->tested_after_move, a->tested_before_move, a->test_place_n, a->test_place_over,
-                fin(a->test_place_max), a->gone, a->gone_hit, a->gone_checks,
+                fin(a->test_place_max), a->hit_kept, a->pradius_n, a->pradius_over, fin(a->pradius_max), a->gone, a->gone_hit, a->gone_checks,
                 a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame, a->cleared,
                 a->cleared_checks);
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
@@ -1459,9 +1495,10 @@ static void write_report(void)
         const TimingExample *e = &g_timing_examples[i];
         fprintf(f, "{\"stage\": %ld, \"frame\": %ld, \"attack\": %d, \"back\": %d, \"predicted\": %d, \"actual\": %d, "
                    "\"timer\": %ld, \"state\": %d, \"effects\": %lu, \"flags\": %lu, \"x\": %g, \"y\": %g, "
-                   "\"player_state\": %d, \"dialogue\": %d}%s\n",
+                   "\"player_state\": %d, \"dialogue\": %d, \"sites\": %d, \"test_state\": %d, \"age\": %ld}%s\n",
                 e->stage, e->frame, e->attack, e->back, e->predicted, e->actual, e->timer, e->state, e->effects, e->flags,
-                fin(e->x), fin(e->y), e->player_state, e->dialogue, i + 1 < g_timing_example_count ? "," : "");
+                fin(e->x), fin(e->y), e->player_state, e->dialogue, e->sites, e->test_state, e->age,
+                i + 1 < g_timing_example_count ? "," : "");
     }
     fprintf(f, "],\n\"move_examples\": [\n");
     for (int i = 0; i < g_move_example_count; i++) {

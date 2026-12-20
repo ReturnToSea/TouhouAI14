@@ -73,6 +73,12 @@ unsigned long observe_anm_fallbacks(void);
 // The Stage 6 player-distance rule (enemy-script function 4): times called since the game started,
 // and its two distances at the last call.
 void observe_near_rule(unsigned long *calls, float *in, float *out);
+// Look-ahead observations made while the player grew in an interpolator mode it doesn't copy.
+unsigned long observe_grow_guesses(void);
+// For the audit: the player's predicted hitbox radius in the next updates (OBS_LOOKAHEAD_FRAMES + 1
+// floats, 0 = now), and the one the game uses now.
+void observe_audit_player_radius(float *out);
+float observe_player_radius_now(void);
 // Paths of aimed bullets that got the standing-still path for every move (pool full), paths cut short
 // by something the copy of the bullet update doesn't do, and paths whose sprite size is a guess after
 // a type change; all counted since the game started.
