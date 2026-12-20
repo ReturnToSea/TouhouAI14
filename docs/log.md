@@ -2,6 +2,36 @@
 
 Newest first.
 
+## 2026-12-20
+
+### Stage 1 run 6 finished: the best Stage 1 network so far
+
+`stage1-run6-train` (from scratch on `build-v3`, learning rate falling to 0 over 10,000 updates)
+stopped at update 10,000 at 3:26 AM, 7 h 23 min after it started; every game copy closed. The final
+network (update 10,000), greedy, 6 seeds × 100 episodes per section and 100 full runs per seed:
+Section 1 100% cleared (0.01 deaths per episode), midboss 100%, Section 3 100%, boss 99% (0.01),
+**full Stage 1 98% of runs without a death** (0.02 deaths per run; 96-100% by seed; the boss beaten
+in every run). Average of the last 4 evaluations (8,500-10,000): 100%, 100%, 100%, 98% and full
+runs 97%. For comparison, run 5's last 4 averaged 92% on full runs, and run 4b's checkpoints were
+mostly 91-96% (best 97-98%), on the old look-ahead.
+
+Over the run: 90% of full runs without a death at update 1,000, 93% at 2,000, a dip to 89-91% at
+4,000-5,500 (mostly the boss), then 96-98% from 6,000 on, as the learning rate fell. Death rate in
+training over the last 250 updates (sampled actions, so higher than greedy): Section 1 2.0%,
+midboss 2.7%, Section 3 2.4%, boss 10.6%, full runs 18%.
+
+**Section 1 deaths high up the screen:** at update 1,500 most Section 1 deaths (84 of 92 in two
+evaluations) were in the top 192 px of the 448 px screen, about half at one place (frames
+1,040-1,110), always with a safe move the look-ahead showed. By update 2,000 that was 15 deaths
+(9 high up, 4 at that place), and in the final evaluation Section 1 had 3. Raising the enemy
+sections' death penalty (-34) was considered: an independent review worked out that a death there
+costs about 16 s of the section's pay as the network sees it (discount 0.995), against about 28 s in
+the boss, and suggested -100 for Sections 1 and 3 if needed. Not done, since the deaths fell away
+with training; kept as the fallback. A height-based death penalty was rejected (a death costs the
+same life anywhere, and some later attacks are best dodged high up).
+
+The 11 deaths left in the final evaluation's section starts: Section 1 3, Section 3 1, boss 7.
+
 ## 2026-12-19
 
 ### Stage 1 run 6 started: from scratch, exact look-ahead, planned length 10,000
