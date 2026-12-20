@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-19
 
+### Stage 1 run 6 started: from scratch, exact look-ahead, planned length 10,000
+
+`stage1-run6-train` on `native/build-v3` (the exact look-ahead, lasers, enemy movement and the two
+speed-ups), from scratch, with the agreed training changes: learning rate falling in a straight
+line from 3e-4 to 0 over 10,000 updates, entropy weight 0.01, the final network used. Same copies as
+run 5 (3, 2, 2 and 2 per section plus 3 full-stage copies), weights refreshed every 300 updates,
+evaluations every 500. Started 8:03 PM; about 2.1 s per update at the start, so roughly 6 hours.
+
+A 20-update trial first (`stage1-run6-trial`) checked the changes: the learning rate at update 20
+was 1.5e-5 (3e-4 × (1 − 19/20)), the status file showed the 250-update death rates per section and
+for full runs, the run stopped at update 20 with "planned length reached", and an evaluation ran and
+appeared in `evals.py`'s new Full Stage 1 column and last-4 average.
+
 ### Speed of the exact look-ahead, and two exact speed-ups
 
 Measured with a new speed mode of the audit (`audit.py run --speed`): the same wandering game
