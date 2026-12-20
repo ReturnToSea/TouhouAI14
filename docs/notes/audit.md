@@ -326,6 +326,135 @@ observation check and speed.
 - **The game tests a bullet after moving it** in all but a few cases: 7,609 in Stage 5 (screen
   wrap, `0x1000`, moves it after the test) and 3 in Stage 3, to look at with the queue work.
 
+## The C copy in the look-ahead, made exact (2026-12-19)
+
+The look-ahead (`native/observe.c`) runs a C copy of the bullet update for every bullet that isn't
+simply flying straight. What it needed beyond the Python copy above, all read from the code and
+checked by whole-game audits (3 copies each, about 240,000 frames per copy):
+
+- **The bullet's animation script** (animation player at bullet `+0x28`, interpreter `0x46fe50`):
+  a copy of the 18 instruction types bullet scripts use. It decides when a spawn ends (the bullet
+  flies once the script sets `I0`, `+0x4d4`), the sprite (used by the off-screen test and the wrap),
+  deletion (instruction type 1 or −1), and restarts after a type change (`0x418645`: the new type's
+  script loads with one immediate step, interrupt 2 if the colour has bit `0x8000`; the new sprite
+  applies within the same update) or a respawn (interrupt `7 + entry int0`). Falls back to a guess
+  only if a bullet has animation callbacks other than the bullet sprite one (none seen).
+- **The player-distance rule, Stage 6** (special enemy-script function 4, `0x42cb00`, table
+  `0x4d4cf0`): each frame it runs, a bullet with `+0xbe8` = 1 within the enemy's `+0x29c` of the
+  player gets `+0xbe8` = 2, queue entry 5 and its effects cleared; one with `+0xbe8` = 2 at least
+  `+0x2a0` away gets `+0xbe8` = 1, entry 14. Enemies update after the player and before the bullets,
+  so it sees the player after its move and the bullet before its update. The hook replaces the
+  table entry with a wrapper that calls the game's function unchanged and notes the frame and the
+  two distances (seen: 64 and 128, 10,800 calls per game); the copy applies the rule while it ran
+  in the last frame, and gives such bullets a path per move once some move could change the outcome.
+- **Where the test happens:** a flying update tests after the move and before the wrap (`0x1000`),
+  so the copy keeps the place of each update's last test apart from where the bullet ends up.
+- **The grown player hitbox, Stage 6 fourth boss spell:** the look-ahead uses the player's radius
+  for each frame ahead: × `+0x18308` × 3.6 while bit `0x10` of `+0x182d4` is set, with the growth's
+  interpolator (`0x414140`, mode 0: start + (end − start) × time / frames, time stepping by 1 a
+  frame, then the end value) stepped once per frame. Hits in that spell: before, 715 game-only
+  hits; after, 0.
+- **A hit ends the bullet's update:** when the test returns a hit, the bullet update stops there
+  (`0x416864`, `0x416e0e`); a bullet with `+0x24` set stays in play. Its spawn doesn't end and it
+  doesn't move on that frame. The look-ahead ends a path at its first hit anyway, so the audit
+  leaves out predictions across such hits.
+
+**Fixes in the audit itself:** a game test is counted only for the bullet with the same age
+(`+0x13d8`, counted up at the start of each update), because a bullet removed in a frame can have
+its slot taken by a new bullet in that same frame (this was the "game tested more" in Stage 4,
+25,576 checks); the predicted test place is compared with where the game tested (replacing the
+"tested before its move" count, which came from the wrap); each test's call site is recorded for
+the timing examples.
+
+**Result (`audit-v3-full9`):** in stages 1 to 6, bullet paths, hitbox sizes, test timing, test
+places and removals all **exact** (within 0.01 px), apart from:
+- Stage 6, after the final boss is beaten (attack "phase −1 spell #6"): the ending's slowdown. It
+  doesn't matter for play.
+- The player's grown radius in the 30 frames before the enemy script starts the growth or puts it
+  back (up to 19.6 px: 3 × 3.6 × 2 against 2). The script's timing isn't something the look-ahead
+  can know.
+- A few bullets per run deleted by the game's clear at the end of an attack (state 0 off screen,
+  not state 4 like the others): clears are left out by decision, and these are part of one.
+- ~~Once in one copy of one run (`audit-v3-full9`, Stage 4 frame 3949): 9 flying bullets tested twice
+  in one update.~~ Explained later the same day: a new bullet took a removed bullet's slot in the
+  same frame *with the same age* (it happens about 10,000 times a copy). The audit now counts a
+  second test in a frame for the same slot only when it is the flight test following the spawn
+  test (`_ReturnAddress()` gives the call site); otherwise the count starts again.
+- Player movement: a scripted move in Stage 6 (166 px in one frame), and up to 0.3 px in the
+  final spell's slowdown.
+
+Also fixed later the same day: 17 removal checks in Stage 6's fifth boss attack, where the audit
+compared removals for a predicted move the player didn't make (aimed predictions are now left out
+of the removal check when the move differs).
+
+## Lasers and enemy bodies (2026-12-19)
+
+**Lasers**, read from the code. The laser manager is at `0x4db664` (list at `+0x18`, next at
+`+0x8`). Its loop (`0x43a570`) calls each laser's update (vtable slot 4); `+0xc & 6` is a deletion
+countdown. The main game has two laser types:
+
+- **Line laser** (vtable `0x4be434`, update `0x43be20`, hit test `0x43c250`): position `+0x54`,
+  velocity `+0x60`, angle `+0x6c`, length `+0x70`, width `+0x74`, growth speed `+0x78`, travel
+  `+0x7c`, maximum length `+0x5d0`, cut `+0x5d8`, grace `+0x5a4`. Each update it grows (length +=
+  speed up to the maximum) or flies (travel += speed, position += velocity, cut at `+0x5d8`), counts
+  down its grace or is removed when both ends are off screen by more than its width, then tests the
+  player: only when length > 16 and width > 3, a rectangle starting at position + polar(angle,
+  length / 10), length × 4/5 long, width argument w < 32 ? w / 2 : w − (w + 16) / 2.
+- **Curved laser** (vtable `0x4be2fc`, update `0x440910`, hit test `0x440d80`): nodes at `+0x14ac`
+  (count `+0x5e0`, 0x20 bytes each), node i placed at time `+0x48` − i along a list of pieces
+  (`0x440f60` for the first node, `0x441430` for the rest; the copy calls the game's own two
+  functions, which only read the laser), a rectangle per segment once the running length reaches
+  16.
+- **The rectangle test** (`0x44f0b0`): the player's offset rotated by −angle in single precision
+  from double sin/cos, against half the player's box (`+0x648`, `+0x64c`).
+- **Effect `0x40`, reflect** (handler `0x43b730`, vtable slot 20): when the tip is past a screen edge
+  it reflects at (`+0x1e0` bits 1 top, 2 bottom, 4 left, 8 right), it starts a new laser and clears
+  itself, and the laser's update goes on in the same frame. Copied; afterwards the copy goes on
+  plainly if nothing waits in the laser's queue (`0x43b060`: entries at `+0x5f4`, 0x2c bytes, type
+  at `+0x20`, next at `+0x594`), and holds the laser still otherwise.
+- **Cuts** (vtable slot 8 `0x43c500` / `0x442a00`: cut around a point; slot 9 `0x43d300` /
+  `0x4433d0`: cut by area; slot 10 `0x43da10` / `0x4436d0`: cancel). The hit test cuts the laser
+  around the player whenever it touches them (`0x43c36e`, `0x440e85`). In the audit the player
+  can't die, so this happens thousands of times a run. The audit hooks these slots and leaves out
+  predictions across a cut, as with bullet hits; a cancel called from the laser's own queue (return
+  address `0x43b5c9` / `0x4423d5`) is script behaviour and isn't left out (none were seen).
+
+What the copy doesn't follow: other effects and the rest of the laser queue (a laser with any other
+effect, or being deleted, is held still and counted as such), and lasers of other types (none seen).
+
+**Result (`audit-v3-full18`, 3 copies, whole game):** every laser rectangle predicted 1, 8 and 30
+frames ahead **exact** (0 off by more than 0.01 px, out of about 100 million curved and 6 million
+line rectangles) in stages 2, 3, 4 and 6, with the rectangle count exact too, apart from:
+- tens to a few hundred per attack (out of hundreds of thousands) of lasers removed within 8 or 30
+  frames when predicted to stay. Never at 1 frame, so the game marked them for deletion first:
+  probably the laser queue (not copied);
+- post-defeat endings (phase −1), as with bullets.
+
+Before these fixes (`audit-v3-full12`): about 1–4% of line-laser rectangles off, up to 205 px, and
+Stage 6's reflecting lasers 594,678 off.
+
+**Enemy bodies.** The contact test is in the enemy update (`0x4238b0`, record at enemy + `0x11f0`):
+none when flags (`+0x4054`) have `0x22` or `0x4000000` or `+0x4004` > 0; a custom function
+(`+0x4118`) if set; a rotated box with flag `0x1000`; otherwise the same circle test as bullets
+(`0x44efa0`: hit when distance² < r² + player r², radius × 3.6 × `+0x18308` while the player is
+grown) with r = `+0x118` / 2. The audit found **no** enemy with a rotated box or its own test in the
+whole game, so the look-ahead's circle is exact.
+
+Movement (`0x4230d0`, run before the enemy's script each update): an absolute (`+0x88`) and a
+relative (`+0xcc`) motion, each with speed and angle interpolators (`0x414140`, angle wrapped into
+±π), an orbit (`0x42d370`) and an eased move to a point (`0x42cd40`), else velocity from speed and
+angle (`0x403cd0`); both move (`0x403df0`); then the position follows absolute + relative
+(`0x423750`), kept in a box with flag `0x20000`. An enemy with its own slow-down (`+0x14d4` > 0)
+runs at game speed × (1 − it), clamped to 0..1. The look-ahead now runs a copy of this on a copy of
+the record's first 0x510 bytes, calling the game's own helpers (they touch only the record they're
+given and read the game speed), and gives each body a full path instead of a straight line.
+
+**Result (`audit-v3-full18`):** enemy positions 1 frame ahead **exact** in nearly all checks: about
+400 off out of 2.3 million (up to 4 px), against 50–90% off with the straight line before. At 8 and
+30 frames, what remains is the enemy's script changing its movement (the script runs every update
+and isn't copied): for example 3,382 of 98,327 off at 8 frames in Stage 1's first section, and most
+of the Stage 4 boss's second spell, whose familiars change course often.
+
 ## Results
 
 The first whole-game run (2026-12-19) is in the [log](../log.md): hits exact except where the
@@ -336,5 +465,5 @@ act (`0x200000`, `0x80000000` with a following effect, `0x4`, `0x10`, `0x1000`, 
 
 ## Not covered yet
 
-- Laser hits and enemy-body contact (both are in the look-ahead, but only counted here).
-- The look-ahead's timing rules: harmless until timer 8, and the double test when spawning ends.
+- Enemy scripts (bullets they fire, how enemies move next) and the laser queue beyond the first
+  effect: both are scripts the look-ahead doesn't copy.

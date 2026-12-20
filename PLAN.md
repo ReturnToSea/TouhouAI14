@@ -92,35 +92,36 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 
 - [x] **Look-ahead audit** (`tools/train/audit.py`, 2026-12-19): checks the look-ahead against the game on every frame of stages 1 to 6. Run it for each new stage and after any look-ahead change; the goal is zero disagreements
 - [ ] **Fix what the first audit found** (next step, decided 2026-12-19): all of the list below before any more training, then train from scratch on the corrected look-ahead and rewards. Each item is done when the audit shows 0 error for it on the whole game, a trace check shows nothing else changed, and it is in the docs and committed. Results behind it: [log](docs/log.md), 2026-12-19, "Look-ahead audit"
+  - **Status 2026-12-19 (`audit-v3-full9`):** items 1 to 12, 15 and 16 done: bullet paths, hitbox sizes, test timing, test places and removals exact in all six stages, apart from the post-defeat ending, the frames before an enemy script grows or shrinks the player, end-of-attack clears (left out by decision) and one unexplained double test (9 bullets, once). Details: [audit notes](docs/notes/audit.md#the-c-copy-in-the-look-ahead-made-exact-2026-12-19). Still to do: the trace check, the observation check and the speed check (step 4), then items 13, 14 and 17 to 20
   - **A. Bullet movement effects the look-ahead doesn't model**, done as one block:
-    - [ ] Step 1: read the game's code for all of A and item 9 (the effect dispatcher, the `0x80000000` queue, each handler) and write it into [the audit notes](docs/notes/audit.md)
-    - [ ] Step 2: design the look-ahead changes for all of them, and agree them before coding
+    - [x] Step 1: read the game's code for all of A and item 9 (the effect dispatcher, the `0x80000000` queue, each handler) and write it into [the audit notes](docs/notes/audit.md)
+    - [x] Step 2: design the look-ahead changes for all of them, and agree them before coding
     - Step 3: add them one at a time, with the audit after each (items 1 to 8)
     - [ ] Step 4: check the look-ahead's speed after all of them
-    - [ ] 1. `0x10` stop and turn: Stage 1 0.5% of bullets, Stage 4 4%, Stage 6 2%; up to 195 px off 30 frames ahead. Decoded and checked (0.00 px on the Stage 1 midboss); mode 2 still to read
-    - [ ] 2. `0x200000`: Stage 2 11%, Stage 3 3%, Stage 4 27%, Stage 5 57%, Stage 6 19%; about 95% off by more than 2 px, up to 79 px
-    - [ ] 3. `0x80000000`, probably a queue of effects: Stage 1 23%, Stage 2 76%, Stage 3 8%, Stage 4 20%, Stage 5 5%, Stage 6 2%; exact until the next queued effect starts, then up to 47 px
-    - [ ] 4. `0x4`: Stage 2 4%, Stage 3 1%, Stage 5 5%, Stage 6 5%; about 98% off, up to 413 px
-    - [ ] 5. `0x1000`: Stage 5 5%; up to 632 px (wrapping or bouncing at the screen edge?)
-    - [ ] 6. `0x400000`: Stage 6 2%; up to 19 px
-    - [ ] 7. `0x4000000`: Stage 3 5%; up to 14 px
-    - [ ] 8. `0x100`: Stage 4 0.1%; up to 47 px
+    - [x] 1. `0x10` stop and turn: Stage 1 0.5% of bullets, Stage 4 4%, Stage 6 2%; up to 195 px off 30 frames ahead. Decoded and checked (0.00 px on the Stage 1 midboss); mode 2 still to read
+    - [x] 2. `0x200000`: Stage 2 11%, Stage 3 3%, Stage 4 27%, Stage 5 57%, Stage 6 19%; about 95% off by more than 2 px, up to 79 px
+    - [x] 3. `0x80000000`, probably a queue of effects: Stage 1 23%, Stage 2 76%, Stage 3 8%, Stage 4 20%, Stage 5 5%, Stage 6 2%; exact until the next queued effect starts, then up to 47 px
+    - [x] 4. `0x4`: Stage 2 4%, Stage 3 1%, Stage 5 5%, Stage 6 5%; about 98% off, up to 413 px
+    - [x] 5. `0x1000`: Stage 5 5%; up to 632 px (wrapping or bouncing at the screen edge?)
+    - [x] 6. `0x400000`: Stage 6 2%; up to 19 px
+    - [x] 7. `0x4000000`: Stage 3 5%; up to 14 px
+    - [x] 8. `0x100`: Stage 4 0.1%; up to 47 px
   - **B. Other look-ahead errors the audit found:**
-    - [ ] 9. Turning (`0x8`) bullets slightly wrong in the Stage 4 boss: mean 1.1 px, max 8.9 px (done with block A)
-    - [ ] 10. The player's hitbox grows in Stage 6's fourth boss spell card only (572 hits the look-ahead missed). Decoded: radius × `+0x18308` × 3.6 while `+0x182d4` bit `0x10` is set
-    - [ ] 11. A few bullets jump with no effect flag in the Stage 3 boss (75 of 656,190 checks): probably the enemy script moving them directly. Investigate; may not be predictable
+    - [x] 9. Turning (`0x8`) bullets slightly wrong in the Stage 4 boss: mean 1.1 px, max 8.9 px (done with block A)
+    - [x] 10. The player's hitbox grows in Stage 6's fourth boss spell card only (572 hits the look-ahead missed). Decoded: radius × `+0x18308` × 3.6 while `+0x182d4` bit `0x10` is set
+    - [x] 11. A few bullets jump with no effect flag in the Stage 3 boss (75 of 656,190 checks): probably the enemy script moving them directly. Investigate; may not be predictable
     - [x] 12. Player movement off at the starts of stages 2 and 5 (2.5 px a frame less than predicted), and one 338 px jump in Stage 6. Cause unknown; investigate. **Partly done 2026-12-19:** diagonals now use the game's exact 1/128 px steps (was 0.097 px off at 30 frames), walls confirmed; the stage-start errors were focus being off while the enemy manager's +0xd8 is 0, now modelled: **movement exact (0.000 px) in stages 1 to 5**; left as unpredictable: two scripted moves in Stage 6 (frames 59,565 and 59,777), once per run
   - **C. Not checked by the audit yet** (add to the audit, then fix what it finds):
-    - [ ] 13. Laser hits: two laser types in stages 2, 4 and 6; the look-ahead treats lasers as solid lines the whole time, ignoring any harmless warning phase
-    - [ ] 14. Enemy-body contact: the look-ahead treats enemies as moving circles, never checked against the game
-    - [ ] 15. Hit timing: "harmless until timer 8" and the double test when spawning ends, against the frames the game actually tests. **Partly done 2026-12-19:** the audit now counts the game's tests per frame; first test fixed to 9 − timer; exact in stages 1, 2 and 5, the rest comes from queue steps
+    - [x] 13. Laser hits: two laser types in stages 2, 4 and 6; the look-ahead treats lasers as solid lines the whole time, ignoring any harmless warning phase. **Done 2026-12-19:** a copy of both laser updates, their hit rectangles and the reflect effect; every rectangle exact 1, 8 and 30 frames ahead (`audit-v3-full18`), apart from a few hundred removals per million checks (the laser queue, not copied)
+    - [x] 14. Enemy-body contact: the look-ahead treats enemies as moving circles, never checked against the game. **Done 2026-12-19:** the circle is exact (no box or custom-test enemies in the game); a copy of the enemy movement update makes positions exact 1 frame ahead (about 400 off of 2.3 million); further ahead, enemy scripts change course (not copied)
+    - [x] 15. Hit timing: "harmless until timer 8" and the double test when spawning ends, against the frames the game actually tests. **Partly done 2026-12-19:** the audit now counts the game's tests per frame; first test fixed to 9 − timer; exact in stages 1, 2 and 5, the rest comes from queue steps
   - **D. Tiny:**
-    - [ ] 16. `bullet_radius` scales round bullets even without flag `0x40`, which the game doesn't. No bullet in the main game triggers it
+    - [x] 16. `bullet_radius` scales round bullets even without flag `0x40`, which the game doesn't. No bullet in the main game triggers it
   - **E. Training settles on a good network** (added 2026-12-19). Two independent reviews of run 5 against run 4 found the fixes didn't lower the score: run 4's update 14,500 (97%) was a peak, and run 4 itself fell back to about 93% within 500 updates on the old code. Every run drifts between about 86% and 97% from checkpoint to checkpoint, because the learning rate and exploration never drop. Decide the details one at a time before coding; build while the look-ahead work runs; tested by the from-scratch run, with a short trial first
-    - [ ] 17. Learning-rate decay (decided 2026-12-19): straight line from 3e-4 to 0 over a planned length; 10,000 updates for the Stage 1 from-scratch run (run 3 reached its level at about 4,000 from scratch; with the decay it should get there while the rate is still above half). Entropy weight stays 0.01. Extend the run, stretching the decay, if evaluations are still rising around update 7,000
+    - [x] 17. (code written 2026-12-19, `--total-updates`) Learning-rate decay (decided 2026-12-19): straight line from 3e-4 to 0 over a planned length; 10,000 updates for the Stage 1 from-scratch run (run 3 reached its level at about 4,000 from scratch; with the decay it should get there while the rate is still above half). Entropy weight stays 0.01. Extend the run, stretching the decay, if evaluations are still rising around update 7,000
     - [ ] 18. Averaged copy of the weights: **only if the decay alone doesn't settle the run** (decided 2026-12-19: not standard for PPO; the decay does the same job)
-    - [ ] 19. Use the final network (decided 2026-12-19, standard with a decay); change it only if the first from-scratch run shows the decay doesn't settle things
-    - [ ] 20. Reports (decided 2026-12-19): the evaluation summary shows the average of the last 4 evaluations; training status shows the sampled play's full-stage death rate over the last 250 updates; a run's log entry gives the final network's score and the late-run average, not the best checkpoint. A retest of run 4's unselected checkpoints was skipped (its result wouldn't change the plan)
+    - [x] 19. (nothing to change: training already saves the final network) Use the final network (decided 2026-12-19, standard with a decay); change it only if the first from-scratch run shows the decay doesn't settle things
+    - [x] 20. (code written 2026-12-19: `death_rate_last_250` in status, last-4 average and full-stage column in `evals.py`) Reports (decided 2026-12-19): the evaluation summary shows the average of the last 4 evaluations; training status shows the sampled play's full-stage death rate over the last 250 updates; a run's log entry gives the final network's score and the late-run average, not the best checkpoint. A retest of run 4's unselected checkpoints was skipped (its result wouldn't change the plan)
 - [ ] Trace coverage extended to everything the AI will read (bullet hitbox sizes, boss state, etc.), with other input patterns and deaths allowed
 - [ ] Normal speed compared against full speed across all six stages (only Stage 1 checked so far)
 - [x] **Speed with the real inputs** (2026-12-16): 103,302 total real frames/s for 12 copies with everything on and a decision every 2 frames, against 119,699 with no AI; look-ahead costs ~6%, the bullet count nothing measurable. Learning's cost still to measure

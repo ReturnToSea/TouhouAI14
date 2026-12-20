@@ -18,6 +18,7 @@ timings, losses, and per-section episode stats from the copies' own episode file
 """
 
 import argparse
+import collections
 import ctypes
 import json
 import os
@@ -41,7 +42,7 @@ SETTINGS = {
     "gamma": 0.995,          # per decision (design.md)
     "lam": 0.95,
     "reward_scale": 0.01,    # the critic learns returns / 100
-    "lr": 3e-4,
+    "lr": 3e-4,              # at the start; falls in a straight line to 0 over --total-updates (decided 2026-12-19)
     "clip": 0.2,
     "epochs": 4,
     "minibatch": 8192,
@@ -236,6 +237,10 @@ def main():
                         help="give each copy fresh start points every N updates, staggered across copies: a new "
                              "copy for the same section plays its own setup pass, joins, and the old one stops (0: off)")
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--total-updates", type=int, default=10000,
+                        help="planned length: the learning rate falls in a straight line from its start value to 0 "
+                             "over this many updates, and the run stops after the last (0: constant rate, no end). "
+                             "To extend a run, --resume with a larger value: the decay stretches from where it is")
     parser.add_argument("--full-copies", type=int, default=0,
                         help="copies whose episodes are the whole of Stage 1 (ai_full_stage), besides --per-section")
     parser.add_argument("--init-from", default="",
@@ -271,8 +276,17 @@ def main():
     model = optimizer = None
     update = 0
     totals = {"steps": 0, "episodes": 0, "rounds": 0}
+    # Sampled play over the last 250 updates, per section: deaths and episodes (decided 2026-12-19).
+    recent = collections.deque(maxlen=250)
+
+    def learning_rate(k):
+        """For update k (counted from 1)."""
+        if args.total_updates <= 0:
+            return s["lr"]
+        return s["lr"] * max(0.0, 1.0 - (k - 1) / args.total_updates)
     try:
-        run.set(phase="launching", settings=s, device=device, error=None, th14_left=None,
+        run.set(phase="launching", settings=s, total_updates=args.total_updates, device=device, error=None,
+                th14_left=None,
                 per_section=counts, replacements=0)
         session = time.strftime("%m%d-%H%M%S")  # new copy names each start, so a resume never reuses a job
         for n, section in enumerate(slots):
@@ -542,7 +556,11 @@ def main():
                 m = batch["section"] == sec
                 batch["adv"][m] = (batch["adv"][m] - batch["adv"][m].mean()) / (batch["adv"][m].std() + 1e-8)
             gathered = time.monotonic()
+            lr = learning_rate(update)
+            for group in optimizer.param_groups:
+                group["lr"] = lr
             losses = ppo_update(model, optimizer, batch, s, device)
+            losses["lr"] = lr
             if not finite(model):
                 raise RuntimeError(f"the network has non-finite weights after update {update}; not published")
             trained = time.monotonic()
@@ -556,6 +574,15 @@ def main():
             totals["steps"] += len(batch["action"])
             totals["episodes"] += sum(v["episodes"] for v in sections.values())
             totals["rounds"] += 1
+            recent.append({k: (v.get("deaths", 0), v["episodes"]) for k, v in sections.items()})
+            rolling = {}
+            for row_sections in recent:
+                for k, (d, n) in row_sections.items():
+                    t = rolling.setdefault(k, [0, 0])
+                    t[0] += d
+                    t[1] += n
+            death_rate = {k: {"deaths": d, "episodes": n, "rate": round(d / n, 4) if n else None}
+                          for k, (d, n) in sorted(rolling.items())}
             row = {"update": update - 1, "time": time.strftime("%H:%M:%S"),
                    "collect_s": round(all_full - last, 3), "gather_s": round(gathered - all_full, 3),
                    "train_s": round(trained - gathered, 3), "copies": len(copies),
@@ -572,9 +599,14 @@ def main():
                     last_kept = now
                 event(kind="checkpoint", update=update - 1)
             run.set(update=update - 1, totals=totals, copies_alive=len(copies), copies_pending=len(pending),
-                    elapsed_min=round((now - started) / 60, 1), last=row)
+                    elapsed_min=round((now - started) / 60, 1), last=row, lr=lr,
+                    death_rate_last_250=death_rate, death_rate_updates=len(recent))
+            if args.total_updates > 0 and update - 1 >= args.total_updates:
+                break
         save()
-        event(kind="stopped", update=update - 1, reason="stop file" if stop_file.exists() else "no copies left")
+        reason = "stop file" if stop_file.exists() else \
+            "planned length reached" if args.total_updates > 0 and update - 1 >= args.total_updates else "no copies left"
+        event(kind="stopped", update=update - 1, reason=reason)
         run.set(phase="stopped")
     except Exception as e:  # noqa: BLE001 - recorded in status
         if model is not None and optimizer is not None and update > 1 and finite(model):

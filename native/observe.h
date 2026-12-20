@@ -75,6 +75,20 @@ unsigned long observe_anm_fallbacks(void);
 void observe_near_rule(unsigned long *calls, float *in, float *out);
 // Look-ahead observations made while the player grew in an interpolator mode it doesn't copy.
 unsigned long observe_grow_guesses(void);
+// For the audit: a laser's hit-test rectangles (the game's 0x44f0b0 arguments: start, length
+// along, angle, width) after each of `count` numbers of updates (0 = as it is now).
+#define OBS_LASER_RECTS 256
+typedef struct { float x, y, len, angle, w; } ObsLaserRect;
+typedef struct {
+    int alive, frozen, n; // frozen: the copy assumed it stays as it is (effects or a state it doesn't follow)
+    ObsLaserRect r[OBS_LASER_RECTS];
+} ObsLaserPred;
+void observe_audit_laser(unsigned char *laser, int count, const int *updates, ObsLaserPred *out);
+// For the audit: an enemy's body as the look-ahead predicts it after h updates (the copy of its movement). Returns 0 when it has
+// no contact test now; kind: 0 circle, 1 rotated box (approximated by a circle), 2 its own test.
+int observe_audit_body(unsigned char *enemy, int h, float *x, float *y, float *r, int *kind);
+unsigned long observe_laser_frozen(void);
+
 // For the audit: the player's predicted hitbox radius in the next updates (OBS_LOOKAHEAD_FRAMES + 1
 // floats, 0 = now), and the one the game uses now.
 void observe_audit_player_radius(float *out);

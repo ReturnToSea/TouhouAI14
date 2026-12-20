@@ -185,6 +185,15 @@ typedef struct {
     unsigned long test_place_n, test_place_over; // where the game tested it, against the prediction
     unsigned long hit_kept;
     unsigned long pradius_n, pradius_over; // the player's predicted hitbox radius
+    // Lasers: predicted hit rectangles against the game's, 1, 8 and 30 frames ahead
+    unsigned long laser_checks, laser_over, laser_count_wrong, laser_gone_unpredicted, laser_alive_unpredicted;
+    unsigned long laser_cancelled, laser_frozen_checks, laser_rect_checks;
+    float laser_err_max;
+    int laser_examples;
+    unsigned long laser_skipped;
+    unsigned long enemy_n[3], enemy_over[3], enemy_gone, enemy_contact_off, enemy_radius_wrong, enemy_box,
+        enemy_custom, enemy_skipped;
+    float enemy_max[3];
     float pradius_max;                      // hits by bullets that stay (+0x24): predictions dropped
     float test_place_max;
     // Removal: bullets that disappeared (by what they became), of them after a hit on the player;
@@ -373,6 +382,9 @@ static Slot *slot_of(BYTE *b)
 // with ecx and edx). The look-ahead's verdict is taken first, from the same positions the game tests.
 typedef int(__fastcall *HitTest)(BYTE *bullet, void *edx, int test_only);
 
+static long g_player_hit_frame = -1000; // the last frame the player was hit (left play state 1)
+static unsigned long a_slot_reused = 0; // tests that showed another bullet in the slot in the same frame
+
 static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
 {
     DWORD site = (DWORD)(size_t)_ReturnAddress() - 5;
@@ -394,7 +406,14 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
         if (s) {
             int r = g_frame & (RING - 1);
             long age = READ_INT(b + BULLET_AGE);
-            if (s->test_frame[r] != g_frame || s->test_age[r] != age) {
+            int this_site = site == HIT_CALLS[0] ? 1 : site == HIT_CALLS[1] ? 2 : 4;
+            // One update tests at most once spawning and then once flying (the update spawning ends):
+            // any other repeat in the same frame is another bullet that took the slot (a copied bullet
+            // keeps its age).
+            int same_update = s->test_frame[r] == g_frame && s->test_age[r] == age && s->test_sites[r] == 1 &&
+                              this_site == 2;
+            if (!same_update && s->test_frame[r] == g_frame && s->test_age[r] == age) a_slot_reused++;
+            if (!same_update) {
                 s->test_frame[r] = g_frame;
                 s->test_age[r] = age;
                 s->tests[r] = 0;
@@ -402,7 +421,7 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
                 s->test_state[r] = READ_SHORT(b + BULLET_STATE);
             }
             if (s->tests[r] < 255) s->tests[r]++;
-            s->test_sites[r] |= site == HIT_CALLS[0] ? 1 : site == HIT_CALLS[1] ? 2 : 4;
+            s->test_sites[r] |= this_site;
             s->test_at = g_frame;
             s->test_x = READ_FLOAT(b + BULLET_DATA);
             s->test_y = READ_FLOAT(b + BULLET_DATA + 4);
@@ -450,6 +469,98 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
         e->grow_factor = READ_FLOAT(player + PLAYER_GROW_FACTOR);
     }
     return result;
+}
+
+// Lasers cut by the game (vtable slot 8: 0x43c500 line, 0x442a00 curved). The game cuts a laser
+// around the player when it touches them (0x43c36e, 0x440e85: in the audit the player can't die),
+// and with a bomb or the death sequence. The audit leaves out predictions across a cut.
+#define LASER_CUT_RING 1024
+static struct {
+    BYTE *ptr;
+    long frame;
+} g_lcut[LASER_CUT_RING];
+static unsigned long g_lcut_n = 0, a_laser_cuts = 0;
+typedef int(__fastcall *LaserCut)(BYTE *laser, void *edx, void *a, void *b, void *c, void *d, void *e);
+static LaserCut g_line_cut, g_curve_cut;
+static int __fastcall line_cut(BYTE *laser, void *edx, void *a, void *b, void *c, void *d, void *e)
+{
+    (void)edx;
+    g_lcut[g_lcut_n % LASER_CUT_RING].ptr = laser;
+    g_lcut[g_lcut_n % LASER_CUT_RING].frame = g_frame + 1; // the frame whose state shows it
+    g_lcut_n++;
+    a_laser_cuts++;
+    return g_line_cut(laser, NULL, a, b, c, d, e);
+}
+static int __fastcall curve_cut(BYTE *laser, void *edx, void *a, void *b, void *c, void *d, void *e)
+{
+    (void)edx;
+    g_lcut[g_lcut_n % LASER_CUT_RING].ptr = laser;
+    g_lcut[g_lcut_n % LASER_CUT_RING].frame = g_frame + 1;
+    g_lcut_n++;
+    a_laser_cuts++;
+    return g_curve_cut(laser, NULL, a, b, c, d, e);
+}
+// Slot 9 (cut by area, from 0x43ab80) and slot 10 (cancel, from 0x43aaf0, 0x43ac00, and the laser's
+// own queue: those from the queue are script behaviour and are not left out).
+typedef int(__fastcall *LaserCut4)(BYTE *laser, void *edx, void *a, void *b, void *c, void *d);
+typedef int(__fastcall *LaserCut2)(BYTE *laser, void *edx, void *a, void *b);
+static LaserCut4 g_line_cut9, g_curve_cut9;
+static LaserCut2 g_line_cut10, g_curve_cut10;
+static unsigned long a_laser_queue_cancels = 0;
+static void note_cut(BYTE *laser)
+{
+    g_lcut[g_lcut_n % LASER_CUT_RING].ptr = laser;
+    g_lcut[g_lcut_n % LASER_CUT_RING].frame = g_frame + 1;
+    g_lcut_n++;
+    a_laser_cuts++;
+}
+static int __fastcall line_cut9(BYTE *laser, void *edx, void *a, void *b, void *c, void *d)
+{
+    (void)edx;
+    note_cut(laser);
+    return g_line_cut9(laser, NULL, a, b, c, d);
+}
+static int __fastcall curve_cut9(BYTE *laser, void *edx, void *a, void *b, void *c, void *d)
+{
+    (void)edx;
+    note_cut(laser);
+    return g_curve_cut9(laser, NULL, a, b, c, d);
+}
+static int __fastcall line_cut10(BYTE *laser, void *edx, void *a, void *b)
+{
+    (void)edx;
+    if ((DWORD)_ReturnAddress() == 0x43B5C9) a_laser_queue_cancels++;
+    else note_cut(laser);
+    return g_line_cut10(laser, NULL, a, b);
+}
+static int __fastcall curve_cut10(BYTE *laser, void *edx, void *a, void *b)
+{
+    (void)edx;
+    if ((DWORD)_ReturnAddress() == 0x4423D5) a_laser_queue_cancels++;
+    else note_cut(laser);
+    return g_curve_cut10(laser, NULL, a, b);
+}
+
+static int laser_cut_between(BYTE *laser, long after, long upto)
+{
+    unsigned long n = g_lcut_n < LASER_CUT_RING ? g_lcut_n : LASER_CUT_RING;
+    for (unsigned long k = 0; k < n; k++) {
+        unsigned long i = (g_lcut_n - 1 - k) % LASER_CUT_RING;
+        if (g_lcut[i].frame <= after) break;
+        if (g_lcut[i].ptr == laser && g_lcut[i].frame <= upto) return 1;
+    }
+    return 0;
+}
+static int patch_vtable(DWORD slot_address, void *target, DWORD expected, void **original)
+{
+    void **slot = (void **)slot_address;
+    if ((DWORD)*slot != expected) return 0;
+    DWORD old;
+    if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old)) return 0;
+    *original = *slot;
+    *slot = target;
+    VirtualProtect(slot, sizeof(*slot), old, &old);
+    return 1;
 }
 
 static int patch_call(DWORD address, void *target, void *expected)
@@ -539,6 +650,12 @@ int audit_start(const char *log_path, unsigned long seed, int record)
         for (int i = 0; i < 3; i++) {
             if (!patch_call(HIT_CALLS[i], (void *)audited_hit_test, (void *)ADDR_BULLET_HIT_TEST)) return 0;
         }
+        if (!patch_vtable(0x4BE434 + 8 * 4, (void *)line_cut, 0x43C500, (void **)&g_line_cut)) return 0;
+        if (!patch_vtable(0x4BE2FC + 8 * 4, (void *)curve_cut, 0x442A00, (void **)&g_curve_cut)) return 0;
+        if (!patch_vtable(0x4BE434 + 9 * 4, (void *)line_cut9, 0x43D300, (void **)&g_line_cut9)) return 0;
+        if (!patch_vtable(0x4BE2FC + 9 * 4, (void *)curve_cut9, 0x4433D0, (void **)&g_curve_cut9)) return 0;
+        if (!patch_vtable(0x4BE434 + 10 * 4, (void *)line_cut10, 0x43DA10, (void **)&g_line_cut10)) return 0;
+        if (!patch_vtable(0x4BE2FC + 10 * 4, (void *)curve_cut10, 0x4436D0, (void **)&g_curve_cut10)) return 0;
         g_installed = 1;
     }
     return 1;
@@ -715,6 +832,11 @@ static void bullet_gone(Slot *s, long frame)
             break;
         }
         Attack *pa = &g_attacks[s->attack[r]];
+        // A path that depends on the move holds only while that move was held (as for places).
+        if (s->aimed[r] && !action_held(s->action[r], frame - back, frame - 1)) {
+            pa->skip_action++;
+            continue;
+        }
         pa->gone_checks++;
         if (s->palive[r][back]) pa->gone_unpredicted++;
     }
@@ -856,7 +978,6 @@ static void check_bullets(long stage, long frame)
                 e->y = y;
                 e->player_state = player ? READ_INT(player + PLAYER_STATE) : -1;
                 e->dialogue = dialogue_running();
-                int tr = (frame - 1) & (RING - 1);
                 e->sites = tests_now ? s->test_sites[tr] : 0;
                 e->test_state = tests_now ? s->test_state[tr] : -1;
                 e->age = age_now;
@@ -1330,6 +1451,306 @@ static void record_frame(long stage, long frame)
     }
 }
 
+// --- Lasers: each frame, the look-ahead's copy predicts every laser's hit rectangles 1, 8 and 30
+// updates ahead; when that frame comes, they are compared with the rectangles from the laser as the
+// game has it (the same rule, from the code). A laser is told apart by its address and its frame of
+// birth (frame - its update count at +0x44).
+#define LASER_PENDING 12288
+#define LASER_KEEP 120 // rectangles kept per prediction (the most seen in the main game: 119)
+typedef struct {
+    BYTE *ptr;
+    long birth, target, made;
+    int attack, alive, frozen, n;
+    ObsLaserRect r[LASER_KEEP];
+} LaserPending;
+static LaserPending *g_lpend = NULL;
+static unsigned long g_laser_pool_full = 0;
+static int g_laser_max_rects = 0;
+typedef struct {
+    BYTE *ptr;
+    long birth;
+    unsigned long flags;
+    long state;
+    // for examples
+    DWORD vtable;
+    unsigned long effects;
+    long grace, count;
+    float x, y, angle, len, w, max_len, speed, travel, cut, time;
+} LaserSeen;
+static LaserSeen g_lprev[512], g_lnow[512];
+static int g_lprev_n = 0, g_lnow_n = 0;
+#define MAX_LASER_EXAMPLES 240
+typedef struct {
+    long stage, frame;
+    int attack, kind;   // 0 rectangle off, 1 rectangle count, 2 gone when predicted there
+    LaserSeen before, now;
+    int pred_n, now_n;
+    ObsLaserRect pred_r, now_r;
+    float err;
+} LaserExample;
+static LaserExample g_laser_examples[MAX_LASER_EXAMPLES];
+static int g_laser_example_count = 0;
+
+static void laser_seen(LaserSeen *e, BYTE *laser, long frame)
+{
+    e->ptr = laser;
+    e->birth = frame - READ_INT(laser + 0x44);
+    e->flags = (unsigned long)READ_INT(laser + 0xC);
+    e->state = READ_INT(laser + 0x10);
+    e->vtable = (DWORD)READ_INT(laser);
+    e->effects = (unsigned long)READ_INT(laser + 0x598);
+    e->grace = READ_INT(laser + 0x5A4);
+    e->count = READ_INT(laser + 0x5E0);
+    e->x = READ_FLOAT(laser + 0x54);
+    e->y = READ_FLOAT(laser + 0x58);
+    e->angle = READ_FLOAT(laser + 0x6C);
+    e->len = READ_FLOAT(laser + 0x70);
+    e->w = READ_FLOAT(laser + 0x74);
+    e->max_len = READ_FLOAT(laser + 0x5D0);
+    e->speed = READ_FLOAT(laser + 0x78);
+    e->travel = READ_FLOAT(laser + 0x7C);
+    e->cut = READ_FLOAT(laser + 0x5D8);
+    e->time = READ_FLOAT(laser + 0x48);
+}
+
+// An example of a wrong 1-frame prediction, with the laser as it was the frame before.
+static void laser_example(int kind, const LaserPending *p, const LaserSeen *now, const ObsLaserPred *actual,
+                          float err)
+{
+    Attack *pa = &g_attacks[p->attack];
+    if (g_laser_example_count >= MAX_LASER_EXAMPLES || pa->laser_examples >= PER_ATTACK_EXAMPLES) return;
+    const LaserSeen *before = NULL;
+    for (int k = 0; k < g_lprev_n; k++) {
+        if (g_lprev[k].ptr == p->ptr && g_lprev[k].birth == p->birth) before = &g_lprev[k];
+    }
+    if (!before) return;
+    pa->laser_examples++;
+    LaserExample *e = &g_laser_examples[g_laser_example_count++];
+    memset(e, 0, sizeof(*e));
+    e->stage = g_stage;
+    e->frame = g_frame;
+    e->attack = p->attack;
+    e->kind = kind;
+    e->before = *before;
+    if (now) e->now = *now;
+    e->pred_n = p->n;
+    e->now_n = actual ? actual->n : -1;
+    if (p->n > 0) e->pred_r = p->r[0];
+    if (actual && actual->n > 0) e->now_r = actual->r[0];
+    e->err = err;
+}
+static int g_lpend_h1(const LaserPending *p) { return p->target == p->made + 1; }
+
+// Enemy bodies: the look-ahead's prediction (straight line at the current velocity) against where
+// each enemy is 1, 8 and 30 frames later.
+#define ENEMY_PENDING 16384
+typedef struct {
+    BYTE *e;
+    long made, target;
+    int attack, hi;
+    float x, y, r;
+} EnemyPending;
+static EnemyPending *g_epend;
+static unsigned long g_epend_next = 0, g_epend_full = 0;
+static void check_enemies(long stage, long frame)
+{
+    static const int HS[3] = {1, 8, 30};
+    static long last_stage = -1;
+    static BYTE *list[1024];
+    int n = 0;
+    if (!g_epend) {
+        g_epend = (EnemyPending *)calloc(ENEMY_PENDING, sizeof(EnemyPending));
+        if (!g_epend) return;
+    }
+    if (stage != last_stage) {
+        for (int i = 0; i < ENEMY_PENDING; i++) g_epend[i].e = NULL;
+        last_stage = stage;
+    }
+    BYTE *manager = READ_PTR(0x4DB544);
+    BYTE *node = manager ? READ_PTR(manager + 0xD0) : NULL;
+    while (node && n < 1024) {
+        BYTE *e = READ_PTR(node);
+        if (e) list[n++] = e;
+        node = READ_PTR(node + 4);
+    }
+    for (int i = 0; i < ENEMY_PENDING; i++) {
+        EnemyPending *p = &g_epend[i];
+        if (!p->e || p->target > frame) continue;
+        if (p->target == frame) {
+            Attack *pa = &g_attacks[p->attack];
+            if (p->attack != g_attack || (g_player_hit_frame >= p->made && g_player_hit_frame <= frame)) {
+                pa->enemy_skipped++;
+            } else {
+                int found = 0;
+                for (int k = 0; k < n && !found; k++) found = list[k] == p->e;
+                float x, y, r;
+                int kind;
+                if (!found) {
+                    pa->enemy_gone++;
+                } else if (!observe_audit_body(p->e, 0, &x, &y, &r, &kind)) {
+                    pa->enemy_contact_off++;
+                } else {
+                    float err = sqrtf((x - p->x) * (x - p->x) + (y - p->y) * (y - p->y));
+                    pa->enemy_n[p->hi]++;
+                    if (err > TOL) pa->enemy_over[p->hi]++;
+                    if (err > pa->enemy_max[p->hi]) pa->enemy_max[p->hi] = err;
+                    if (fabsf(r - p->r) > TOL) pa->enemy_radius_wrong++;
+                }
+            }
+        }
+        p->e = NULL;
+    }
+    if (g_attack < 0) return;
+    for (int k = 0; k < n; k++) {
+        float x, y, r;
+        int kind;
+        if (!observe_audit_body(list[k], 0, &x, &y, &r, &kind)) continue;
+        if (kind == 1) g_attacks[g_attack].enemy_box++;
+        if (kind == 2) g_attacks[g_attack].enemy_custom++;
+        for (int hi = 0; hi < 3; hi++) {
+            EnemyPending *p = &g_epend[g_epend_next];
+            if (p->e) {
+                g_epend_full++;
+                continue;
+            }
+            g_epend_next = (g_epend_next + 1) % ENEMY_PENDING;
+            observe_audit_body(list[k], HS[hi], &p->x, &p->y, &p->r, &kind);
+            p->e = list[k];
+            p->made = frame;
+            p->target = frame + HS[hi];
+            p->attack = g_attack;
+            p->hi = hi;
+        }
+    }
+}
+
+static void check_lasers(long stage, long frame)
+{
+    static const int HS[3] = {1, 8, 30};
+    static ObsLaserPred pred[3], now[1];
+    static long last_stage = -1;
+    static const int ZERO[1] = {0};
+    if (!g_lpend) {
+        g_lpend = (LaserPending *)calloc(LASER_PENDING, sizeof(LaserPending));
+        if (!g_lpend) return;
+    }
+    if (stage != last_stage) {
+        for (int i = 0; i < LASER_PENDING; i++) g_lpend[i].ptr = NULL;
+        g_lprev_n = 0;
+        last_stage = stage;
+    }
+    // The lasers now.
+    BYTE *manager = READ_PTR(ADDR_LASER_MANAGER_PTR);
+    BYTE *laser = manager ? READ_PTR(manager + LASER_LIST) : NULL;
+    g_lnow_n = 0;
+    while (laser && g_lnow_n < 512) {
+        laser_seen(&g_lnow[g_lnow_n], laser, frame);
+        g_lnow_n++;
+        laser = READ_PTR(laser + LASER_NEXT);
+    }
+    // Predictions for this frame.
+    for (int i = 0; i < LASER_PENDING; i++) {
+        LaserPending *p = &g_lpend[i];
+        if (!p->ptr || p->target > frame) continue;
+        if (p->target < frame) {
+            p->ptr = NULL;
+            continue;
+        }
+        Attack *pa = &g_attacks[p->attack];
+        // Left out: across an attack change (the game clears lasers at the end of an attack) or a
+        // frame the player was out of normal play (a laser that hits the player is cut around it,
+        // 0x43c36e, and the death sequence cuts what is near).
+        if (p->attack != g_attack || (g_player_hit_frame >= p->made && g_player_hit_frame <= frame) ||
+            laser_cut_between(p->ptr, p->made, frame)) {
+            pa->laser_skipped++;
+            p->ptr = NULL;
+            continue;
+        }
+        int found = -1;
+        for (int k = 0; k < g_lnow_n; k++) {
+            if (g_lnow[k].ptr == p->ptr && g_lnow[k].birth == p->birth) {
+                found = k;
+                break;
+            }
+        }
+        pa->laser_checks++;
+        if (p->frozen) pa->laser_frozen_checks++;
+        if (found < 0) {
+            if (p->alive) {
+                // Cancelled by the game (a bomb, a clear, the end of an attack): left out, as for bullets.
+                int cancelled = 0;
+                for (int k = 0; k < g_lprev_n; k++) {
+                    if (g_lprev[k].ptr == p->ptr && g_lprev[k].birth == p->birth) {
+                        cancelled = (g_lprev[k].flags & 0xE) || g_lprev[k].state == 1;
+                    }
+                }
+                if (cancelled) pa->laser_cancelled++;
+                else {
+                    pa->laser_gone_unpredicted++;
+                    if (g_lpend_h1(p)) laser_example(2, p, NULL, NULL, 0.0f);
+                }
+            }
+            p->ptr = NULL;
+            continue;
+        }
+        if (!p->alive) {
+            pa->laser_alive_unpredicted++;
+            p->ptr = NULL;
+            continue;
+        }
+        observe_audit_laser(p->ptr, 1, ZERO, now);
+        int n = now[0].n < LASER_KEEP ? now[0].n : LASER_KEEP;
+        int pn = p->n < LASER_KEEP ? p->n : LASER_KEEP;
+        if (now[0].n != p->n) {
+            pa->laser_count_wrong++;
+            if (g_lpend_h1(p)) laser_example(1, p, &g_lnow[found], &now[0], 0.0f);
+        }
+        int m = n < pn ? n : pn;
+        float worst = 0.0f;
+        for (int k = 0; k < m; k++) {
+            const ObsLaserRect *a = &p->r[k], *b = &now[0].r[k];
+            float dx = a->x - b->x, dy = a->y - b->y;
+            float e = sqrtf(dx * dx + dy * dy);
+            float el = fabsf(a->len - b->len), ew = fabsf(a->w - b->w), ea = fabsf(a->angle - b->angle) * fabsf(b->len);
+            if (el > e) e = el;
+            if (ew > e) e = ew;
+            if (ea > e) e = ea;
+            pa->laser_rect_checks++;
+            if (e > TOL || !_finite(e)) pa->laser_over++;
+            if (e > pa->laser_err_max) pa->laser_err_max = e;
+            if (e > worst) worst = e;
+        }
+        if (worst > TOL && now[0].n == p->n && g_lpend_h1(p)) laser_example(0, p, &g_lnow[found], &now[0], worst);
+        p->ptr = NULL;
+    }
+    // New predictions.
+    int slot = 0;
+    for (int k = 0; k < g_lnow_n; k++) {
+        observe_audit_laser(g_lnow[k].ptr, 3, HS, pred);
+        for (int h = 0; h < 3; h++) {
+            if (pred[h].n > g_laser_max_rects) g_laser_max_rects = pred[h].n;
+            while (slot < LASER_PENDING && g_lpend[slot].ptr) slot++;
+            if (slot >= LASER_PENDING) {
+                g_laser_pool_full++;
+                continue;
+            }
+            LaserPending *p = &g_lpend[slot];
+            p->ptr = g_lnow[k].ptr;
+            p->birth = g_lnow[k].birth;
+            p->target = frame + HS[h];
+            p->made = frame;
+            p->attack = g_attack;
+            p->alive = pred[h].alive;
+            p->frozen = pred[h].frozen;
+            p->n = pred[h].n;
+            int keep = p->n < LASER_KEEP ? p->n : LASER_KEEP;
+            memcpy(p->r, pred[h].r, (size_t)keep * sizeof(ObsLaserRect));
+        }
+    }
+    memcpy(g_lprev, g_lnow, (size_t)g_lnow_n * sizeof(g_lnow[0]));
+    g_lprev_n = g_lnow_n;
+}
+
 unsigned long audit_frame(long stage, long frame, unsigned long input)
 {
     (void)input;
@@ -1345,6 +1766,17 @@ unsigned long audit_frame(long stage, long frame, unsigned long input)
         g_input = choose_input();
         check_bullets(stage, frame);
         check_player(frame);
+        {
+            static long prev_state = 1;
+            BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+            long st = player ? READ_INT(player + PLAYER_STATE) : -1;
+            // Any frame out of normal play, and the frame it comes back (the death sequence cancels
+            // and cuts what is near the player some frames after the hit).
+            if (st != 1 || prev_state != 1) g_player_hit_frame = frame;
+            prev_state = st;
+        }
+        check_lasers(stage, frame);
+        check_enemies(stage, frame);
         survey_frame();
         record_player(frame);
         if (stage != g_stage_recorded) g_record_t = -1; // a recording doesn't cross stages
@@ -1411,6 +1843,15 @@ static void write_report(void)
     observe_near_rule(&near_calls, &near_in, &near_out);
     fprintf(f, "\"near_rule\": [%lu, %g, %g],\n", near_calls, near_in, near_out);
     fprintf(f, "\"grow_guesses\": %lu,\n", observe_grow_guesses());
+    fprintf(f, "\"slot_reused_same_age\": %lu,\n", a_slot_reused);
+    {
+        unsigned long skipped = 0;
+        for (int i = 0; i < g_attack_count; i++) skipped += g_attacks[i].laser_skipped;
+        fprintf(f, "\"laser_cuts\": %lu, \"laser_queue_cancels\": %lu, \"laser_skipped\": %lu, \"enemy_pool_full\": %lu,\n",
+                a_laser_cuts, a_laser_queue_cancels, skipped, g_epend_full);
+    }
+    fprintf(f, "\"laser_pool_full\": %lu, \"laser_max_rects\": %d, \"laser_frozen\": %lu,\n", g_laser_pool_full,
+            g_laser_max_rects, observe_laser_frozen());
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
@@ -1424,10 +1865,17 @@ static void write_report(void)
         fprintf(f, ", ");
         write_list(f, "move", a->move_n, a->move_over, a->move_sum, a->move_max);
         fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], \"test_place\": [%lu, %lu, %.6g], \"hit_kept\": %lu, \"player_radius_pred\": [%lu, %lu, %.6g], "
+                   "\"laser_pred\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu, %lu, %.6g], "
+                   "\"enemy_pred\": [%lu, %lu, %lu, %lu, %lu, %lu, %.6g, %.6g, %.6g, %lu, %lu, %lu, %lu, %lu, %lu], "
                    "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"cleared\": [%lu, %lu], \"gone_kinds\": [",
                 a->radius_n, a->radius_over, fin(a->radius_max), a->radius_box, a->timing_n, a->timing_more,
                 a->timing_less, a->tested_after_move, a->tested_before_move, a->test_place_n, a->test_place_over,
-                fin(a->test_place_max), a->hit_kept, a->pradius_n, a->pradius_over, fin(a->pradius_max), a->gone, a->gone_hit, a->gone_checks,
+                fin(a->test_place_max), a->hit_kept, a->pradius_n, a->pradius_over, fin(a->pradius_max),
+                a->laser_checks, a->laser_rect_checks, a->laser_over, a->laser_count_wrong, a->laser_gone_unpredicted,
+                a->laser_alive_unpredicted, a->laser_cancelled, a->laser_frozen_checks, fin(a->laser_err_max),
+                a->enemy_n[0], a->enemy_n[1], a->enemy_n[2], a->enemy_over[0], a->enemy_over[1], a->enemy_over[2],
+                fin(a->enemy_max[0]), fin(a->enemy_max[1]), fin(a->enemy_max[2]), a->enemy_gone, a->enemy_contact_off,
+                a->enemy_radius_wrong, a->enemy_box, a->enemy_custom, a->enemy_skipped, a->gone, a->gone_hit, a->gone_checks,
                 a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame, a->cleared,
                 a->cleared_checks);
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
@@ -1499,6 +1947,23 @@ static void write_report(void)
                 e->stage, e->frame, e->attack, e->back, e->predicted, e->actual, e->timer, e->state, e->effects, e->flags,
                 fin(e->x), fin(e->y), e->player_state, e->dialogue, e->sites, e->test_state, e->age,
                 i + 1 < g_timing_example_count ? "," : "");
+    }
+    fprintf(f, "],\n\"laser_examples\": [\n");
+    for (int i = 0; i < g_laser_example_count; i++) {
+        const LaserExample *e = &g_laser_examples[i];
+        const LaserSeen *b = &e->before, *n = &e->now;
+        fprintf(f, "{\"stage\": %ld, \"frame\": %ld, \"attack\": %d, \"kind\": %d, \"err\": %g, \"vtable\": %lu, "
+                   "\"before\": [%lu, %lu, %ld, %ld, %ld, %g, %g, %g, %g, %g, %g, %g, %g, %g, %g], "
+                   "\"now\": [%lu, %lu, %ld, %ld, %ld, %g, %g, %g, %g, %g, %g, %g, %g, %g, %g], "
+                   "\"pred_n\": %d, \"now_n\": %d, \"pred_r\": [%g, %g, %g, %g, %g], \"now_r\": [%g, %g, %g, %g, %g]}%s\n",
+                e->stage, e->frame, e->attack, e->kind, fin(e->err), (unsigned long)b->vtable,
+                b->effects, b->flags, b->state, b->grace, b->count, fin(b->x), fin(b->y), fin(b->angle), fin(b->len),
+                fin(b->w), fin(b->max_len), fin(b->speed), fin(b->travel), fin(b->cut), fin(b->time),
+                n->effects, n->flags, n->state, n->grace, n->count, fin(n->x), fin(n->y), fin(n->angle), fin(n->len),
+                fin(n->w), fin(n->max_len), fin(n->speed), fin(n->travel), fin(n->cut), fin(n->time),
+                e->pred_n, e->now_n, fin(e->pred_r.x), fin(e->pred_r.y), fin(e->pred_r.len), fin(e->pred_r.angle),
+                fin(e->pred_r.w), fin(e->now_r.x), fin(e->now_r.y), fin(e->now_r.len), fin(e->now_r.angle),
+                fin(e->now_r.w), i + 1 < g_laser_example_count ? "," : "");
     }
     fprintf(f, "],\n\"move_examples\": [\n");
     for (int i = 0; i < g_move_example_count; i++) {

@@ -1091,6 +1091,155 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my, float 
     return tests;
 }
 
+// ---- Enemy movement: a copy of the position part of the enemy's update (0x4230d0, then 0x423750),
+// run on a copy of the start of its movement record (the enemy + 0x11f0), calling the game's own
+// helpers, which only touch the record they're given and read the game speed. Its script runs after
+// this each update and can change any of it: that isn't followed. ----
+#define ENEMY_MOVE 0x11F0     // the enemy's movement record (the enemy update's `this`)
+#define ENEMY_MOVE_BYTES 0x510 // the part the position update uses
+#define GAME_SPEED 0x4D8F58
+typedef struct {
+    BYTE m[ENEMY_MOVE_BYTES];
+    unsigned long flags;  // record + 0x4054
+    float clamp[4];       // record + 0x3f60: centre x, y, size x, y (flag 0x20000)
+    float rate;           // enemy + 0x14d4: its own slow-down, above 0
+} EnemyMove;
+#define EM_F(E, o) (*(float *)((E)->m + (o)))
+#define EM_I(E, o) (*(long *)((E)->m + (o)))
+typedef void(__fastcall *GameMotion)(BYTE *motion, void *edx);
+typedef float *(__fastcall *GameMoveTo)(BYTE *interp, void *edx, float *out);
+typedef void(__fastcall *GameOrbit)(BYTE *interp, void *edx, float *out);
+#define GAME_MOTION_VELOCITY ((GameMotion)0x403CD0) // velocity from speed and angle, by mode
+#define GAME_MOTION_MOVE ((GameMotion)0x403DF0)     // position += velocity, by mode
+#define GAME_MOVE_TO ((GameMoveTo)0x42CD40)         // eased move to a point: returns where it is now
+#define GAME_ORBIT ((GameOrbit)0x42D370)
+
+// 0x414140 returns its value in xmm0.
+static float game_interp(BYTE *interp)
+{
+    float r;
+    __asm {
+        mov ecx, interp
+        mov eax, 0x414140
+        call eax
+        movss r, xmm0
+    }
+    return r;
+}
+
+// The game's angle wrap in 0x4230d0: at most 33 steps of 2 pi down then up, twice.
+static float enemy_wrap(float a)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        int c = 0;
+        if (a > PI_F) {
+            for (;;) {
+                int e = c++;
+                a = a - TWO_PI_F;
+                if (e > 32 || !(a > PI_F)) break;
+            }
+        }
+        if (-PI_F > a) {
+            for (;;) {
+                int e = c++;
+                a = a + TWO_PI_F;
+                if (e > 32 || !(-PI_F > a)) break;
+            }
+        }
+    }
+    return a;
+}
+
+static void enemy_move_init(EnemyMove *E, BYTE *e)
+{
+    BYTE *rec = e + ENEMY_MOVE;
+    memcpy(E->m, rec, ENEMY_MOVE_BYTES);
+    E->flags = (unsigned long)READ_INT(rec + 0x4054);
+    memcpy(E->clamp, rec + 0x3F60, sizeof(E->clamp));
+    E->rate = READ_FLOAT(e + 0x14D4);
+}
+
+// One update of the enemy's position. Its position is then at E->m + 0x44.
+static void enemy_move_step(EnemyMove *E)
+{
+    volatile float *speed = (volatile float *)GAME_SPEED;
+    float saved = *speed;
+    if (0.0f < E->rate) {
+        // 0x424777: its own game speed for its update.
+        float v = saved - E->rate * saved;
+        if (v > 1.0f) v = 1.0f;
+        else if (0.0f > v) v = 0.0f;
+        *speed = v;
+    }
+    long mode;
+    if (EM_I(E, 0x3F0) && (mode = EM_I(E, 0xC8) & 0xF) != 2 && mode != 3)
+        EM_F(E, 0xA4) = enemy_wrap(game_interp(E->m + 0x3C8));
+    if (EM_I(E, 0x420)) EM_F(E, 0xA0) = game_interp(E->m + 0x3F8);
+    if (EM_I(E, 0x450) && (mode = EM_I(E, 0x10C) & 0xF) != 2 && mode != 3)
+        EM_F(E, 0xE8) = enemy_wrap(game_interp(E->m + 0x428));
+    if (EM_I(E, 0x480)) EM_F(E, 0xE4) = game_interp(E->m + 0x458);
+    float out[8];
+    if (EM_I(E, 0x4C4)) {
+        GAME_ORBIT(E->m + 0x488, NULL, out);
+        EM_F(E, 0xA8) = out[0];
+        EM_F(E, 0xAC) = out[1];
+    }
+    if (EM_I(E, 0x508)) {
+        GAME_ORBIT(E->m + 0x4CC, NULL, out);
+        EM_F(E, 0xEC) = out[0];
+        EM_F(E, 0xF0) = out[1];
+    }
+    if (EM_I(E, 0x348)) {
+        float *r = GAME_MOVE_TO(E->m + 0x2F8, NULL, out);
+        float vx = r[0] - EM_F(E, 0x88), vy = r[1] - EM_F(E, 0x8C), vz = r[2] - EM_F(E, 0x90);
+        EM_F(E, 0xBC) = vx;
+        EM_F(E, 0xC0) = vy;
+        EM_F(E, 0xC4) = vz;
+    } else {
+        GAME_MOTION_VELOCITY(E->m + 0x88, NULL);
+    }
+    if (EM_I(E, 0x3B0)) {
+        float *r = GAME_MOVE_TO(E->m + 0x360, NULL, out);
+        float vx = r[0] - EM_F(E, 0xCC), vy = r[1] - EM_F(E, 0xD0), vz = r[2] - EM_F(E, 0xD4);
+        EM_F(E, 0x100) = vx;
+        EM_F(E, 0x104) = vy;
+        EM_F(E, 0x108) = vz;
+    } else {
+        GAME_MOTION_VELOCITY(E->m + 0xCC, NULL);
+    }
+    GAME_MOTION_MOVE(E->m + 0x88, NULL);
+    if (E->flags & 0x4000000) {
+        EM_F(E, 0xCC) = EM_F(E, 0xCC) + READ_FLOAT(0x4D9294);
+        EM_F(E, 0xD0) = EM_F(E, 0xD0) + READ_FLOAT(0x4D9298);
+        EM_F(E, 0xD4) = EM_F(E, 0xD4) + READ_FLOAT(0x4D929C);
+    }
+    GAME_MOTION_MOVE(E->m + 0xCC, NULL);
+    // 0x423750: the position follows absolute + relative, kept in a box with flag 0x20000.
+    float vx = EM_F(E, 0x88) + EM_F(E, 0xCC) - EM_F(E, 0x44);
+    float vy = EM_F(E, 0x8C) + EM_F(E, 0xD0) - EM_F(E, 0x48);
+    float vz = EM_F(E, 0x90) + EM_F(E, 0xD4) - EM_F(E, 0x4C);
+    EM_F(E, 0x78) = vx;
+    EM_F(E, 0x7C) = vy;
+    EM_F(E, 0x80) = vz;
+    GAME_MOTION_MOVE(E->m + 0x44, NULL);
+    if (E->flags & 0x20000) {
+        for (int k = 0; k < 2; k++) {
+            float half = E->clamp[2 + k] * 0.5f, c = E->clamp[k], v = EM_F(E, 0x44 + 4 * k);
+            float lo = c - half;
+            if (lo > v) {
+                EM_F(E, 0x44 + 4 * k) = lo;
+            } else {
+                float hi = c + half;
+                if (v > hi) EM_F(E, 0x44 + 4 * k) = hi;
+            }
+        }
+        EM_F(E, 0x88) = EM_F(E, 0x44) - EM_F(E, 0xCC);
+        EM_F(E, 0x8C) = EM_F(E, 0x48) - EM_F(E, 0xD0);
+        EM_F(E, 0x90) = EM_F(E, 0x4C) - EM_F(E, 0xD4);
+    }
+    *speed = saved;
+}
+
 #pragma float_control(pop)
 
 // Runs updates from..PATH_FRAMES with the player making move `action` from (px, py), writing them
@@ -1479,6 +1628,255 @@ static __forceinline void player_offset(int a, float px, float py, int t, int sl
     *dy = clamp(py + oy, AREA_TOP, AREA_BOTTOM) - py;
 }
 
+
+// --- Lasers: a copy of the game's two laser types' updates and hit tests (read from the code,
+// docs/notes/audit.md). The main game uses only these two.
+// Line lasers (vtable 0x4be434; update 0x43be20, hit test 0x43c250): grow by +0x78 a frame up to
+// +0x5d0, then fly by their velocity (+0x60), cut short at a distance +0x5d8 if set, removed when
+// both ends are off screen (unless +0x5a4 counts down). Each update ends with one test: a rotated
+// rectangle from 1/10 of the length, 4/5 of the length long, only while the length is over 16 and
+// the width over 3. Curved lasers (vtable 0x4be2fc; update 0x440910, hit test 0x440d80): +0x5e0
+// nodes at +0x14ac, 0x20 bytes each; node i is where the head's timed path (a list of pieces from
+// +0x14b4) was at time (+0x48) - i, computed by the game's own functions 0x440f60 (the first node
+// placed in a frame) and 0x441430 (the rest), which the copy calls on its own copy of the nodes. The
+// test covers each segment from its middle, one segment long, once the length so far reaches 16.
+// A laser with effects (+0x598) or in a manager state the copy doesn't follow is assumed to stay as
+// it is (counted). The test (0x44f0b0) hits when the player's centre, turned into the rectangle's
+// frame, is within its length (+ player +0x648) and half its width (+ +0x64c).
+#define LASER_LINE 0x4BE434
+#define LASER_CURVE 0x4BE2FC
+#define LASER_MAX_NODES 256
+#define LASER_MAX_RECTS OBS_LASER_RECTS
+typedef void(__fastcall *PolarFn)(float *out, void *edx, float angle, float length);
+typedef void(__fastcall *PieceFirstFn)(BYTE *piece, void *edx, float *pos, float *len, float *angle, float time);
+typedef void(__fastcall *PieceNextFn)(BYTE *piece, void *edx, float *pos, float *len, float *angle, BYTE *prev,
+                                      float prev_len, float prev_angle, float time);
+#define GAME_POLAR ((PolarFn)0x443FE0)
+#define GAME_PIECE_FIRST ((PieceFirstFn)0x440F60)
+#define GAME_PIECE_NEXT ((PieceNextFn)0x441430)
+
+typedef ObsLaserRect LaserRect; // start, length along, angle, the test's width
+
+typedef struct {
+    BYTE *ptr;
+    int kind;        // 1 line, 2 curve
+    int gone, frozen; // removed; assumed to stay as it is
+    int reflect;      // effect 0x40 (reflect at the screen's edges) with its edges, +0x1e0
+    float grace;     // +0x5a8 (+0x5a4 is its whole part)
+    int grace_i;
+    float w;
+    // line
+    float x, y, vx, vy, angle, len, speed, travel, max_len, cut;
+    // curve
+    int count;
+    float time;
+    BYTE nodes[LASER_MAX_NODES * 0x20];
+} LaserSim;
+
+static unsigned long g_laser_frozen = 0; // lasers the copy couldn't follow (per look-ahead)
+
+static void laser_init(LaserSim *L, BYTE *laser)
+{
+    DWORD vtable = (DWORD)READ_INT(laser);
+    L->ptr = laser;
+    L->kind = vtable == LASER_LINE ? 1 : vtable == LASER_CURVE ? 2 : 0;
+    L->gone = 0;
+    unsigned long mflags = (unsigned long)READ_INT(laser + 0xC);
+    unsigned long effects = (unsigned long)READ_INT(laser + 0x598);
+    // Line lasers: effect 0x40 alone is followed until it fires (then its queue goes on, not copied).
+    L->reflect = L->kind == 1 && effects == 0x40 ? (READ_INT(laser + 0x1E0) & 0x1F) | 0x100 : 0;
+    if (L->reflect) {
+        // Its queue (0x43b060: entries at +0x5f4, 0x2c bytes, type at +0x20; next at +0x594) waits
+        // while an effect is on. With nothing waiting, the laser goes on plainly once it reflects.
+        long next = READ_INT(laser + 0x594);
+        if (next >= 0x12 || READ_INT(laser + 0x5F4 + next * 0x2C + 0x20) == 0) L->reflect |= 0x200;
+    }
+    L->frozen = L->kind == 0 || (effects != 0 && !L->reflect) || (mflags & 0xE) || READ_INT(laser + 0x10) == 1;
+    L->grace = READ_FLOAT(laser + 0x5A8);
+    L->grace_i = READ_INT(laser + 0x5A4);
+    L->w = READ_FLOAT(laser + LASER_WIDTH);
+    L->x = READ_FLOAT(laser + LASER_X);
+    L->y = READ_FLOAT(laser + LASER_Y);
+    L->vx = READ_FLOAT(laser + 0x60);
+    L->vy = READ_FLOAT(laser + 0x64);
+    L->angle = READ_FLOAT(laser + LASER_ANGLE);
+    L->len = READ_FLOAT(laser + LASER_LENGTH);
+    L->speed = READ_FLOAT(laser + 0x78);
+    L->travel = READ_FLOAT(laser + 0x7C);
+    L->max_len = READ_FLOAT(laser + 0x5D0);
+    L->cut = READ_FLOAT(laser + 0x5D8);
+    L->count = 0;
+    if (L->kind == 2) {
+        L->count = READ_INT(laser + 0x5E0);
+        L->time = READ_FLOAT(laser + 0x48);
+        BYTE *nodes = READ_PTR(laser + 0x14AC);
+        if (L->count < 0 || L->count > LASER_MAX_NODES || !nodes) {
+            L->frozen = 1;
+            L->count = L->count < 0 ? 0 : L->count > LASER_MAX_NODES ? LASER_MAX_NODES : L->count;
+        }
+        if (nodes) memcpy(L->nodes, nodes, (size_t)L->count * 0x20);
+    }
+    if (L->frozen) g_laser_frozen++;
+}
+
+static int on_screen(float x, float y, float w)
+{
+    return !(-192.0f >= x + w) && !(x - w >= 192.0f) && !(0.0f >= y + w) && y - w < 448.0f;
+}
+
+// The grace count-down (+0x5a8 by the game speed, +0x5a4 its whole part): true while it was above 0.
+static int laser_grace_step(LaserSim *L)
+{
+    if (L->grace_i <= 0) return 0;
+    L->grace -= 1.0f;
+    L->grace_i = (int)L->grace;
+    return 1;
+}
+
+static void curve_nodes(LaserSim *L)
+{
+    BYTE *laser = L->ptr;
+    int placed = 0;
+    for (int i = 0; i < L->count; i++) {
+        BYTE *node = L->nodes + 0x20 * i;
+        float tau = L->time - (float)i;
+        if (tau >= 0.0f) {
+            BYTE *piece = laser + 0x14B4;
+            while (piece && !(tau >= READ_FLOAT(piece + 8) && READ_FLOAT(piece + 0xC) > tau)) piece = READ_PTR(piece);
+            if (piece) {
+                if (!placed) {
+                    GAME_PIECE_FIRST(piece, NULL, (float *)node, (float *)(node + 0x1C), (float *)(node + 0x18), tau);
+                } else {
+                    BYTE *prev = node - 0x20;
+                    GAME_PIECE_NEXT(piece, NULL, (float *)node, (float *)(node + 0x1C), (float *)(node + 0x18), prev,
+                                    *(float *)(prev + 0x1C), *(float *)(prev + 0x18), tau);
+                }
+            }
+            placed = 1;
+        } else {
+            memcpy(node, laser + 0x5C0, 12);
+            memcpy(node + 0xC, (const void *)0x4F7AFC, 12);
+            memcpy(node + 0x18, laser + 0x5CC, 4);
+            memcpy(node + 0x1C, laser + 0x5D4, 4);
+        }
+    }
+}
+
+// One update of the laser (the next frame's). Sets gone when the game removes it in it.
+static void laser_step(LaserSim *L)
+{
+    if (L->gone || L->frozen) return;
+    if (L->kind == 1) {
+        if (L->reflect) {
+            // 0x43b730: fires when the tip is off screen past an edge it reflects at (bits 1 top,
+            // 2 bottom, 4 left, 8 right); it makes a new laser and clears itself, and the same update
+            // goes on. Then the queue goes on, which the copy doesn't follow, unless nothing waits in it.
+            float tx, ty;
+            polar(L->angle, L->len, &tx, &ty);
+            tx = L->x + tx;
+            ty = L->y + ty;
+            int inside = !(-192.0f >= tx + 0.0f) && !(tx - 0.0f >= 192.0f) && !(0.0f >= ty + 0.0f) && ty - 0.0f < 448.0f;
+            int e = L->reflect;
+            if (!inside && (((e & 1) && 0.0f > ty) || ((e & 2) && ty > 448.0f) || ((e & 4) && -192.0f > tx) ||
+                            ((e & 8) && tx > 192.0f))) {
+                if (e & 0x200) {
+                    L->reflect = 0;
+                } else {
+                    L->frozen = 1;
+                    g_laser_frozen++;
+                    return;
+                }
+            }
+        }
+        if (L->max_len > L->len) {
+            L->len = L->speed * 1.0f + L->len;
+            if (L->len > L->max_len) L->len = L->max_len;
+        } else {
+            L->travel = L->speed * 1.0f + L->travel;
+            L->x = L->x + L->vx * 1.0f;
+            L->y = L->vy * 1.0f + L->y;
+            if (L->cut > 0.0f && L->travel + L->len > L->cut) {
+                L->len = L->cut - L->travel;
+                L->max_len = L->len;
+                if (0.0f >= L->len) {
+                    L->gone = 1;
+                    return;
+                }
+            }
+        }
+        if (!laser_grace_step(L)) {
+            float ex, ey;
+            polar(L->angle, L->len, &ex, &ey);
+            if (!on_screen(L->x, L->y, L->w) && !on_screen(L->x + ex, ey + L->y, L->w)) L->gone = 1;
+        }
+    } else {
+        curve_nodes(L);
+        int effects_100 = (READ_INT(L->ptr + 0x598) & 0x100) != 0;
+        if (!laser_grace_step(L) && !effects_100) {
+            int any = 0;
+            for (int i = 0; i < L->count && !any; i++) {
+                const float *pos = (const float *)(L->nodes + 0x20 * i);
+                any = on_screen(pos[0], pos[1], L->w);
+            }
+            if (!any) L->gone = 1;
+        }
+        L->time += 1.0f;
+    }
+}
+
+// The rectangles the game's test uses for the laser as it is now (in its state after an update).
+static int laser_rects(const LaserSim *L, LaserRect *out, int max)
+{
+    int n = 0;
+    if (L->gone) return 0;
+    if (L->kind == 1 || (L->frozen && L->kind != 2)) {
+        if (L->len > 16.0f && L->w > 3.0f && n < max) {
+            float vx, vy;
+            polar(L->angle, L->len / 10.0f, &vx, &vy);
+            LaserRect *r = &out[n++];
+            r->x = vx + L->x;
+            r->y = L->y + vy;
+            r->len = L->len * 4.0f / 5.0f;
+            r->angle = L->angle;
+            r->w = 32.0f > L->w ? L->w * 0.5f : L->w - (L->w + 16.0f) * 0.5f;
+        }
+    } else {
+        float total = 0.0f;
+        for (int i = 0; i < L->count - 1 && n < max; i++) {
+            const BYTE *node = L->nodes + 0x20 * i;
+            float len = *(const float *)(node + 0x1C), angle = *(const float *)(node + 0x18);
+            total = total + len;
+            if (!(total >= 16.0f)) continue;
+            float vx, vy;
+            polar(angle, len * 0.5f, &vx, &vy);
+            LaserRect *r = &out[n++];
+            r->x = *(const float *)node + vx;
+            r->y = *(const float *)(node + 4) + vy;
+            r->len = len;
+            r->angle = angle;
+            r->w = L->w * 0.5f;
+        }
+    }
+    return n;
+}
+
+// The game's test (0x44f0b0) of a player centred at (px, py) with box half-sizes (bw, bh).
+static int laser_rect_hit(const LaserRect *r, float px, float py, float bw, float bh)
+{
+    float dx = px - r->x, dy = py - r->y;
+    float na = -r->angle;
+    float s = (float)sin((double)na), c = (float)cos((double)na);
+    float across = dy * c + s * dx;
+    float along = c * dx - dy * s;
+    if (along - bw > r->len) return 0;
+    if (across - bh > r->w * 0.5f) return 0;
+    if (0.0f > along + bw) return 0;
+    if (r->w * -0.5f > bh + across) return 0;
+    return 1;
+}
+
+static BYTE *g_laser_ptrs[256];
+
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
                             const Segment *lasers, int laser_count, float px, float py, float player_radius,
                             int slow_from)
@@ -1493,7 +1891,7 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
         }
     }
     for (int i = 0; i < count + body_count; i++) {
-        // Bullets, then enemy bodies (circles assumed to keep their velocity).
+        // Bullets, then enemy bodies (circles, moved by the copy of their movement).
         const Bullet *b = i < count ? &g_bullets[i] : &bodies[i - count];
         const Path *p = b->path >= 0 ? &g_paths[b->path] : NULL;
         float reach, radius_max = b->radius;
@@ -1561,12 +1959,30 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
             }
         }
     }
+    // Lasers: the copy of each one's updates, tested with the game's rectangles (positions here are
+    // relative to the player: path_x/path_y are offsets, so add the player's place back).
+    (void)lasers;
+    BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
+    float bw = player ? READ_FLOAT(player + 0x648) : 2.0f, bh = player ? READ_FLOAT(player + 0x64C) : 2.0f;
+    static LaserSim sim;
+    static LaserRect rects[LASER_MAX_RECTS];
     for (int l = 0; l < laser_count; l++) {
-        for (int a = 0; a < 18; a++) {
-            for (int t = 1; t < first[a]; t++) {
-                if (segment_distance(&lasers[l], path_x[a][t], path_y[a][t]) < lasers[l].half_width + g_player_r[t]) {
-                    first[a] = t;
-                    break;
+        int latest = 0;
+        for (int a = 0; a < 18; a++) if (first[a] > latest) latest = first[a];
+        if (latest <= 1) break;
+        laser_init(&sim, g_laser_ptrs[l]);
+        for (int t = 1; t < latest && t <= H; t++) {
+            laser_step(&sim);
+            if (sim.gone) break;
+            int n = laser_rects(&sim, rects, LASER_MAX_RECTS);
+            for (int a = 0; a < 18; a++) {
+                if (t >= first[a]) continue;
+                float ax = px + path_x[a][t], ay = py + path_y[a][t];
+                for (int k = 0; k < n; k++) {
+                    if (laser_rect_hit(&rects[k], ax, ay, bw, bh)) {
+                        first[a] = t;
+                        break;
+                    }
                 }
             }
         }
@@ -1593,6 +2009,7 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
         s->dy = sinf(angle) * length;
         s->half_width = 0.5f * READ_FLOAT(laser + LASER_WIDTH);
         keys[count] = segment_distance(s, 0.0f, 0.0f) - s->half_width;
+        g_laser_ptrs[count] = laser;
         order[count] = count;
         count++;
         seen++;
@@ -1619,6 +2036,35 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
 
 // Every enemy (the boss included) the game would test for contact with the player now, as circles
 // relative to the player. Mirrors the enemy update's test (0x423d86).
+// An enemy body's path from the copy of its movement: tested once an update, the same size.
+static int body_path(BYTE *e, float r)
+{
+    if (g_path_count >= MAX_PATHS) {
+        g_path_overflows++;
+        return -1;
+    }
+    int i = g_path_count++;
+    Path *p = &g_paths[i];
+    static EnemyMove E;
+    enemy_move_init(&E, e);
+    float x0 = EM_F(&E, 0x44), y0 = EM_F(&E, 0x48);
+    p->x[0] = p->y[0] = p->mx[0] = p->my[0] = p->lx[0] = p->ly[0] = 0.0f;
+    p->tests[0] = 0;
+    p->radius[0] = r;
+    for (int t = 1; t <= PATH_FRAMES; t++) {
+        enemy_move_step(&E);
+        p->x[t] = p->mx[t] = p->lx[t] = EM_F(&E, 0x44) - x0;
+        p->y[t] = p->my[t] = p->ly[t] = EM_F(&E, 0x48) - y0;
+        p->tests[t] = 1;
+        p->radius[t] = r;
+    }
+    p->vx = p->x[PATH_FRAMES] - p->x[PATH_FRAMES - 1];
+    p->vy = p->y[PATH_FRAMES] - p->y[PATH_FRAMES - 1];
+    p->gone_t = PATH_FRAMES + 1;
+    path_finish(p);
+    return i;
+}
+
 static int read_bodies(Bullet *out, int max, float px, float py)
 {
     int count = 0, seen = 0;
@@ -1633,10 +2079,11 @@ static int read_bodies(Bullet *out, int max, float px, float py)
                 o->x = READ_FLOAT(e + ENEMY_X) - px;
                 o->y = READ_FLOAT(e + ENEMY_Y) - py;
                 enemy_velocity(e, &o->vx, &o->vy);
-                // A rotated box (flag 0x1000) is approximated by a circle of half its length.
+                // A rotated box (flag 0x1000) is approximated by a circle of half its length (no enemy
+                // in the game was seen with one, nor with its own contact test).
                 o->radius = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
                 o->key = 0.0f;
-                o->path = -1;
+                o->path = body_path(e, o->radius);
                 o->aim = -1;
                 o->ptr = e;
             }
@@ -2006,6 +2453,41 @@ void observe_audit_player_radius(float *out)
 float observe_player_radius_now(void)
 {
     return player_radius_now(READ_PTR(ADDR_PLAYER_PTR));
+}
+
+int observe_audit_body(BYTE *e, int h, float *x, float *y, float *r, int *kind)
+{
+    long flags = READ_INT(e + ENEMY_FLAGS);
+    if ((flags & 0x22) || (flags & 0x4000000) || READ_INT(e + ENEMY_NO_CONTACT) >= 1) return 0;
+    static EnemyMove E;
+    enemy_move_init(&E, e);
+    for (int t = 0; t < h; t++) enemy_move_step(&E);
+    *x = EM_F(&E, 0x44);
+    *y = EM_F(&E, 0x48);
+    *r = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
+    *kind = READ_INT(e + 0x5308) ? 2 : (flags & 0x1000) ? 1 : 0; // 0x5308: own contact function (0x423d73)
+    return 1;
+}
+
+void observe_audit_laser(BYTE *laser, int count, const int *updates, ObsLaserPred *out)
+{
+    static LaserSim sim;
+    laser_init(&sim, laser);
+    int done = 0;
+    for (int k = 0; k < count; k++) {
+        while (done < updates[k]) {
+            laser_step(&sim);
+            done++;
+        }
+        out[k].alive = !sim.gone;
+        out[k].frozen = sim.frozen;
+        out[k].n = laser_rects(&sim, out[k].r, OBS_LASER_RECTS);
+    }
+}
+
+unsigned long observe_laser_frozen(void)
+{
+    return g_laser_frozen;
 }
 
 unsigned long observe_grow_guesses(void)

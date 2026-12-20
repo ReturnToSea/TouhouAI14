@@ -4,6 +4,49 @@ Newest first.
 
 ## 2026-12-19
 
+### Lasers and enemy bodies in the look-ahead, exact one frame ahead
+
+Items 13 and 14. The look-ahead now runs copies of both laser updates (line and curved), their hit
+rectangles and the reflect effect, and of the enemy movement update (calling the game's own
+movement helpers on a copy of each enemy's movement record), and gives each enemy body a full path
+instead of a straight line. The audit gained a laser check (rectangles 1, 8 and 30 frames ahead) and
+an enemy-body check (positions at the same horizons, contact shape and radius).
+
+Whole-game audit `audit-v3-full18` (3 copies): every laser rectangle **exact** at all three
+horizons in stages 2, 3, 4 and 6 (about 100 million curved and 6 million line rectangles), apart
+from a few hundred lasers per million checks removed early, probably by the laser queue (not
+copied); enemy positions **exact one frame ahead** apart from about 400 of 2.3 million (the straight
+line missed 50–90%). Further ahead, enemy scripts change course, which the look-ahead can't follow
+without a copy of the script interpreter. No enemy in the game uses the rotated-box or custom contact
+test, so the circle test is exact.
+
+Found on the way: the game cuts a laser around the player whenever it touches them; the audit plays
+with the player unable to die, so it now hooks the three cut functions and leaves out predictions
+across a cut. Stage 6's lasers reflect off the screen edges; copying that took them from 594,678
+rectangles off to 0. Details: [audit notes](notes/audit.md#lasers-and-enemy-bodies-2026-12-19).
+
+The training changes agreed for the next run are written too: the learning rate falls in a straight
+line to 0 over a planned length (`--total-updates`, 10,000), training status shows the full-stage
+death rate over the last 250 updates, and the evaluation summary shows a Full Stage 1 column and the
+average of each run's last 4 evaluations.
+
+### Look-ahead bullets exact in the whole game, apart from the ending and script timing
+
+Step 4 of the look-ahead fixes. The C copy now follows each bullet's animation script, the Stage 6
+spell where bullets react to the player's distance (special enemy-script function 4, which the hook
+now wraps to learn when it runs and its two distances), the place of each test (before the wrap),
+and the player's grown hitbox in the final boss's fourth spell (with the growth stepped frame by
+frame). Whole-game audit `audit-v3-full9` (3 copies, about 240,000 frames each): **bullet paths,
+hitbox sizes, test timing, test places and removals exact in all six stages** except the
+post-defeat ending, the 30 frames before an enemy script grows or shrinks the player, end-of-attack
+clears (left out by decision), and one unexplained case (9 bullets tested twice in one update, once
+in one copy). Details and the code addresses: [audit notes](notes/audit.md#the-c-copy-in-the-look-ahead-made-exact-2026-12-19).
+
+Audit fixes found on the way: game tests are matched to a bullet by its age, because a new bullet
+can take a removed bullet's slot in the same frame (this was all 25,576 of Stage 4's "game tested
+more"); predictions across a hit by a bullet that stays in play are left out, because a hit ends
+that bullet's update.
+
 ### C copy of the bullet rules in the look-ahead; the bullet animation decides spawns and sprites
 
 Step 4 (in progress). `native/observe.c` now runs a copy of the game's bullet update (the same rules

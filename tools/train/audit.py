@@ -167,6 +167,7 @@ def report(args):
     hit_examples = []
     gone_examples = []
     timing_examples = []
+    laser_examples = []
     sequences = {}
     tol = 0.01
     totals = collections.Counter()
@@ -206,7 +207,8 @@ def report(args):
                                         "box": set(), "timer_resets": 0, "nonfinite": 0,
                                         "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
-                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0], "hit_kept": 0, "player_radius_pred": [0, 0, 0.0],
+                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0], "hit_kept": 0, "player_radius_pred": [0, 0, 0.0], "laser_pred": [0] * 8 + [0.0],
+                                        "enemy_pred": [0] * 6 + [0.0] * 3 + [0] * 6,
                                         "gone": [0] * 7, "cleared": [0, 0], "gone_kinds": [0] * 10, "skips": [0, 0],
                                         "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
@@ -220,6 +222,16 @@ def report(args):
             add(m["timing"], a["timing"])
             add(m["tested"], a["tested"])
             m["hit_kept"] += a.get("hit_kept", 0)
+            lp = a.get("laser_pred", [0] * 8 + [0.0])
+            for k in range(8):
+                m["laser_pred"][k] += lp[k]
+            m["laser_pred"][8] = max(m["laser_pred"][8], lp[8] or 0.0)
+            ep = a.get("enemy_pred")
+            if ep:
+                for k in list(range(6)) + list(range(9, 15)):
+                    m["enemy_pred"][k] += ep[k]
+                for k in range(6, 9):
+                    m["enemy_pred"][k] = max(m["enemy_pred"][k], ep[k] or 0.0)
             pp = a.get("player_radius_pred", [0, 0, 0.0])
             m["player_radius_pred"][0] += pp[0]
             m["player_radius_pred"][1] += pp[1]
@@ -268,8 +280,8 @@ def report(args):
             if horizon == 30 and w[0] > tol:
                 worst.append((w[0], key[0], hex(mask), w))
         for name, examples in (("hit_examples", hit_examples), ("gone_examples", gone_examples),
-                               ("timing_examples", timing_examples)):
-            for e in data[name]:
+                               ("timing_examples", timing_examples), ("laser_examples", laser_examples)):
+            for e in data.get(name, []):
                 if keys[e["attack"]] is None:
                     continue
                 e["label"] = keys[e["attack"]][0]
@@ -313,6 +325,18 @@ def report(args):
         if more or less:
             problem(f"test timing: {name}: of {n} checks, the game tested more often than predicted in {more}, "
                     f"less often in {less}")
+        checks, rects, over, count_wrong, gone_wrong, alive_wrong, cancelled, frozen, mx = m["laser_pred"]
+        if over or count_wrong or gone_wrong or alive_wrong:
+            problem(f"lasers: {name}: of {checks} predictions ({rects} rectangles), {over} rectangles off by more than "
+                    f"{tol:g} (max {mx:.3f}), {count_wrong} with a different number of rectangles, {gone_wrong} gone "
+                    f"when predicted there, {alive_wrong} there when predicted gone ({cancelled} cancelled by the "
+                    f"game, left out; {frozen} of a laser the copy held still)")
+        ep = m["enemy_pred"]
+        if any(ep[3:6]) or ep[11] or ep[12] or ep[13]:
+            hs = ", ".join(f"{h} frames: {ep[3 + i]} of {ep[i]} off (max {ep[6 + i]:.2f})" for i, h in enumerate((1, 8, 30)))
+            problem(f"enemy bodies: {name}: {hs}; {ep[11]} radius changed; {ep[12]} enemy frames with a rotated box "
+                    f"(look-ahead: circle), {ep[13]} with their own contact test ({ep[9]} gone, {ep[10]} lost contact, "
+                    f"{ep[14]} across a hit or attack change, left out)")
         n, over, mx = m["player_radius_pred"]
         if over:
             problem(f"player radius: {name}: of {n} predictions, {over} off by more than {tol:g}, max {mx:.3f}")
@@ -356,7 +380,9 @@ def report(args):
         for (kind, w, h, scale), n in m["shapes"].most_common():
             out(f"  shape {kind}: width {w:g}, height {h:g}, scale {scale:g}: {n} bullet frames")
         if m["laser_frames"]:
-            out(f"  lasers: {m['laser_frames']} laser frames, types {dict(m['laser_types'])}")
+            lp = m["laser_pred"]
+            out(f"  lasers: {m['laser_frames']} laser frames, types {dict(m['laser_types'])}; predictions {lp[0]}, "
+                f"rectangles {lp[1]}, max off {lp[8]:.3f}, cancelled {lp[6]}, held still {lp[7]}")
         hits = [f"{KIND_NAMES[k]} {m['hits'][k][0]} tests ({m['hits'][k][1]} hits)" for k in range(4) if m["hits"][k][0]]
         if hits:
             out(f"  hit tests: {'; '.join(hits)}; {m['excluded']} skipped (dialogue or player not in play)")
@@ -406,6 +432,17 @@ def report(args):
             f"{hex(e['effects'])} flags {hex(e['flags'])} at ({e['x']:.1f}, {e['y']:.1f}); player state "
             f"{e['player_state']}, dialogue {e['dialogue']}; the game's tests from {e.get('sites', '?')} "
             f"(1 spawning, 2 flying, 4 other), state then {e.get('test_state', '?')}, age now {e.get('age', '?')}")
+    out(f"\n== Laser predictions 1 frame ahead that were wrong ({len(laser_examples)} recorded) ==")
+    out("  fields: effects, manager flags, state, grace, nodes, x, y, angle, length, width, max length, speed, "
+        "travel, cut, time; rectangle: x, y, length, angle, width")
+    kinds = {0: "rectangle off", 1: "number of rectangles", 2: "gone when predicted there"}
+    for e in laser_examples[:60]:
+        out(f"  {e['label']} frame {e['frame']}: {kinds.get(e['kind'])} (err {e['err']:.3f}), type {hex(e['vtable'])}")
+        out(f"    before {[round(v, 3) if isinstance(v, float) else v for v in e['before']]}")
+        if e["kind"] != 2:
+            out(f"    now    {[round(v, 3) if isinstance(v, float) else v for v in e['now']]}")
+            out(f"    rectangles predicted {e['pred_n']} {[round(v, 3) for v in e['pred_r']]}, game {e['now_n']} "
+                f"{[round(v, 3) for v in e['now_r']]}")
     text = "\n".join(lines) + "\n"
     (folder / "report.txt").write_text(text)
     print(text)
