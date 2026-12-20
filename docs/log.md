@@ -30,7 +30,7 @@ the boss, and suggested -100 for Sections 1 and 3 if needed. Not done, since the
 with training; kept as the fallback. A height-based death penalty was rejected (a death costs the
 same life anywhere, and some later attacks are best dodged high up).
 
-The 11 deaths left in the final evaluation's section starts: Section 1 3, Section 3 1, boss 7.
+The deaths left in the final evaluation: from the section starts 10 (Section 1 3, Section 3 1, boss 6), in the 600 full runs 12 (Section 1 3, Section 3 1, boss 8; the Section 1 ones are the same games as the section starts'). All were bullets the network was given (the nearest one in its threat order), small and 1-3 px a frame, at least 55 frames old in Section 1, with 1-9 moves clear for 30 frames at the last decision 2 frames before the hit: wrong choices, none missed by the look-ahead. 5 of the 8 full-run boss deaths were in its first 800 frames.
 
 ## 2026-12-19
 
