@@ -187,7 +187,8 @@ were dropped: at 98% there's no room left to see a difference. Order:
 - [ ] **2. Short Stage 1 test with the flags:** about 2,000 updates from scratch, compared with run 6's
   early evaluations (74% of full runs without a death at update 500, 90% at 1,000, 93% at 2,000)
 - [ ] **3. Everything the later stages need:** for each of Stages 2-6, its sections and their
-  boundaries, the setup pass and snapshots, fixed evaluation starts, and checks (full speed against
+  boundaries, the setup pass and snapshots (copies switch section at restart, chosen by need with a
+  minimum share each: [plan](docs/notes/plan.md#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)), fixed evaluation starts, and checks (full speed against
   normal speed, trace coverage); Stage 2 first, then the rest using what it teaches. Stage 4 needs
   the curved-laser speed-up
 - [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and

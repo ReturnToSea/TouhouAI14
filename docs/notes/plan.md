@@ -308,6 +308,40 @@ tested on the stage that struggles most in the short runs, and decided before fu
 not one final score; evaluate with sampled moves as well as greedy; add a second run only when a
 result is close (one run against another can't tell 98% from 99%).
 
+## Snapshots and section choice for six stages (agreed 2026-12-20)
+
+**The limit (measured):** a snapshot is the whole game memory, about 103 MB; a game copy is a 32-bit
+program and holds 8 at most (the first section setup failed on a 9th). Snapshots only work in the
+copy that took them, so they can't be shared or saved to disk. Each copy now holds its own section's
+4. Six stages of about 4 sections each is about 24 sections and about 96 snapshots (more if the
+Stage 5 and 6 bosses need splitting), against 48 held at once by 12 copies. Reaching any stage is
+quick: an invincible play-through of all six stages takes about 20 seconds at full speed.
+
+**Decided: copies switch section when they restart, chosen by need.**
+1. Every copy already restarts every 300 updates. On a restart it picks a section, plays through
+   invincibly to reach it, and takes that section's snapshots there.
+2. **Start even:** every section gets practice in turn until each has enough recent episodes to
+   measure (a few hundred).
+3. **Then by need:** the next section is picked at random with chances in proportion to its death
+   rate in training over the last 250 updates (already tracked per section), plus **a minimum share
+   for every section**. Not "all copies on the worst 3": a section left out forgets (the same
+   problem as training one stage at a time), and every update would learn from a narrow mix. Known
+   approach: choosing tasks by how much they still need (teacher-student curriculum learning,
+   Matiisen et al. 2017; prioritized level replay, Jiang et al. 2021).
+4. **Full-game copies stay** alongside, from the start of Stage 1, for the joins between stages and
+   power and lives carrying over.
+5. **Evaluations still test every section**, so nothing slips unnoticed.
+
+**To settle with measurements in step 3:** how each later stage splits into sections; the size of
+the minimum share (a starting guess: a quarter of an even share); whether need should also count
+learning progress (as prioritized level replay does); how many snapshots per section (3 would let a
+copy hold 2 sections with room to spare; the random number is reseeded every episode, so fewer
+starts may still give enough variety, not measured); whether a random play-through gives realistic
+starts in late stages (starts from the network's own play are the alternative); and how the fixed
+evaluation starts work for about 24 sections. Holding 2 sections per copy (8 snapshots, all 96 at
+once) was considered and left out: no margin under the 8-snapshot ceiling. Can be tried on Stage 1's
+4 sections first, though the effect would be small there.
+
 ## Running and monitoring
 
 - **Every run gets a folder** in `runs/`, with its settings, commit, status, logs, metrics and checkpoints.
