@@ -117,6 +117,7 @@ typedef struct {
     float x[RING], y[RING];
     float px[RING][H + 1], py[RING][H + 1]; // predicted positions, absolute
     float pr[RING][H + 1];                  // predicted hitbox radius
+    float ptx[RING][H + 1], pty[RING][H + 1]; // predicted place of its last test in each frame, absolute
     unsigned char ptests[RING][H + 1], palive[RING][H + 1];
     unsigned long effects[RING];
     float vx[RING], vy[RING], speed[RING], angle[RING];
@@ -125,6 +126,7 @@ typedef struct {
     // From the hit-test wrapper: tests in the game's update of each frame, the place of the last
     // test, and the last frame the game said hit.
     long test_frame[RING];
+    long test_age[RING]; // the age of the bullet tested (a new bullet can take the slot in the same frame)
     unsigned char tests[RING];
     long test_at;
     float test_x, test_y;
@@ -177,6 +179,8 @@ typedef struct {
     // Whether the game tests a bullet after moving it that frame (its place at the test is where
     // it is seen next frame) or before.
     unsigned long tested_after_move, tested_before_move;
+    unsigned long test_place_n, test_place_over; // where the game tested it, against the prediction
+    float test_place_max;
     // Removal: bullets that disappeared (by what they became), of them after a hit on the player;
     // checks of predictions made before it, and how many said it would still be there; and checks
     // of bullets still there that a prediction said would be gone.
@@ -380,8 +384,10 @@ static int __fastcall audited_hit_test(BYTE *b, void *edx, int test_only)
         Slot *s = slot_of(b);
         if (s) {
             int r = g_frame & (RING - 1);
-            if (s->test_frame[r] != g_frame) {
+            long age = READ_INT(b + BULLET_AGE);
+            if (s->test_frame[r] != g_frame || s->test_age[r] != age) {
                 s->test_frame[r] = g_frame;
+                s->test_age[r] = age;
                 s->tests[r] = 0;
             }
             if (s->tests[r] < 255) s->tests[r]++;
@@ -746,7 +752,10 @@ static void check_bullets(long stage, long frame)
         survey_bullet(a, b, effects);
         // Tested in last frame's update after or before its move there: compare where it was tested
         // with where it is now.
-        if (s->test_at == frame - 1 && s->frame[(frame - 1) & (RING - 1)] == frame - 1) {
+        long age_now = READ_INT(b + BULLET_AGE);
+        int tested_last = s->test_frame[(frame - 1) & (RING - 1)] == frame - 1 &&
+                          s->test_age[(frame - 1) & (RING - 1)] == age_now;
+        if (s->test_at == frame - 1 && tested_last && s->frame[(frame - 1) & (RING - 1)] == frame - 1) {
             if (fabsf(s->test_x - x) < 1e-4f && fabsf(s->test_y - y) < 1e-4f) {
                 a->tested_after_move++;
             } else {
@@ -755,7 +764,8 @@ static void check_bullets(long stage, long frame)
         }
         float radius = game_radius(b);
         int tr = (frame - 1) & (RING - 1);
-        int tests_now = s->test_frame[tr] == frame - 1 ? s->tests[tr] : 0; // in last frame's update
+        // In last frame's update, by this bullet (its age doesn't change between updates).
+        int tests_now = s->test_frame[tr] == frame - 1 && s->test_age[tr] == age_now ? s->tests[tr] : 0;
         // Check the predictions made 1 to 30 frames ago. Prediction k frames ago, k frames ahead: its
         // place is now, and its tests are those in the update of the frame before this one.
         unsigned long mask = effects;
@@ -797,6 +807,13 @@ static void check_bullets(long stage, long frame)
                 if (re > pa->radius_max) pa->radius_max = re;
             } else {
                 pa->radius_box++;
+            }
+            if (tests_now && s->ptests[r][back] && s->test_at == frame - 1) {
+                float qx = s->test_x - s->ptx[r][back], qy = s->test_y - s->pty[r][back];
+                float qe = sqrtf(qx * qx + qy * qy);
+                pa->test_place_n++;
+                if (qe > TOL || !_finite(qe)) pa->test_place_over++;
+                if (qe > pa->test_place_max) pa->test_place_max = qe;
             }
             pa->timing_n++;
             if (tests_now > s->ptests[r][back]) pa->timing_more++;
@@ -861,6 +878,8 @@ static void check_bullets(long stage, long frame)
             s->px[r][t] = x + path.dx[t];
             s->py[r][t] = y + path.dy[t];
             s->pr[r][t] = path.radius[t];
+            s->ptx[r][t] = x + path.tx[t];
+            s->pty[r][t] = y + path.ty[t];
             s->ptests[r][t] = path.tests[t];
             s->palive[r][t] = path.alive[t];
         }
@@ -1352,6 +1371,10 @@ static void write_report(void)
     observe_path_counts(&aim_overflows, &unmodelled, &sprite_guesses);
     fprintf(f, "\"aim_overflows\": %lu, \"unmodelled\": %lu, \"sprite_guesses\": %lu, \"anm_fallbacks\": %lu,\n",
             aim_overflows, unmodelled, sprite_guesses, observe_anm_fallbacks());
+    unsigned long near_calls;
+    float near_in, near_out;
+    observe_near_rule(&near_calls, &near_in, &near_out);
+    fprintf(f, "\"near_rule\": [%lu, %g, %g],\n", near_calls, near_in, near_out);
     fprintf(f, "\"horizons\": [");
     for (int k = 0; k < HORIZONS; k++) fprintf(f, "%s%d", k ? ", " : "", HORIZON[k]);
     fprintf(f, "],\n\"attacks\": [\n");
@@ -1364,10 +1387,11 @@ static void write_report(void)
         write_list(f, "paths", a->path_n, a->path_over, a->path_sum, a->path_max);
         fprintf(f, ", ");
         write_list(f, "move", a->move_n, a->move_over, a->move_sum, a->move_max);
-        fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], "
+        fprintf(f, ", \"radius\": [%lu, %lu, %.6g, %lu], \"timing\": [%lu, %lu, %lu], \"tested\": [%lu, %lu], \"test_place\": [%lu, %lu, %.6g], "
                    "\"gone\": [%lu, %lu, %lu, %lu, %lu, %lu, %lu], \"cleared\": [%lu, %lu], \"gone_kinds\": [",
                 a->radius_n, a->radius_over, fin(a->radius_max), a->radius_box, a->timing_n, a->timing_more,
-                a->timing_less, a->tested_after_move, a->tested_before_move, a->gone, a->gone_hit, a->gone_checks,
+                a->timing_less, a->tested_after_move, a->tested_before_move, a->test_place_n, a->test_place_over,
+                fin(a->test_place_max), a->gone, a->gone_hit, a->gone_checks,
                 a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame, a->cleared,
                 a->cleared_checks);
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);

@@ -132,6 +132,7 @@ typedef struct {
 typedef struct {
     float x[PATH_FRAMES + 1], y[PATH_FRAMES + 1];   // offset from where it is now
     float mx[PATH_FRAMES + 1], my[PATH_FRAMES + 1]; // offset of the first test when an update has two
+    float lx[PATH_FRAMES + 1], ly[PATH_FRAMES + 1]; // offset of its last (or only) test: before any wrap
     float radius[PATH_FRAMES + 1];                  // its hitbox radius in that update
     unsigned char tests[PATH_FRAMES + 1];           // the game's tests against the player in it: 0 to 2
     int gone_t;       // the update in which it's removed or stops being able to hit, else PATH_FRAMES + 1
@@ -205,6 +206,7 @@ typedef struct {
     int acc2_cur, acc2_limit; float acc2_step, acc2_vx, acc2_vy;
     int turn_cur, turn_limit; float turn_step, turn_rate;
     int stop_cur, stop_wait, stop_max, stop_count, stop_mode; float stop_f, stop_speed, stop_offset;
+    int near_mode, t;           // +0xbe8 for the player-distance rule (see near_rule); updates so far
     float stored_x, stored_y, stored_angle, stored_speed;
     int wait_cur; float wait_f;
     int freeze_cur; float freeze_f;
@@ -250,6 +252,57 @@ static float sim_radius(const Sim *s)
     float scale = (s->flags & 0x40) ? s->scale : 1.0f;
     if (s->flags & 0x10) return s->w * scale;
     return 0.5f * (s->w > s->h ? s->w : s->h) * scale; // a box, approximated by a circle
+}
+
+// --- The player-distance rule: special enemy-script function 4 (0x42cb00, table 0x4d4cf0), used by a
+// Stage 6 spell. Each frame it is called, for every bullet with +0xbe8 = 1 within the enemy's +0x29c
+// of the player: +0xbe8 = 2, queue at entry 5, effects cleared; with +0xbe8 = 2 and at least +0x2a0
+// from the player: +0xbe8 = 1, queue at entry 14, effects cleared. Enemies update after the player and
+// before the bullets (priorities 0x12, 0x15, 0x17), so it sees the player after its move and the
+// bullet before its update. The hook wraps the table entry (the game's function runs unchanged) to
+// learn when it was last called and its two distances; the look-ahead applies it while it was called
+// in the last frame.
+#define NEAR_RULE_SLOT 0x4D4D00 // entry 4 of the table at 0x4d4cf0
+typedef int(__fastcall *EnemyFunction)(BYTE *enemy, void *edx);
+static EnemyFunction g_near_original = NULL;
+static long g_near_frame = -100;
+static float g_near_in = 0.0f, g_near_out = 0.0f;
+static int g_near_active = 0; // for this observation
+static unsigned long g_near_calls = 0;
+
+static long game_frame(void)
+{
+    BYTE *frame_object = READ_PTR(ADDR_FRAME_OBJECT);
+    return frame_object ? READ_INT(frame_object + 0x14) : -1;
+}
+
+static int __fastcall near_rule_wrapper(BYTE *enemy, void *edx)
+{
+    g_near_frame = game_frame();
+    g_near_in = READ_FLOAT(enemy + 0x29C);
+    g_near_out = READ_FLOAT(enemy + 0x2A0);
+    g_near_calls++;
+    return g_near_original(enemy, edx);
+}
+
+static void near_rule_install(void)
+{
+    if (g_near_original) return;
+    DWORD old;
+    EnemyFunction *slot = (EnemyFunction *)NEAR_RULE_SLOT;
+    if (*slot != (EnemyFunction)0x42CB00) return; // not the expected game: leave it alone
+    if (!VirtualProtect(slot, sizeof(*slot), PAGE_READWRITE, &old)) return;
+    g_near_original = *slot;
+    *slot = near_rule_wrapper;
+    VirtualProtect(slot, sizeof(*slot), old, &old);
+}
+
+// Whether the rule runs in the frames ahead: it ran in the last game frame.
+static void near_rule_update(void)
+{
+    near_rule_install();
+    long now = game_frame();
+    g_near_active = g_near_original && now - g_near_frame >= 0 && now - g_near_frame <= 1;
 }
 
 // --- A copy of the bullet's animation (the game's interpreter 0x46fe50, for the instructions bullet
@@ -466,6 +519,7 @@ static void sim_init(Sim *s, BYTE *b, SHORT state)
         s->sprite_h = READ_FLOAT(sprite + 0x38);
     }
     anm_init(s, b);
+    s->near_mode = READ_INT(b + 0xBE8);
     s->stored_speed = READ_FLOAT(b + 0x12B4);
     s->stored_angle = READ_FLOAT(b + 0x12B8);
     s->stored_x = READ_FLOAT(b + 0x12BC);
@@ -903,13 +957,38 @@ static void sim_animate(Sim *s)
 
 // One update of the bullet, with the player at (ppx, ppy) after its own move in that frame (the
 // player updates first). Returns the number of times the game tests it against the player in it;
-// for two, (mx, my) is where the first test is.
-static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my)
+// for two, (mx, my) is where the first test is; (lx, ly) is where the last (or only) one is, which is
+// before the wrap (0x1000) moves it.
+static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my, float *lx, float *ly)
 {
     int tests = 0;
+    s->t++;
+    if (g_near_active && (s->near_mode == 1 || s->near_mode == 2)) {
+        // The player-distance rule, before the bullet's update. Its outcome depends on the move from
+        // the first update at which some move could change it (the player gets at most SPEED_FAST a
+        // frame from where standing still puts it): from there the bullet needs a path per move.
+        float dx = s->x - ppx, dy = s->y - ppy;
+        float d2 = dx * dx + dy * dy;
+        float r = s->near_mode == 1 ? g_near_in : g_near_out;
+        float margin = SPEED_FAST * (float)s->t + 1.0f;
+        if (fabsf(sqrtf(d2) - r) <= margin) s->aimed = 1;
+        if (s->near_mode == 1 && g_near_in * g_near_in > d2) {
+            s->near_mode = 2;
+            s->next = 5;
+            s->effects = 0;
+        } else if (s->near_mode == 2 && d2 >= g_near_out * g_near_out) {
+            s->near_mode = 1;
+            s->next = 14;
+            s->effects = 0;
+        }
+    }
+    *lx = s->x;
+    *ly = s->y;
     if (s->unmodelled) { // what the copy can't follow: on in a straight line
         s->x += s->vx;
         s->y += s->vy;
+        *lx = s->x;
+        *ly = s->y;
         return 1;
     }
     if (s->effects & 0x400000) sim_scale(s);
@@ -918,8 +997,8 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my)
         s->y = s->y + (s->vy * 1.0f) * 0.5f;
         if (s->timer >= SPAWN_HARMLESS) {
             tests = 1;
-            *mx = s->x;
-            *my = s->y;
+            *mx = *lx = s->x;
+            *my = *ly = s->y;
         }
         // The game flies on once its animation has set I0 (+0x4d4). Without the animation, as
         // measured: on the update that starts with the timer at 14, or the next one after being sent
@@ -1004,6 +1083,8 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my)
         s->x = s->x + s->vx * 1.0f;
         s->y = s->y + s->vy * 1.0f;
         tests++;
+        *lx = s->x;
+        *ly = s->y;
     }
     sim_after_move(s);
     sim_animate(s);
@@ -1018,15 +1099,17 @@ static void sim_frames(Sim *s, Path *p, int from, float px, float py, int action
                        float y0, int *aim_t)
 {
     for (int t = from; t <= PATH_FRAMES; t++) {
-        float ox, oy, mx = 0.0f, my = 0.0f;
+        float ox, oy, mx = 0.0f, my = 0.0f, lx = 0.0f, ly = 0.0f;
         player_offset(action, px, py, t, slow_from, &ox, &oy);
         int was_aimed = s->aimed, tests = 0;
-        if (!s->gone) tests = sim_update(s, px + ox, py + oy, &mx, &my);
+        if (!s->gone) tests = sim_update(s, px + ox, py + oy, &mx, &my, &lx, &ly);
         if (aim_t && !was_aimed && s->aimed && *aim_t < 0) *aim_t = t;
         p->x[t] = s->x - x0;
         p->y[t] = s->y - y0;
         p->mx[t] = mx - x0;
         p->my[t] = my - y0;
+        p->lx[t] = lx - x0;
+        p->ly[t] = ly - y0;
         p->tests[t] = (unsigned char)tests;
         p->radius[t] = sim_radius(s);
         if (s->gone && p->gone_t > t) p->gone_t = t;
@@ -1073,7 +1156,7 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     sim_init(&s, b, state);
     int anm_started = s.anm;
     float x0 = s.x, y0 = s.y;
-    p->x[0] = p->y[0] = p->mx[0] = p->my[0] = 0.0f;
+    p->x[0] = p->y[0] = p->mx[0] = p->my[0] = p->lx[0] = p->ly[0] = 0.0f;
     p->tests[0] = 0;
     p->radius[0] = sim_radius(&s);
     p->gone_t = PATH_FRAMES + 1;
@@ -1094,9 +1177,9 @@ static int bullet_path(BYTE *b, SHORT state, float px, float py, int slow_from, 
     sim_init(&before, b, state);
     if (aim_t > 1) {
         for (int t = 1; t < aim_t; t++) {
-            float ox, oy, mx, my;
+            float ox, oy, mx, my, lx, ly;
             player_offset(0, px, py, t, slow_from, &ox, &oy);
-            if (!before.gone) sim_update(&before, px + ox, py + oy, &mx, &my);
+            if (!before.gone) sim_update(&before, px + ox, py + oy, &mx, &my, &lx, &ly);
         }
     }
     g_aim_paths[k][0] = *p;
@@ -1210,6 +1293,7 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags,
     g_path_count = 0;
     g_aim_count = 0;
     g_sprite_generation++;
+    near_rule_update();
     BYTE *manager = READ_PTR(ADDR_BULLET_MANAGER_PTR);
     BYTE *node = manager ? READ_PTR(manager + BULLET_LIST) : NULL;
     while (node && count < MAX_BULLETS) {
@@ -1408,7 +1492,7 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
                 if (!n) continue;
                 float r = q->radius[t];
                 float hit2 = (flags & OBS_LEGACY) ? (r + player_radius) * (r + player_radius) : r * r + pr2;
-                float ex = b->x + q->x[t] - path_x[a][t], ey = b->y + q->y[t] - path_y[a][t];
+                float ex = b->x + q->lx[t] - path_x[a][t], ey = b->y + q->ly[t] - path_y[a][t];
                 int hit = ex * ex + ey * ey < hit2;
                 if (!hit && n == 2) {
                     ex = b->x + q->mx[t] - path_x[a][t];
@@ -1830,6 +1914,7 @@ int observe_audit_path(BYTE *b, int action, ObsAuditPath *out)
     if (!player) return 0;
     float px = READ_FLOAT(player + PLAYER_X), py = READ_FLOAT(player + PLAYER_Y);
     int saved = g_path_count, saved_aim = g_aim_count, aim;
+    near_rule_update();
     // The sprite sizes by type are remembered for one game frame here (one observation in play).
     static long last_frame = -2;
     BYTE *frame_object = READ_PTR(ADDR_FRAME_OBJECT);
@@ -1846,12 +1931,21 @@ int observe_audit_path(BYTE *b, int action, ObsAuditPath *out)
         out->dy[t] = p->y[t];
         out->radius[t] = p->radius[t];
         out->tests[t] = p->tests[t];
+        out->tx[t] = p->lx[t];
+        out->ty[t] = p->ly[t];
         out->alive[t] = (unsigned char)(t < p->gone_t);
     }
     out->aimed = aim >= 0;
     g_path_count = saved;
     g_aim_count = saved_aim;
     return 1;
+}
+
+void observe_near_rule(unsigned long *calls, float *in, float *out)
+{
+    *calls = g_near_calls;
+    *in = g_near_in;
+    *out = g_near_out;
 }
 
 unsigned long observe_anm_fallbacks(void)

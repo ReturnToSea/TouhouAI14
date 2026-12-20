@@ -206,7 +206,7 @@ def report(args):
                                         "box": set(), "timer_resets": 0, "nonfinite": 0,
                                         "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
-                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0],
+                                        "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0],
                                         "gone": [0] * 7, "cleared": [0, 0], "gone_kinds": [0] * 10, "skips": [0, 0],
                                         "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
@@ -219,6 +219,10 @@ def report(args):
             m["radius"] = [m["radius"][0] + n, m["radius"][1] + over, max(m["radius"][2], mx), m["radius"][3] + box]
             add(m["timing"], a["timing"])
             add(m["tested"], a["tested"])
+            tp = a.get("test_place", [0, 0, 0.0])
+            m["test_place"][0] += tp[0]
+            m["test_place"][1] += tp[1]
+            m["test_place"][2] = max(m["test_place"][2], tp[2] or 0.0)
             gone = a["gone"]
             m["gone"][6] = max(m["gone"][6], gone[6])
             add(m["gone"], gone[:6] + [0])
@@ -304,9 +308,10 @@ def report(args):
         if more or less:
             problem(f"test timing: {name}: of {n} checks, the game tested more often than predicted in {more}, "
                     f"less often in {less}")
-        after, before = m["tested"]
-        if before:
-            problem(f"test order: {name}: tested before its move {before} times (after {after})")
+        n, over, mx = m["test_place"]
+        if over:
+            problem(f"test place: {name}: of {n} tests, {over} were more than {tol:g} px from where predicted, "
+                    f"max {mx:.3f}")
         gone, hit, checks, unpredicted, alive_checks, alive_unpredicted, most = m["gone"]
         if unpredicted:
             kinds = {GONE_NAMES[k]: v for k, v in enumerate(m["gone_kinds"]) if v}

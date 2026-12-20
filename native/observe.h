@@ -62,6 +62,7 @@ typedef struct {
     unsigned char tests[OBS_LOOKAHEAD_FRAMES + 1];  // times the game tests it against the player in frame t
     unsigned char alive[OBS_LOOKAHEAD_FRAMES + 1];  // 1 while it still exists and can hit
     int aimed;                                      // 1 if the path depends on the action held
+    float tx[OBS_LOOKAHEAD_FRAMES + 1], ty[OBS_LOOKAHEAD_FRAMES + 1]; // offset of its last test in frame t
 } ObsAuditPath;
 int observe_audit_path(unsigned char *bullet, int action, ObsAuditPath *path);
 // Times a bullet that needed a path was left flying straight because the path pool was full.
@@ -69,6 +70,9 @@ unsigned long observe_path_overflows(void);
 // Bullets whose animation the look-ahead's copy couldn't follow (it then falls back to the measured
 // spawn length and sprite sizes), since the game started.
 unsigned long observe_anm_fallbacks(void);
+// The Stage 6 player-distance rule (enemy-script function 4): times called since the game started,
+// and its two distances at the last call.
+void observe_near_rule(unsigned long *calls, float *in, float *out);
 // Paths of aimed bullets that got the standing-still path for every move (pool full), paths cut short
 // by something the copy of the bullet update doesn't do, and paths whose sprite size is a guess after
 // a type change; all counted since the game started.
