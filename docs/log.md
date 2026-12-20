@@ -4,6 +4,31 @@ Newest first.
 
 ## 2026-12-20
 
+### Look-ahead danger flags
+
+The plan agreed after run 6 (PLAN, "Next: toward full-game training"): the look-ahead gives each
+move one number, the first frame it would hit / 30, so the deadly range sits close together near 0,
+and run 6's remaining deaths were all moves shown hitting within 2 frames while other moves were
+clear. Added 3 inputs per move, 1 if holding it hits within 2, 4 or 8 frames (54 inputs, 677 in all;
+`native/observe.c`, after the items). Older networks keep their inputs: 623 with `OBS_NO_DANGER`,
+589 with `OBS_LEGACY`, chosen from the network's input count (`evaluate.py obs_flags`; also used by
+`decisiveness.py`, and replays now take the evaluation's own setting). New build folder `build-v4`.
+
+Checks, all passed:
+- **Gameplay:** the 13,000-frame trace with the AI deciding throughout (6,576 decisions) is identical
+  to the reference `eval-trace-v22`.
+- **The flags match the look-ahead:** a 20-update trial (`stage1-danger-trial`) trained a 677-input
+  network; every step in its evaluation's death logs was checked, 754,740 move checks, 0 flags that
+  disagree with the look-ahead value they come from (14,819 "within 2 frames" flags set).
+- **Older networks unchanged:** run 6's final network on `build-v4` (seed 1001, 100 episodes per
+  section and 100 full runs) played every episode exactly as in its original evaluation on `build-v3`.
+- **Speed:** the six-stage speed test on `build-v4` against the last one: decision time within 2%
+  in every stage (Stage 1 168.4 µs against 168.2, Stage 4 1,677 against 1,668), which is run-to-run noise.
+
+Also `train.py --stop-at N`: stops after N updates while the learning rate keeps falling as planned
+for `--total-updates`, so a short test uses the same rates as a long run's first N updates. Tested
+with 8 updates: stopped with "stop-at reached", learning rate 3e-4 × (1 − 7/10,000).
+
 ### Stage 1 run 6 finished: the best Stage 1 network so far
 
 `stage1-run6-train` (from scratch on `build-v3`, learning rate falling to 0 over 10,000 updates)

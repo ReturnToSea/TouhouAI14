@@ -179,7 +179,7 @@ Decided 2026-12-16: memory snapshots are the default episode reset, with an engi
 Run 6 (98% of full Stage 1 runs without a death) is the reference network. Stage 1 comparison runs
 were dropped: at 98% there's no room left to see a difference. Order:
 
-- [ ] **1. Look-ahead danger flags.** The look-ahead gives each move one number, frames until a hit
+- [x] **1. Look-ahead danger flags** (done 2026-12-20, `build-v4`: 3 flags per move at 2, 4 and 8 frames; checks in the log). The look-ahead gives each move one number, frames until a hit
   / 30, so "hit in 2 frames" (0.067) and "hit in 6" (0.2) look alike next to "clear" (1.0). Every
   death left in run 6's final evaluation was a move shown hitting within 2 frames, with other moves
   clear. Add flags per move that make the deadly range stand out (information only, not a rule; the

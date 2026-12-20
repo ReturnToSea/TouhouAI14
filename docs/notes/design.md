@@ -34,11 +34,19 @@ All positions relative to the player, scaled to about -1 to 1. One input vector,
 | Boss | present, position, HP left in this phase as a fraction, phase time left, spell card or not, invulnerable or not, a phase-active flag, and velocity (added 2026-12-18) | 10 |
 | Items | the nearest 8: position and a present flag | 8 × 3 |
 | Look-ahead | see below | 18 |
+| Danger flags (2026-12-20) | per move, 1 if its look-ahead shows a hit within 2, 4 or 8 frames; after the items | 54 |
 
 **Decided: bullets are seen three ways, together the baseline.**
 
 - **Look-ahead values, from every bullet and every enemy body:** for each of the 18 actions, how many frames (up to about 30) the player could keep making that move before touching a bullet, an enemy or a laser, if bullets and enemies kept going straight. Enemy bodies were added on 2026-12-18, after about half of the trained network's deaths turned out to be contact with an enemy or the boss. At the same time the touch test became the game's own: distance² < player radius² + radius², with circle bullets' radius scaled by `+0x13bc`. It had used distance < player radius + radius, which is larger. The older inputs stay available as the setting `OBS_LEGACY` (589 inputs), for evaluating networks trained on them. Expected to help learning the most, because they hand the network the answer to "which moves are safe" instead of making it work that out from deaths.
   - **Bullet paths follow the game's own movement rules (2026-12-18, later that day):** the spawn phase (half speed, harmless until timer 8, 1.5 × on the frame it switches, tested at both points that frame), the burst (effect `0x1`) and the turn (effect `0x8`); see the [map](th14-map.md#bullet-states-and-spawning). Bullets that are spawning, or hit the player, or fading are handled as the game does: only states 1 and 2 count. Every other bullet still goes straight. All 17 replayable look-ahead misses of the 3,001-update network were then flagged, each with a fully safe move available at the last decision. That is, they became wrong choices. The bullet list's velocity is how far it moves next frame (half while spawning).
+  - **Danger flags (2026-12-20):** 3 more inputs per move, 1 if holding it hits within 2, 4 or 8
+    frames, worked out from the look-ahead values. The look-ahead's frames / 30 put "hit in 2 frames"
+    (0.067) close to "hit in 6" (0.2), and every death left in Stage 1 run 6's final evaluation was a
+    move shown hitting within 2 frames (before the next decision can change anything) while other
+    moves were clear. Information only. 677 inputs; networks from 2026-12-18 to 2026-12-20 (623,
+    run 6 and earlier) get theirs back with the setting `OBS_NO_DANGER`, chosen by `evaluate.py`
+    from the network's input count.
   - **Limits:** bullets fired during the 30 frames can't be seen (true of any look-ahead); effects other than `0x1` and `0x8` (about 3% of Stage 1's velocity changes) and lasers' movement are not modelled; rate pointers are assumed normal.
   - **Cost:** the first version cost 35% of training speed, almost all from fetching each bullet's position once per action and frame in the midboss section (profiled). Working each bullet's positions out once, then testing the 18 actions against them, brought it to within noise of the version without paths (125 rounds in 2.5 minutes with 8 copies, against 125).
 - **The 64 most threatening bullets,** for exact positions: threading tight gaps, and correcting where look-ahead is wrong. Ranking by threat instead of distance costs nothing extra, and keeps fast bullets that are still far away.

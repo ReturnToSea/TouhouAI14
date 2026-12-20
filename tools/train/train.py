@@ -241,6 +241,9 @@ def main():
                         help="planned length: the learning rate falls in a straight line from its start value to 0 "
                              "over this many updates, and the run stops after the last (0: constant rate, no end). "
                              "To extend a run, --resume with a larger value: the decay stretches from where it is")
+    parser.add_argument("--stop-at", type=int, default=0,
+                        help="stop after this many updates, before the planned length, leaving the decay planned "
+                             "for --total-updates (a short test that matches a longer run's early updates; 0: off)")
     parser.add_argument("--full-copies", type=int, default=0,
                         help="copies whose episodes are the whole of Stage 1 (ai_full_stage), besides --per-section")
     parser.add_argument("--init-from", default="",
@@ -603,9 +606,12 @@ def main():
                     death_rate_last_250=death_rate, death_rate_updates=len(recent))
             if args.total_updates > 0 and update - 1 >= args.total_updates:
                 break
+            if args.stop_at > 0 and update - 1 >= args.stop_at:
+                break
         save()
         reason = "stop file" if stop_file.exists() else \
-            "planned length reached" if args.total_updates > 0 and update - 1 >= args.total_updates else "no copies left"
+            "planned length reached" if args.total_updates > 0 and update - 1 >= args.total_updates else \
+            "stop-at reached" if args.stop_at > 0 and update - 1 >= args.stop_at else "no copies left"
         event(kind="stopped", update=update - 1, reason=reason)
         run.set(phase="stopped")
     except Exception as e:  # noqa: BLE001 - recorded in status

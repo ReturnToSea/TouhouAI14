@@ -11,6 +11,7 @@
 #define OBS_RANK_BY_DISTANCE 0x4 // pick the nearest bullets instead of the most threatening
 #define OBS_GRID 0x8            // add the old 24 x 24 bullet density grid at the end
 #define OBS_LEGACY 0x10         // the inputs before 2026-12-18 (589 with 64 bullets), for older networks
+#define OBS_NO_DANGER 0x20      // no danger flags: the inputs of 2026-12-18 to 2026-12-20 (623), run 6 and earlier
 
 #define OBS_DEFAULT_BULLETS 64
 #define OBS_MAX_BULLETS 128
@@ -18,10 +19,14 @@
 #define OBS_ENEMIES 16
 #define OBS_ITEMS 8
 #define OBS_LOOKAHEAD_FRAMES 30
+// Danger flags (2026-12-20), 3 per move: 1 if the look-ahead shows holding it hits within this many frames.
+// 2 is before the next decision (one every 2 frames) can change anything.
+#define OBS_DANGER_LEVELS 3
+static const int OBS_DANGER_FRAMES[OBS_DANGER_LEVELS] = {2, 4, 8};
 
 // Where each group starts in the vector, in floats, and how many entries it has.
 typedef struct {
-    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, grid, total;
+    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, danger, grid, total;
     int bullet_count;
 } ObsLayout;
 

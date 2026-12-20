@@ -119,7 +119,7 @@ def main():
     saved = torch.load(REPO / "runs" / args.run / "checkpoints" / f"{args.checkpoint}.pt", map_location="cpu")
     inputs = saved["model"]["actor.0.weight"].shape[1]
     args.hidden = saved["settings"]["hidden"]
-    args.ai_flags = evaluate.OBS_LEGACY if inputs == evaluate.LEGACY_INPUTS else 0
+    args.ai_flags = evaluate.obs_flags(inputs)
     model = PolicyValue(inputs, args.hidden)
     model.load_state_dict(saved["model"])
     model.eval()

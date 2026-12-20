@@ -42,9 +42,20 @@ from th14_control import MODE_AI, SPEEDS, request_restart  # noqa: E402
 
 OBS_LEGACY = 0x10  # native/observe.h
 LEGACY_INPUTS = 589
+OBS_NO_DANGER = 0x20  # native/observe.h
+NO_DANGER_INPUTS = 623  # 2026-12-18 to 2026-12-20: before the danger flags (run 6 and earlier)
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
 
+
+
+def obs_flags(inputs):
+    """The hook's input settings that rebuild a network's inputs exactly, from its input count."""
+    if inputs == LEGACY_INPUTS:
+        return OBS_LEGACY
+    if inputs == NO_DANGER_INPUTS:
+        return OBS_NO_DANGER
+    return 0
 
 def read_rows(path):
     if not path.exists():
@@ -273,8 +284,9 @@ def main():
     inputs = saved["model"]["actor.0.weight"].shape[1]
     hidden = saved["settings"]["hidden"]
     model = PolicyValue(inputs, hidden)
-    # Networks from before 2026-12-18 have 589 inputs: the hook rebuilds those exactly (OBS_LEGACY).
-    args.ai_flags = OBS_LEGACY if inputs == LEGACY_INPUTS else 0
+    # Older networks: 589 inputs before 2026-12-18 (OBS_LEGACY), 623 before the danger flags of
+    # 2026-12-20 (OBS_NO_DANGER). The hook rebuilds those exactly.
+    args.ai_flags = obs_flags(inputs)
     args.hidden = hidden
     # Which fixed starts: 2 = the setup pass plays seeded random moves kept in the bottom 40% (2026-12-18).
     args.starts_version = 2

@@ -186,7 +186,7 @@ def main():
         for seed, section in sorted({(d["seed"], d["section"]) for d in chosen}):
             job = f"{args.eval}-replay-{time.strftime('%m%d-%H%M%S')}-s{seed}-{section}"
             copy_info = {"job": job, "seed": seed, "section": section, "pid": launch(job),
-                         "ai_flags": 0x10 if args.legacy_inputs else 0, "log_deaths": args.log_deaths}
+                         "ai_flags": results["args"].get("ai_flags", 0x10 if args.legacy_inputs else 0), "log_deaths": args.log_deaths}
             launched.append(copy_info)
             set_up(copy_info)
             same = copy_info["starts"] == starts.get((seed, section))

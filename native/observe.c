@@ -1536,6 +1536,7 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *l)
     l->enemies = n;   n += OBS_ENEMIES * (legacy ? 4 : 6);
     l->boss = n;      n += legacy ? 8 : 10;
     l->items = n;     n += OBS_ITEMS * 3;
+    l->danger = n;    n += (legacy || (flags & OBS_NO_DANGER)) ? 0 : 18 * OBS_DANGER_LEVELS;
     l->grid = n;      n += (flags & OBS_GRID) ? GRID_SIZE * GRID_SIZE : 0;
     l->total = n;
 }
@@ -2402,6 +2403,16 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
 
     if (g_calls++ % ITEM_SCAN_INTERVAL == 0) scan_items();
     build_items(out + l->items, px, py);
+    if (l->grid > l->danger) {
+        // From the look-ahead values just built (first frame hit / 30, 1 for none within 30 frames).
+        float *danger = out + l->danger;
+        for (int a = 0; a < 18; a++) {
+            float v = out[l->lookahead + a];
+            int first = v >= 1.0f ? OBS_LOOKAHEAD_FRAMES + 1 : (int)(v * OBS_LOOKAHEAD_FRAMES + 0.5f);
+            for (int k = 0; k < OBS_DANGER_LEVELS; k++)
+                danger[a * OBS_DANGER_LEVELS + k] = first <= OBS_DANGER_FRAMES[k] ? 1.0f : 0.0f;
+        }
+    }
     obs_lap(&lap, 5);
 
     if (flags & OBS_GRID) {

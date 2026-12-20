@@ -78,7 +78,7 @@ def main():
     for i, ((run, update, flags, build), row) in enumerate(ordered):
         seeds = sorted({r["seed"] for r in row["results"]})
         missing = want and set(seeds) != want
-        lines.append(f"| {run} | {update} | {'old (589)' if flags & 0x10 else 'new'} | {build} | "
+        lines.append(f"| {run} | {update} | {'old (589)' if flags & 0x10 else ('623, no danger flags' if flags & 0x20 else 'new')} | {build} | "
                      f"{len(seeds)}{' (missing some)' if missing else ''} | " +
                      " | ".join(cell(m) for m in measures(row)) + " |")
         if i + 1 == len(ordered) or ordered[i + 1][0][0] != run:
