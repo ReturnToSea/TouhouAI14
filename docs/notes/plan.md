@@ -385,11 +385,18 @@ most (real fights are much shorter).
 4. **Rewards:** Stage 1's scheme for every stage, its sizes kept for the first run (tuned to Stage
    1's damage rates) and adjusted from what the run shows.
 5. **Full-game copies:** episodes that carry on through stage changes until a death or the end.
-6. **Evaluation:** fewer episodes per section (for example 20 × 3 seeds) plus full-game runs, since
-   100 × 6 seeds over about 27 sections would take hours.
+6. **Evaluation (decided 2026-12-21):** every 1,000 updates (not 500), 20 episodes × 3 seeds per
+   section (about 1,600 episodes) and 60 full-game runs; then one big evaluation after training
+   stops, run 6's size: 100 × 6 seeds per section and 600 full-game runs. Run 6's size during training
+   would be about 16,000 section episodes, some in stages several times slower, so evaluations would
+   fall behind and be skipped. 60 episodes per section is rough (a section clearing 80% reads about
+   70-90%): enough to see where it struggles; the training death rate per section fills in between.
+   Same reports as run 6's: clear rate and deaths per section, full runs (no death, deaths per run,
+   where first deaths happen, how far runs get), death logs sorted by `deaths.py`, the last-4 average,
+   the 250-update training death rate. Time the first evaluation and adjust.
 7. **Checks:** full speed against normal speed in every stage, and traces.
 
-Still to decide, one at a time: evaluation sizes, and the reward sizes per stage if any.
+Still to decide, one at a time: the reward sizes per stage, if any.
 
 ## Running and monitoring
 
