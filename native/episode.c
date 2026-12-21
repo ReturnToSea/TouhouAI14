@@ -22,6 +22,7 @@
 #define ENEMY_INVULNERABLE 0x51E0
 #define ENEMY_FLAGS 0x5244
 #define ENEMY_PHASES 0x525C
+#define ADDR_STAGE 0x4F58A4 // the stage being played, 1 to 6
 #define FLAG_TIMED_OUT 0x1000000
 
 // Agreed starting sizes (design.md, section 3).
@@ -32,12 +33,34 @@
 #define PHASE_SPEED 10.0f
 #define SPELL_TIMEOUT 3.0f
 #define BOSS_BEATEN 20.0f
-static const float DEATH[4] = {-34.0f, -200.0f, -34.0f, -200.0f};
+static const float DEATH[4] = {-34.0f, -200.0f, -34.0f, -200.0f}; // by kind of section
+
+// Phases from the whole-game audit (audit-v3-full20): Stage 5's boss has 7, Stage 6's 10. Split
+// into parts of about equal time limits: Stage 5 phases 0-3 and 4-6; Stage 6 0-3, 4-7 and 8-9 (its
+// last two spell cards are the longest).
+const SectionInfo SECTIONS[SECTION_COUNT] = {
+    {1, SECTION_OPENING, 0, -1}, {1, SECTION_MIDBOSS, 0, -1}, {1, SECTION_SECOND, 0, -1}, {1, SECTION_BOSS, 0, -1},
+    {2, SECTION_OPENING, 0, -1}, {2, SECTION_MIDBOSS, 0, -1}, {2, SECTION_SECOND, 0, -1}, {2, SECTION_BOSS, 0, -1},
+    {3, SECTION_OPENING, 0, -1}, {3, SECTION_MIDBOSS, 0, -1}, {3, SECTION_SECOND, 0, -1}, {3, SECTION_BOSS, 0, -1},
+    {4, SECTION_OPENING, 0, -1}, {4, SECTION_MIDBOSS, 0, -1}, {4, SECTION_SECOND, 0, -1}, {4, SECTION_BOSS, 0, -1},
+    {5, SECTION_OPENING, 0, -1}, {5, SECTION_MIDBOSS, 0, -1}, {5, SECTION_SECOND, 0, -1},
+    {5, SECTION_BOSS, 0, 3}, {5, SECTION_BOSS, 4, -1},
+    {6, SECTION_OPENING, 0, -1}, {6, SECTION_MIDBOSS, 0, -1}, {6, SECTION_SECOND, 0, -1},
+    {6, SECTION_BOSS, 0, 3}, {6, SECTION_BOSS, 4, 7}, {6, SECTION_BOSS, 8, -1},
+};
+
+static int kind_of(int section)
+{
+    return (section >= 0 && section < SECTION_COUNT) ? SECTIONS[section].kind : SECTION_OPENING;
+}
 // Section 3 (the second stretch) ends when the boss dialogue starts. The stage clock waits for the
 // midboss, so the stretch has the same length whenever the midboss leaves (1,561 frames, one run).
 // SECOND_LIMIT is only a safety net in case no dialogue comes: the midboss leaves by about frame
 // 5,500 at the latest, so the dialogue should start by about 7,100.
 #define SECOND_LIMIT 8000L
+// Later stages are longer (the whole-game check of 2026-12-21 passed frame 8,000 in Stages 3-5 before
+// the dialogue), so there the net counts frames into the section instead.
+#define SECOND_LIMIT_FRAMES 12000L
 // The boss section's snapshots wait for this frame as well as the first phase, as before, so the
 // boss section's starts are unchanged.
 #define SECOND_CUTOFF 5400L
@@ -57,6 +80,13 @@ static long g_last_state = 1;
 static BYTE *g_last_boss = NULL;
 static Phase g_phase;
 static int g_last_phase_beaten = 0;
+static int g_phase_count = 0; // phases ended since the boss or midboss arrived
+static long g_section_frames = 0; // frames since this episode started
+
+int episode_phase_count(void)
+{
+    return g_phase_count;
+}
 
 static void read_phase(BYTE *boss, Phase *p)
 {
@@ -104,11 +134,15 @@ void episode_start(int section)
     g_last_boss = current_boss();
     read_phase(g_last_boss, &g_phase);
     g_last_phase_beaten = 0;
+    // The hook's count isn't in game memory, so a start restored from a snapshot sets it here.
+    g_section_frames = 0;
+    g_phase_count = (section >= 0 && section < SECTION_COUNT && SECTIONS[section].kind == SECTION_BOSS)
+                        ? SECTIONS[section].first_phase : 0;
 }
 
 float episode_death_penalty(int section)
 {
-    return (section >= 0 && section < 4) ? DEATH[section] : DEATH[0];
+    return DEATH[kind_of(section)];
 }
 
 float reward_total(const RewardParts *p)
@@ -137,7 +171,8 @@ int episode_frame(long game_frame, RewardFrame *out)
         r->damage = (float)damage * DAMAGE_SCALE;
     }
 
-    if (g_section == SECTION_OPENING || g_section == SECTION_SECOND) {
+    int kind = kind_of(g_section);
+    if (kind == SECTION_OPENING || kind == SECTION_SECOND) {
         r->survival = SURVIVAL_PER_FRAME;
     }
 
@@ -165,25 +200,36 @@ int episode_frame(long game_frame, RewardFrame *out)
             r->phase = PHASE_BASE + PHASE_SPEED * left;
             g_last_phase_beaten = 1;
         }
+        g_phase_count++;
     }
-    if (boss && !g_last_boss) out->events |= EVENT_BOSS_ARRIVED;
+    if (boss && !g_last_boss) {
+        out->events |= EVENT_BOSS_ARRIVED;
+        g_phase_count = 0;
+    }
     if (!boss && g_last_boss) out->events |= EVENT_BOSS_LEFT;
 
     long state = player ? READ_INT(player + PLAYER_STATE) : 1;
     int end = END_NONE;
     if (state == 4 && g_last_state != 4) {
-        r->death = DEATH[g_section];
+        r->death = DEATH[kind];
         end = END_DEATH;
-    } else if (g_section == SECTION_OPENING && boss) {
+    } else if (kind == SECTION_OPENING && boss) {
         end = END_CUTOFF;
-    } else if (g_section == SECTION_MIDBOSS && !boss && g_last_boss) {
+    } else if (kind == SECTION_MIDBOSS && !boss && g_last_boss) {
         end = END_CUTOFF;
-    } else if (g_section == SECTION_SECOND && (dialogue_running() || game_frame >= SECOND_LIMIT)) {
+    } else if (kind == SECTION_SECOND &&
+               (dialogue_running() || (SECTIONS[g_section].stage == 1 ? game_frame >= SECOND_LIMIT
+                                                                     : g_section_frames >= SECOND_LIMIT_FRAMES))) {
         if (!dialogue_running()) out->events |= EVENT_SECOND_LIMIT;
         end = END_CUTOFF;
-    } else if (g_section == SECTION_BOSS && !boss && g_last_boss) {
+    } else if (kind == SECTION_BOSS && !boss && g_last_boss) {
         if (g_last_phase_beaten) r->clear = BOSS_BEATEN;
         end = END_BOSS_DONE;
+    } else if (kind == SECTION_BOSS && SECTIONS[g_section].last_phase >= 0 &&
+               g_phase_count > SECTIONS[g_section].last_phase) {
+        // A part of a split boss fight: over when its last phase ends (the next part's snapshots
+        // start at the next phase).
+        end = END_CUTOFF;
     }
     g_last_state = state;
     // A death on the frame the boss leaves keeps the old boss, so the section end shows next frame
@@ -192,6 +238,7 @@ int episode_frame(long game_frame, RewardFrame *out)
         g_last_boss = boss;
     }
     g_phase = now;
+    g_section_frames++;
     out->end = end;
     return end;
 }
@@ -201,11 +248,25 @@ int episode_next_ready(int section, long game_frame, int *next)
     BYTE *boss = current_boss();
     Phase p;
     read_phase(boss, &p);
-    switch (section) {
-    case SECTION_OPENING: *next = SECTION_MIDBOSS; return boss != NULL;
-    case SECTION_MIDBOSS: *next = SECTION_SECOND; return boss == NULL;
-    // The boss section starts once the dialogue is over and the first phase is running.
-    case SECTION_SECOND: *next = SECTION_BOSS; return game_frame >= SECOND_CUTOFF && boss && p.active;
-    default: *next = -1; return 0;
+    if (section < 0 || section >= SECTION_COUNT) {
+        *next = -1;
+        return 0;
+    }
+    const SectionInfo *s = &SECTIONS[section];
+    *next = section + 1 < SECTION_COUNT ? section + 1 : -1;
+    switch (s->kind) {
+    case SECTION_OPENING: return boss != NULL;
+    case SECTION_MIDBOSS: return boss == NULL;
+    // The boss section starts once the dialogue is over and the first phase is running. Stage 1
+    // keeps its frame rule, so its starts are unchanged.
+    case SECTION_SECOND:
+        if (s->stage == 1) return game_frame >= SECOND_CUTOFF && boss && p.active;
+        return boss && p.active && !dialogue_running();
+    default:
+        // The next part of a split boss fight: once its first phase is running.
+        if (s->last_phase >= 0) return boss && p.active;
+        // After the stage boss: the next stage's opening, once that stage is being played.
+        if (*next < 0) return 0;
+        return READ_INT(ADDR_STAGE) == SECTIONS[*next].stage && !boss;
     }
 }

@@ -192,7 +192,7 @@ were dropped: at 98% there's no room left to see a difference. Order:
   normal speed, trace coverage); Stage 2 first, then the rest using what it teaches. Stage 4 needs
   the curved-laser speed-up
   Build order (each checked before the next):
-  - [ ] a. Stage and section detection for all six stages (boss pointer, dialogue flag, boss phases for
+  - [x] a. Stage and section detection for all six stages (2026-12-21, `build-v5`; Stage 6's second stretch is 180 frames, leave it out of section training) (boss pointer, dialogue flag, boss phases for
     the Stage 5 and 6 splits), checked on an invincible whole-game run
   - [ ] b. Snapshots for any section, with in-process switching (restart, invincible play-through, new
     snapshots), checked by switching through every section

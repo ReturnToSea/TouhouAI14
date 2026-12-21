@@ -5,7 +5,8 @@
 The AI decides (random weights). The hook starts section 1's episode at the start of the stage and
 each next section's episode itself, and writes every frame's reward to <log>.rewards. --mortal
 leaves the player able to die, to test deaths; a death starts a new episode in the same section.
-Ends when the stage changes, at game over, or after --max-frames game frames.
+Ends when the stage changes, at game over, or after --max-frames game frames. --whole-game plays on
+through every stage (sections of all six, native/episode.c SECTIONS) until the Stage 6 boss is done.
 """
 
 import argparse
@@ -68,6 +69,7 @@ def main():
     parser.add_argument("--mortal", action="store_true")
     parser.add_argument("--every", type=int, default=0)
     parser.add_argument("--max-frames", type=int, default=20000)
+    parser.add_argument("--whole-game", action="store_true")
     args = parser.parse_args()
     hook = Hook(args.pid)
     start_game(hook, invincible=not args.mortal)
@@ -80,7 +82,10 @@ def main():
     deadline = time.monotonic() + 1800
     while time.monotonic() < deadline:
         time.sleep(0.5)
-        if hook.get("ai_last_end") == 3 or hook.get("stage") != stage or hook.get("lives") < 0:
+        if args.whole_game:
+            if (hook.get("ai_last_end") == 3 and hook.get("ai_section") == 26) or hook.get("lives") < 0:
+                break
+        elif hook.get("ai_last_end") == 3 or hook.get("stage") != stage or hook.get("lives") < 0:
             break
         if hook.get("frame") > args.max_frames * 3:  # hook frames include menus and loading
             break

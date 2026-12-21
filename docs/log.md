@@ -2,6 +2,33 @@
 
 Newest first.
 
+## 2026-12-21
+
+### Whole-game plan, and step a: sections for all six stages
+
+Decided to build every stage's setup and train on the whole game (plan:
+[whole-game training](notes/plan.md#whole-game-training-the-plan-agreed-2026-12-21)): Stage 5's
+boss in 2 sections and Stage 6's in 3; 21 inputs for stage, kind of section and boss phase; copies
+switching section every 150 updates by need; evaluation every 1,000 updates; Stage 1's reward sizes
+for the first run. Every stage has Stage 1's shape (measured from the whole-game audit).
+
+**Step a, built (`native/episode.c`, `build-v5`):** a table of 27 sections in play order (Stage 1's
+are 0-3, as before); a count of the phases ended in the current boss or midboss fight, set from the
+table when an episode starts from a snapshot (the count isn't in game memory); a split boss section
+ends when its last phase ends; the boss section starts after the dialogue in Stages 2-6 (Stage 1
+keeps its frame rule, so its starts are unchanged); the stage boss hands over to the next stage's
+opening once the stage number changes. The second stretch's safety limit (frame 8,000) was passed
+before the dialogue in Stages 3-5 on the first check, so in Stages 2-6 it counts 12,000 frames into
+the section instead.
+
+**Checked:** an invincible whole-game play-through with the random network (`check_episodes.py
+--whole-game`): all 27 sections in order, each ending at the right event (the midboss arriving or
+leaving, the dialogue, the Stage 5 boss after its 4th phase, the Stage 6 boss after its 4th and 8th,
+the boss leaving), none at the safety limit. **Stage 6's second stretch is only 180 frames** (no
+enemies before the dialogue): not worth training as a section. The 13,000-frame trace with the AI on
+is identical to the reference, and run 6's final network on `build-v5` played every episode of seed
+1001 (100 per section and 100 full runs) exactly as on `build-v3`.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

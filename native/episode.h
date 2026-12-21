@@ -3,11 +3,24 @@
 #ifndef EPISODE_H
 #define EPISODE_H
 
-// The four Stage 1 sections.
+// Kinds of section. Every stage has the four in this order; the Stage 5 and 6 bosses are split by
+// phase into 2 and 3 sections of kind SECTION_BOSS (plan.md, "Whole-game training", 2026-12-21).
 #define SECTION_OPENING 0
 #define SECTION_MIDBOSS 1
 #define SECTION_SECOND 2
 #define SECTION_BOSS 3
+
+// Sections of the whole game, numbered in play order: Stage 1's are 0 to 3, as before.
+#define SECTION_COUNT 27
+typedef struct {
+    int stage;        // 1 to 6
+    int kind;         // SECTION_*
+    int first_phase;  // boss sections: the first phase of the fight it plays (counted from 0)
+    int last_phase;   // boss sections: its last phase, or -1 for the rest of the fight (the stage boss's end)
+} SectionInfo;
+extern const SectionInfo SECTIONS[SECTION_COUNT];
+// The phases ended in the current boss or midboss fight (0 in its first phase).
+int episode_phase_count(void);
 
 // Why an episode ended.
 #define END_NONE 0
@@ -51,7 +64,7 @@ int episode_next_ready(int section, long game_frame, int *next);
 
 // 1 while a dialogue is running (the GUI's dialogue runner, [0x4db550]+0x194, is set).
 int episode_dialogue(void);
-// The death penalty of a section (0 to 3), as episode_frame gives it.
+// The death penalty of a section (0 to SECTION_COUNT - 1), as episode_frame gives it.
 float episode_death_penalty(int section);
 
 #endif
