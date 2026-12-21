@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
 from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
+import sections  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, check, desktop, launch, setup_copy, stop  # noqa: E402
 
@@ -294,7 +295,7 @@ def main():
 
     # Whole-game section choice (docs/notes/plan.md, agreed 2026-12-21). Copy-updates per section
     # (updates a copy has trained it for), kept in sections.json so a resume carries on evenly.
-    TRAINABLE = [k for k in range(1, 28) if k != 24]  # section 24: Stage 6's second stretch is 180 frames
+    TRAINABLE = [k for k in sections.SECTIONS if k not in sections.NOT_TRAINED]  # 24: 180 frames long
     section_file = run.dir / "sections.json"
     try:
         section_updates = {int(k): v for k, v in json.loads(section_file.read_text()).items()}
@@ -547,10 +548,15 @@ def main():
                     event(kind="evaluation skipped", checkpoint=tag, busy=evaluating[0], update=update - 1)
                     return
             name = f"{args.name}-eval-{update - 1}"
+            # Whole game: 3 seeds (the first three), as agreed; Stage 1 runs used all of --eval-seeds.
+            eval_seeds = ",".join(args.eval_seeds.split(",")[:3]) if args.whole_game else args.eval_seeds
             desktop("-Action", "start", "-Job", f"{name}-job", "-Exe", sys.executable, "-Cwd", str(REPO),
                     "-ArgLine", f"tools\\train\\evaluate.py --name {name} --run {args.name} --checkpoint {tag} "
-                                f"--episodes 100 --seeds {args.eval_seeds} --policies greedy --build {args.build} "
-                                f"--full-runs {args.eval_full_runs}")
+                                f"--seeds {eval_seeds} --policies greedy --build {args.build} " +
+                                # Whole game (agreed 2026-12-21): 20 episodes a seed in every section, and
+                                # 20 whole-game runs a seed. Stage 1: 100 episodes a seed, full Stage 1 runs.
+                                (f"--sections all --episodes 20 --full-runs 20 --whole-game" if args.whole_game
+                                 else f"--episodes 100 --full-runs {args.eval_full_runs}"))
             evaluating[0] = name
             event(kind="evaluation started", checkpoint=tag, name=name, update=update - 1)
 

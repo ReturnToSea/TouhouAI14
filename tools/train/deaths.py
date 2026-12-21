@@ -37,6 +37,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sections as S  # noqa: E402
+
 REPO = Path(__file__).resolve().parent.parent.parent
 POLICY_NAMES = {0: "sample", 1: "greedy", 2: "random", 3: "still", 4: "dodge", 5: "replay"}
 SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
@@ -234,7 +238,7 @@ def main():
              f"{len(rows)} deaths in the scored episodes. Types are explained in tools/train/deaths.py; "
              "\"clear\" means clear for the next 30 frames only.", ""]
     for section in sorted({r["section"] for r in rows}):
-        lines += [f"## Section {section}: {SECTION_NAMES.get(section, '')}", "",
+        lines += [f"## Section {section}: {S.name(section) if section in S.SECTIONS else ''}", "",
                   "| Policy | Deaths | " + " | ".join(TYPES) + " |", "|---|---|" + "---|" * len(TYPES)]
         for policy in sorted({r["policy"] for r in rows if r["section"] == section}):
             mine = [r for r in rows if r["section"] == section and r["policy"] == policy]

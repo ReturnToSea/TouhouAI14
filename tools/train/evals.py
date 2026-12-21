@@ -14,6 +14,9 @@ import json
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+import sys  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sections as S  # noqa: E402
 SECTIONS = {1: "Section 1", 2: "Midboss", 3: "Section 3", 4: "Boss"}
 OLD_STARTS = {"eval-8040-legacy-run"}  # fixed starts from unconstrained random moves, replaced the same day
 
@@ -39,7 +42,8 @@ def main():
         if a.get("run") not in runs or a.get("no_fixed_starts", True) or version != 2:
             continue
         key = (a["run"], data["update"], a.get("ai_flags", 0), a.get("build", "build"))
-        row = rows.setdefault(key, {"evals": [], "results": []})
+        row = rows.setdefault(key, {"evals": [], "results": [], "whole": False})
+        row["whole"] = row["whole"] or bool(a.get("whole_game"))
         row["evals"].append(path.parent.name)
         # Full Stage 1 runs (evaluate.py --full-runs) are reported in each evaluation's results.md.
         row["results"] += [dict(r, _time=path.stat().st_mtime) for r in data["results"]
@@ -89,9 +93,53 @@ def main():
                 avg.append((sum(v[0] for v in vals) / len(vals), sum(v[1] for v in vals) / len(vals)) if vals else None)
             lines.append(f"| **{run}: average of the last {len(last)}** | | | | | " +
                          " | ".join(cell(m) for m in avg) + " |")
+    whole = [(k, r) for k, r in ordered if r["whole"]]
+    if whole:
+        lines += whole_tables(whole)
     text = "\n".join(lines) + "\n"
     (REPO / "runs" / runs[0] / "evals.md").write_text(text)
     print(text)
+
+
+def whole_tables(ordered):
+    """Whole-game evaluations (evaluate.py --whole-game): each stage's mean clear rate over its
+    sections, the whole-game runs, then every section by checkpoint."""
+    def clear(row, section):
+        eps = [e for r in row["results"] if not r.get("full") and r["section"] == section for e in r["episodes"]]
+        return sum(e["cleared"] for e in eps) / len(eps) if eps else None
+
+    lines = ["", "## Whole game", "",
+             "Stage columns: the mean clear rate of the stage's sections (fixed starts). Whole-game runs: the "
+             "share with no death, deaths per run, and the share that beat Stage 6's last boss.", "",
+             "| Run | Update | Seeds | " + " | ".join(f"Stage {s}" for s in range(1, 7)) +
+             " | Whole game: no death | Deaths per run | Game beaten |",
+             "|---|---|---|" + "---|" * 9]
+    for (run, update, _flags, _build), row in ordered:
+        cells = []
+        for st in range(1, 7):
+            vals = [c for c in (clear(row, k) for k in S.SECTIONS if S.stage(k) == st) if c is not None]
+            cells.append(f"{100 * sum(vals) / len(vals):.0f}%" if vals else "—")
+        runs_ = [e for r in row["results"] if r.get("full") for e in r["episodes"] if "deaths_by_section" in e]
+        if runs_:
+            beaten = sum(e["end"] == 3 and e["end_section"] == 27 and e["boss_beaten"] == 1 for e in runs_)
+            cells += [f"{100 * sum(e['deaths'] == 0 for e in runs_) / len(runs_):.0f}%",
+                      f"{sum(e['deaths'] for e in runs_) / len(runs_):.2f}", f"{100 * beaten / len(runs_):.0f}%"]
+        else:
+            cells += ["—", "—", "—"]
+        seeds = len({r["seed"] for r in row["results"]})
+        lines.append(f"| {run} | {update} | {seeds} | " + " | ".join(cells) + " |")
+    lines += ["", "### Every section: clear rate, and whole-game deaths per run in it", "",
+              "| Section | " + " | ".join(f"{u}" for (_r, u, _f, _b), _ in ordered) + " |",
+              "|---|" + "---|" * len(ordered)]
+    for k in S.SECTIONS:
+        cells = []
+        for _key, row in ordered:
+            c = clear(row, k)
+            runs_ = [e for r in row["results"] if r.get("full") for e in r["episodes"] if "deaths_by_section" in e]
+            d = sum(e["deaths_by_section"][k - 1] for e in runs_) / len(runs_) if runs_ else None
+            cells.append(("—" if c is None else f"{100 * c:.0f}%") + ("" if d is None else f", {d:.2f}"))
+        lines.append(f"| {k}. {S.name(k)} | " + " | ".join(cells) + " |")
+    return lines
 
 
 if __name__ == "__main__":

@@ -1,10 +1,11 @@
 """Scores a training checkpoint against baselines, on starting points training never sees.
 
     .venv\\Scripts\\python tools/train/evaluate.py --name NAME --run RUN [--checkpoint latest]
-        [--episodes 100] [--seeds 1001,1002,1003] [--sections 1,2,3,4]
-        [--policies greedy,sample,random,still,dodge]
+        [--episodes 100] [--seeds 1001,1002,1003] [--sections 1,2,3,4 | all | 1-8]
+        [--policies greedy,sample,random,still,dodge] [--full-runs N [--whole-game]] [--parallel 8]
 
-Start it as a desktop.ps1 job. For each seed it launches one copy per section. Each copy restarts
+Start it as a desktop.ps1 job. It plays one copy per seed and section (sections numbered 1 to 27
+in play order, tools/train/sections.py), --parallel at a time. Each copy restarts
 the stage and sets the game's random numbers from the seed on its first frame, then plays the
 setup pass (the untrained random network, invincible). So a seed always gives the same snapshots,
 whatever the launch or checkpoint (--no-fixed-starts turns this off). Then it plays every policy
@@ -39,6 +40,7 @@ from rollout import evaluation_weights  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
 from th14_control import MODE_AI, SPEEDS, request_restart  # noqa: E402
+import sections as S  # noqa: E402
 
 OBS_LEGACY = 0x10  # native/observe.h
 LEGACY_INPUTS = 589
@@ -47,8 +49,6 @@ NO_DANGER_INPUTS = 623  # 2026-12-18 to 2026-12-20: before the danger flags (run
 OBS_OLD_SECTION = 0x40  # native/observe.h
 OLD_SECTION_INPUTS = 677  # 2026-12-20: danger flags, the 5 Stage 1 section inputs
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
-SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
-
 
 
 def obs_flags(inputs):
@@ -82,8 +82,8 @@ def episode_numbers(row, section):
         "return": float(row["return"]),
         "damage": float(row["damage"]),
         "death": int(end == 1),
-        # Sections 1 to 3 are cleared by reaching their end alive; the boss by beating it.
-        "cleared": int(clear > 0) if section == 4 else int(end != 1),
+        # A section is cleared by reaching its end alive; a boss fight's last part by beating the boss.
+        "cleared": int(clear > 0) if S.final_part(section) else int(end != 1),
     }
 
 
@@ -93,6 +93,9 @@ def full_numbers(row):
             "boss_beaten", "phase_timeouts")
     out = {k: int(row[k]) for k in keys}
     out["return"] = float(row["return"])
+    if row.get("deaths_by_section"):  # hook builds from 2026-12-21: whole-game runs
+        out["end_section"] = int(row["end_section"])
+        out["deaths_by_section"] = [int(v) for v in row["deaths_by_section"].split(";")]
     return out
 
 
@@ -105,6 +108,9 @@ def play_copy(copy_info, args, tag, results, errors):
         hook.set("ai_seed", seed)
         # 2: full Stage 1 runs from the stage start (native/hook.c, train_frame), on a section 1 copy.
         hook.set("ai_eval", 2 if full else 1)
+        # Whole-game runs (ai_full_stage 2): on through every stage; each run starts with the game's
+        # own restart (native/hook.c, build-v8 on).
+        hook.set("ai_full_stage", 2 if full and args.whole_game else 0)
         hook.set("ai_fixed_start", 0 if args.no_fixed_starts else 1)
         hook.set("ai_death_log", 0 if args.no_death_log else 1)
         hook.set("ai_policy", POLICIES["sample"])
@@ -160,7 +166,7 @@ def play_copy(copy_info, args, tag, results, errors):
                     break
                 if not alive(copy_info["pid"]):
                     raise RuntimeError(f"copy exited during {name}")
-                if time.monotonic() - started > args.policy_minutes * 60:
+                if time.monotonic() - started > args.policy_minutes * (4 if full and args.whole_game else 1) * 60:
                     raise TimeoutError(f"{name}: only {len(rows)} episodes in {args.policy_minutes} minutes")
                 time.sleep(0.5)
             if full:
@@ -176,6 +182,59 @@ def play_copy(copy_info, args, tag, results, errors):
         hook.set("ai_death_log", 0)
     except Exception as e:  # noqa: BLE001 - recorded
         errors.append(f"seed {seed} section {section}{' full runs' if full else ''}: {e!r}")
+
+
+def summarize_whole(results, policies):
+    """Whole-game runs: no-death share, deaths per run, by stage, first deaths, the game beaten."""
+    summary = {}
+    for name in policies:
+        per_seed = [r for r in results if r.get("full") and r["policy"] == name]
+        runs = [e for r in per_seed for e in r["episodes"] if "deaths_by_section" in e]
+        if not runs:
+            continue
+        no_death = [float(np.mean([e["deaths"] == 0 for e in r["episodes"]])) for r in per_seed]
+        by_stage = [[sum(d for k, d in enumerate(e["deaths_by_section"], 1) if S.stage(k) == st) for e in runs]
+                    for st in range(1, 7)]
+        summary[name] = {
+            "seeds": len(per_seed), "runs": len(runs),
+            "no_death": round(float(np.mean([e["deaths"] == 0 for e in runs])), 3),
+            "no_death_seed_min": round(min(no_death), 3), "no_death_seed_max": round(max(no_death), 3),
+            "deaths_per_run": round(float(np.mean([e["deaths"] for e in runs])), 3),
+            "deaths_per_run_by_stage": [round(float(np.mean(v)), 3) for v in by_stage],
+            "no_death_by_stage": [round(float(np.mean([d == 0 for d in v])), 3) for v in by_stage],
+            "deaths_per_run_by_section": {S.name(k): round(float(np.mean([e["deaths_by_section"][k - 1] for e in runs])), 3)
+                                          for k in S.SECTIONS},
+            "first_death_by_stage": [sum(e["first_death_section"] > 0 and S.stage(e["first_death_section"]) == st
+                                         for e in runs) for st in range(1, 7)],
+            "game_beaten": round(float(np.mean([e["end"] == 3 and e["end_section"] == 27 and e["boss_beaten"] == 1
+                                                for e in runs])), 3),
+            "hit_limit": sum(e["limit"] for e in runs),
+            "frames_median": float(np.median([e["frames"] for e in runs])),
+        }
+    return summary
+
+
+def whole_table(summary):
+    if not summary:
+        return ""
+    lines = ["", "## Whole-game runs", "",
+             "From the Stage 1 start to Stage 6's last boss, playing on after deaths (lives are put back). "
+             "No-death share with the lowest and highest seed in brackets.", "",
+             "| Policy | Runs | No death | Deaths per run | Deaths per run by stage (1-6) | No death by stage (1-6) "
+             "| First deaths by stage | Game beaten | Hit limit | Frames (median) |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for name, s in summary.items():
+        lines.append(f"| {name} | {s['runs']} | {s['no_death']:.0%} ({s['no_death_seed_min']:.0%}-"
+                     f"{s['no_death_seed_max']:.0%}) | {s['deaths_per_run']:.2f} | "
+                     f"{', '.join(f'{v:.2f}' for v in s['deaths_per_run_by_stage'])} | "
+                     f"{', '.join(f'{v:.0%}' for v in s['no_death_by_stage'])} | "
+                     f"{', '.join(str(v) for v in s['first_death_by_stage'])} | {s['game_beaten']:.0%} | "
+                     f"{s['hit_limit']} | {s['frames_median']:.0f} |")
+    for name, s in summary.items():
+        worst = sorted(s["deaths_per_run_by_section"].items(), key=lambda kv: -kv[1])[:8]
+        lines += ["", f"Deaths per run, worst sections ({name}): " +
+                  "; ".join(f"{k} {v:.2f}" for k, v in worst if v > 0)]
+    return "\n".join(lines) + "\n"
 
 
 def summarize_full(results, policies):
@@ -247,10 +306,10 @@ def summarize(results, policies):
 
 def table(summary, policies, title):
     lines = [f"# {title}", "",
-             "Clear rate: sections 1-3 reached their end alive; section 4 beat the boss. Means over seeds, "
+             "Clear rate: reached the section's end alive; a boss fight's last part: beat the boss. Means over seeds, "
              "with the lowest and highest seed in brackets.", ""]
     for section in sorted({int(k.split("/")[0]) for k in summary}):
-        lines += [f"## Section {section}: {SECTION_NAMES[section]}", "",
+        lines += [f"## Section {section}: {S.name(section)}", "",
                   "| Policy | Clear rate | Frames survived | Damage | Deaths per episode | Return |",
                   "|---|---|---|---|---|---|"]
         for name in policies:
@@ -280,6 +339,9 @@ def main():
     parser.add_argument("--no-death-log", action="store_true")
     parser.add_argument("--full-runs", type=int, default=0,
                         help="also play this many full Stage 1 runs per seed, in one more copy per seed")
+    parser.add_argument("--whole-game", action="store_true",
+                        help="the full runs go on through the whole game (hook builds from build-v8)")
+    parser.add_argument("--parallel", type=int, default=8, help="copies playing at once")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
     run = Run(args.name)
@@ -302,29 +364,46 @@ def main():
     try:
         run.set(phase="running", checkpoint=str(checkpoint_path), checkpoint_update=saved["update"], tag=tag,
                 error=None)
-        for seed in [int(s) for s in args.seeds.split(",")]:
-            copies = []
-            # --sections none: full runs only.
-            for section in [int(s) for s in args.sections.split(",") if s.strip() and s != "none"]:
-                job = f"{args.name}-{time.strftime('%m%d-%H%M%S')}-s{seed}-{section}"
-                copies.append({"job": job, "section": section, "seed": seed, "pid": launch(job)})
-                launched.append(copies[-1])
-                time.sleep(1)
+        jobs = []
+        for seed in [int(x) for x in args.seeds.split(",")]:
+            for section in S.parse(args.sections):  # --sections none: full runs only
+                jobs.append({"section": section, "seed": seed})
             if args.full_runs:
-                job = f"{args.name}-{time.strftime('%m%d-%H%M%S')}-s{seed}-full"
-                copies.append({"job": job, "section": 1, "seed": seed, "full": True, "pid": launch(job)})
-                launched.append(copies[-1])
-                time.sleep(1)
-            threads = [threading.Thread(target=play_copy, args=(c, args, tag, results, errors)) for c in copies]
-            for t in threads:
-                t.start()
-            for t in threads:
-                t.join()
-            for c in copies:
+                jobs.append({"section": 1, "seed": seed, "full": True})
+        queue = list(jobs)
+        lock = threading.Lock()
+
+        def worker():
+            while True:
+                with lock:
+                    if not queue:
+                        return
+                    c = queue.pop(0)
+                    c["job"] = f"{args.name}-{time.strftime('%m%d-%H%M%S')}-s{c['seed']}-" + \
+                               ("full" if c.get("full") else str(c["section"]))
+                try:
+                    c["pid"] = launch(c["job"])
+                except Exception as e:  # noqa: BLE001 - recorded
+                    errors.append(f"seed {c['seed']} section {c['section']}: launch failed: {e!r}")
+                    continue
+                with lock:
+                    launched.append(c)
+                play_copy(c, args, tag, results, errors)
                 stop(c["job"], c["pid"])
-            run.set(seeds_done=seed, results_so_far=len(results), errors=errors)
+                with lock:
+                    run.set(copies_done=sum(1 for x in launched if not alive(x["pid"])), copies=len(jobs),
+                            results_so_far=len(results), errors=errors)
+
+        # Full runs take longest, so they start first.
+        queue.sort(key=lambda c: not c.get("full"))
+        threads = [threading.Thread(target=worker) for _ in range(max(1, args.parallel))]
+        for t in threads:
+            t.start()
+            time.sleep(1)
+        for t in threads:
+            t.join()
         summary = summarize(results, policies)
-        full_summary = summarize_full(results, policies)
+        full_summary = summarize_whole(results, policies) if args.whole_game else summarize_full(results, policies)
         title = f"Evaluation of {args.run}, checkpoint {args.checkpoint} (update {saved['update']})" + \
             (", with the old inputs" if args.ai_flags & OBS_LEGACY else "")
         (run.dir / "results.json").write_text(json.dumps({"checkpoint": str(checkpoint_path),
@@ -336,7 +415,8 @@ def main():
                                                                       "full": c.get("full", False)}
                                                                      for c in launched],
                                                           "results": results}, indent=1))
-        (run.dir / "results.md").write_text(table(summary, policies, title) + full_table(full_summary))
+        (run.dir / "results.md").write_text(table(summary, policies, title) +
+                                            (whole_table(full_summary) if args.whole_game else full_table(full_summary)))
         run.set(phase="done" if not errors else "done with errors", errors=errors)
     except Exception as e:  # noqa: BLE001
         run.set(phase="failed", error=repr(e))
