@@ -342,6 +342,37 @@ evaluation starts work for about 24 sections. Holding 2 sections per copy (8 sna
 once) was considered and left out: no margin under the 8-snapshot ceiling. Can be tried on Stage 1's
 4 sections first, though the effect would be small there.
 
+## Whole-game training: the plan (agreed 2026-12-21)
+
+Decided 2026-12-21 to build every stage's setup and train on the whole game before more Stage 1
+refinement (the danger-flag test was put off), to see where training breaks down across all six.
+
+**Stage shape (measured, `audit-v3-full20`: invincible whole-game run, 3 copies):** every stage is
+enemies, midboss, enemies, boss, like Stage 1. Midboss phases: 2 in every stage. Boss phases:
+Stage 1 4, Stage 2 5, Stage 3 6, Stage 4 6, Stage 5 7, Stage 6 10. The audit player doesn't shoot
+bosses, so each phase ran to its time limit: boss fights of about 9, 12, 15, 15, 15 and 33 minutes at
+most (real fights are much shorter).
+
+**Plan:**
+1. **Sections:** 4 per stage, found as in Stage 1 from the boss pointer (midboss arrives and leaves,
+   boss after the dialogue). **Decided: the Stage 5 boss split into 2 sections and the Stage 6 boss
+   into 3, by phase**, since one long section would give its later phases far less practice (most
+   episodes would end at an early death). About 27 sections, about 108 snapshots. Stage 1's third
+   section ends at a fixed frame before the dialogue (no dialogue flag known); for six stages, find
+   the game's dialogue flag instead.
+2. **Copies switch section at restart, chosen by need** with a minimum share each
+   ([above](#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)).
+3. **Inputs:** which stage (6) and which section in it. A new input layout, so training from scratch.
+4. **Rewards:** Stage 1's scheme for every stage, its sizes kept for the first run (tuned to Stage
+   1's damage rates) and adjusted from what the run shows.
+5. **Full-game copies:** episodes that carry on through stage changes until a death or the end.
+6. **Evaluation:** fewer episodes per section (for example 20 × 3 seeds) plus full-game runs, since
+   100 × 6 seeds over about 27 sections would take hours.
+7. **Checks:** full speed against normal speed in every stage, and traces.
+
+Still to decide, one at a time: the dialogue flag (research), how the section input is coded, the
+minimum share and switching details, evaluation sizes, and the reward sizes per stage if any.
+
 ## Running and monitoring
 
 - **Every run gets a folder** in `runs/`, with its settings, commit, status, logs, metrics and checkpoints.
