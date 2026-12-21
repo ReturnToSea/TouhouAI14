@@ -361,8 +361,17 @@ most (real fights are much shorter).
    section of each stage ends when the boss dialogue starts: `[0x4db550] + 0x194` is nonzero while
    a dialogue runs (already mapped and checked live, [map](th14-map.md#dialogue)), replacing Stage 1's
    fixed frame.
-2. **Copies switch section at restart, chosen by need** with a minimum share each
-   ([above](#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)).
+2. **Copies switch section, chosen by need** with a minimum share each
+   ([above](#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)). **Details decided
+   2026-12-21:** 9 section copies and 3 full-game copies (run 6's split). A section copy switches
+   every 150 updates, staggered, **inside the same game process**: the game's own restart to the
+   Stage 1 start (300 in a row tested on the snapshot system), an invincible play-through to the
+   new section, new snapshots; seconds even for Stage 6, against launching a new copy. Even
+   rotation for the first 1,000 updates; then each switch picks the next section with half the
+   chance spread evenly and half in proportion to each section's training death rate over the last
+   250 updates. Half rather than a quarter: with about 27 sections, a quarter of an even share is
+   about 3 visits in a 10,000-update run, half about 6 of 150 updates each. A judgment call, easy to
+   change between runs; the per-section training death rate shows whether any section is neglected.
 3. **Inputs (decided 2026-12-21):** the 5 section inputs become 21: which stage (6, one each),
    which kind of section (4: opening enemies, midboss, second enemies, boss; shared across stages so
    what's learned carries over), which phase of the current boss or midboss fight (10, one each:
@@ -380,7 +389,7 @@ most (real fights are much shorter).
    100 × 6 seeds over about 27 sections would take hours.
 7. **Checks:** full speed against normal speed in every stage, and traces.
 
-Still to decide, one at a time: the minimum share and switching details, evaluation sizes, and the reward sizes per stage if any.
+Still to decide, one at a time: evaluation sizes, and the reward sizes per stage if any.
 
 ## Running and monitoring
 
