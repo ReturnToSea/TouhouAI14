@@ -5,7 +5,7 @@
 #define SHARED_H
 
 #define SHARED_MAGIC 0x31344854 // "TH41" in memory
-#define SHARED_VERSION 25
+#define SHARED_VERSION 26
 
 #define MODE_NORMAL 0 // the keyboard controls the game
 #define MODE_AI 1     // the input field below controls the game
@@ -205,6 +205,8 @@ typedef struct {
     volatile unsigned long audit_seed;
     volatile unsigned long audit_frames;  // game frames audited so far, set by the hook
     volatile unsigned long audit_reports; // times <log>.audit has been written, set by the hook
+    // Version 26 (2026-12-21): game restarts before a restore, when a whole-game episode left Stage 1.
+    volatile unsigned long train_restarts;
 } SharedBlock;
 
 #define POLICY_SAMPLE 0 // the network, sampling its action (training)

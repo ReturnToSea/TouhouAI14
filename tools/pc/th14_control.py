@@ -31,11 +31,11 @@ import struct
 import time
 
 SHARED_MAGIC = 0x31344854
-SHARED_VERSION = 25
+SHARED_VERSION = 26
 # Versions 24 and 25 only add fields at the end (ai_full_stage; the audit fields), and the block is
 # far smaller than a page, so an older hook (such as a run started before it) still opens; just
 # don't use the newer fields there.
-SUPPORTED_VERSIONS = (23, 24, 25)
+SUPPORTED_VERSIONS = (23, 24, 25, 26)
 SNAP_TAKE = 1  # shared.h SNAP_*
 SNAP_RESTORE = 2
 FIELDS = [
@@ -141,6 +141,7 @@ FIELDS = [
     "audit_seed",
     "audit_frames",
     "audit_reports",
+    "train_restarts",
 ]
 SIGNED_FIELDS = {
     "difficulty",

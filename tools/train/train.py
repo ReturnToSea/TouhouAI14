@@ -416,6 +416,11 @@ def main():
                     if errs:
                         raise RuntimeError("; ".join(errs))
                     new["steps"] = Steps(new["pid"])
+                    if args.quotas and new.get("start_quota"):
+                        # A new copy starts at the quota of the copy it replaces, not 4096: a slow
+                        # section's new copy took over 30 s for 4096 steps and was replaced as stalled
+                        # (whole-run1, update 1,241). Never below the steps it has already written.
+                        new["steps"].set_wanted(max(new["start_quota"], new["steps"].header()["count"] + 64))
                     new["quota"] = new["steps"].wanted()
                     new["episodes"] = EpisodeTail(REPO / "runs" / new["job"] / "hook.log.episodes")
                     new["ready"] = True
@@ -454,7 +459,7 @@ def main():
                 section, how = choose_section(held, death_rate_now[0], update)
             new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": section,
                    "slot": old["slot"], "full": old.get("full", False), "weights_tag": weights_tag(args.name),
-                   "refreshes": old["job"]}
+                   "refreshes": old["job"], "start_quota": old.get("quota")}
             event(kind="refresh started", job=old["job"], new_job=new["job"], section=kind(old),
                   new_section=kind(new), chosen_by=how, update=update)
             start_copy(new)
@@ -480,7 +485,7 @@ def main():
             replacement_count[0] += 1
             new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
                    "section": old["section"], "slot": old["slot"], "full": old.get("full", False),
-                   "weights_tag": weights_tag(args.name)}
+                   "weights_tag": weights_tag(args.name), "start_quota": old.get("quota")}
             event(kind="copy replaced", job=old["job"], new_job=new["job"], section=kind(old), reason=reason,
                   state=state, update=update)
             run.set(replacements=replacement_count[0])
@@ -625,7 +630,7 @@ def main():
             for c in copies:
                 records, header = c["steps"].take()
                 p = check(records)
-                if header["count"] != c["quota"] or header["update"] != update or not header["full"]:
+                if header["count"] < c["quota"] or header["update"] != update or not header["full"]:
                     p.append(f"incomplete buffer: {header['count']} of {c['quota']} steps, "
                              f"update {header['update']}, full {header['full']}")
                 if not np.isfinite(header["tail_value"]):

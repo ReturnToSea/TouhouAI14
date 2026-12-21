@@ -846,6 +846,7 @@ static void episode_tick(long game_frame, int decided, unsigned long action)
 // The episode loop, for training: see ai_train in shared.h.
 static unsigned int g_hook_random = 0;
 static int g_train_need_restore = 1;
+static int g_train_restarting = 0; // a game restart asked before a restore (whole-game episodes)
 static long g_train_warmup = 0;
 static unsigned long g_train_warmup_keys = 0;
 static long g_train_section_start = 0;
@@ -1287,6 +1288,34 @@ static void train_frame(long game_frame, unsigned long *input)
     if (g_shared->ai_replay != g_replay_seen) {
         g_replay_seen = g_shared->ai_replay;
         start_replay();
+    }
+    if (g_train_need_restore && section >= 0 && section < SECTION_COUNT) {
+        // A whole-game episode that left its starting stage: the game freed that stage's data
+        // (graphics, outside the snapshot's memory), and a snapshot restored straight away pointed at
+        // it (crashes at 0x47d8ae/0x47d8b1 and in d3d9, freezes; whole-run1, 2026-12-21). The game's
+        // own restart first loads Stage 1 again; the restore follows once it plays.
+        int stage_now = READ_INT(ADDR_STAGE);
+        if (!g_train_restarting && stage_now != SECTIONS[section].stage) {
+            if (READ_INT(ADDR_GAME_MODE) == GAME_MODE_PLAYING) {
+                *(volatile LONG *)ADDR_NEXT_MODE = GAME_MODE_RESTART;
+                g_train_restarting = 1;
+                g_shared->train_restarts++;
+                if (g_shared->train_restarts <= 20) {
+                    log_line("episode loop: back from stage %d, restarting the game before the restore", stage_now);
+                }
+            }
+            *input = 0;
+            return;
+        }
+        if (g_train_restarting) {
+            BYTE *p = READ_PTR(ADDR_PLAYER_PTR);
+            if (stage_now != SECTIONS[section].stage || READ_INT(ADDR_GAME_MODE) != GAME_MODE_PLAYING || !p ||
+                READ_INT(p + PLAYER_STATE) != 1) {
+                *input = 0;
+                return; // still loading
+            }
+            g_train_restarting = 0;
+        }
     }
     if (g_train_need_restore) {
         if (!train_restore(section)) {

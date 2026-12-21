@@ -127,6 +127,41 @@ roughly a ninth of the practice Stage 1's sections had in run 6, so 10,000 would
 learning rate down first. Run in parts, resumed with `--resume`. First 24 rounds: 3.4-4.2 s each,
 all 12 copies alive, no problems. Run 6 and its builds are untouched.
 
+### Whole-game run 1 overnight, the whole-game copies' crash, and the resume
+
+**Overnight** (update 9,393 by 10:34 AM; rounds about 2.6 s). The 9 section copies ran from 3:30
+to 9:30 AM without a single failure. Training death rates fell in the hard sections (update 1,341 →
+8,314: Stage 3 midboss 51% → 24%, Stage 4 opening 73% → 48%, Stage 6 boss part 1 87% → 48%), with
+Stages 1 and 2 at 1-6%. A viewer playing the network's most likely move (update about 590, lives
+topped up) went from Stage 1 through Stage 6's last boss in one run: 96,070 frames, 11 deaths
+(none in Stages 1, 2 and 5).
+
+**The whole-game copies crashed** (5 crashes at `0x47d8ae`/`0x47d8b1`, and 2 freezes, in their first
+35 minutes), until the 3-per-hour replacement limit dropped all three. Section copies never did.
+`0x47d830` unloads an animation file and walks the animation manager's lists of running
+animations; the call chain (`0x436409` → `0x422800`) is the game setting up a new stage. So the
+pattern is a snapshot restore followed later by the game unloading a stage, which only whole-game
+copies do (a section episode always ends inside its stage). The cause inside the game isn't known:
+the manager's memory is inside the snapshot (all game allocations are in the hook's heap region),
+so it isn't simply unsaved. The viewer, back at Stage 1 after the whole game, crashed in `d3d9.dll`.
+
+**Fix (`build-v7`):** when a whole-game episode ends outside its starting stage, the game's own
+restart first (counted in the new `train_restarts`, shared block version 26), then the restore once
+Stage 1 plays. **Test:** 4 copies playing whole-game training episodes with the update-9,300 network
+for 20 minutes: copies 1-3 made 618 returns from later stages (furthest section 25) with no crash;
+copy 4 crashed on its first return, in the same function during the restart. About 1 in 600, against
+about 1 in 30 before: much rarer, not gone. Also in `train.py`: a new copy starts with the quota of
+the copy it replaces (a new Stage 4 boss copy at 4,096 steps took over 30 s and was replaced as
+stalled, update 1,241), and a buffer over its quota is accepted.
+
+**Resumed** at 10:38 AM on `build-v7` with `--resume` and `--max-replacements 10`, so a rare crash
+relaunches a copy instead of dropping it: 12 copies, rounds about 1.9 s. If crashes stay frequent,
+the stronger fix is whole-game episodes that never restore a snapshot (a game restart and a new seed
+each time).
+
+**Sleep:** the PC slept at 9:30 AM (5 hours idle) and woke at 9:47; 8 copies crashed around it and
+were relaunched. The sleep setting is left as it is, by choice.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
