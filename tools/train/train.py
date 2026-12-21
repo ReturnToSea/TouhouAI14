@@ -36,6 +36,7 @@ sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
 from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
 import sections as S  # noqa: E402
+from choose import SectionChooser  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, check, desktop, launch, setup_copy, stop  # noqa: E402
 
@@ -247,10 +248,10 @@ def main():
                              "for --total-updates (a short test that matches a longer run's early updates; 0: off)")
     parser.add_argument("--whole-game", type=int, default=0, metavar="N",
                         help="whole-game training (agreed 2026-12-21): N copies that each train one of the 27 sections "
-                             "and change section at each refresh (--refresh-updates), chosen by choose_section; "
+                             "and change section at each refresh (--refresh-updates), chosen by choose.py; "
                              "--full-copies then play whole-game episodes (ai_full_stage 2). --per-section is ignored")
-    parser.add_argument("--even-updates", type=int, default=1000,
-                        help="whole-game: sections are chosen evenly until this update, then half evenly, half by death rate")
+    parser.add_argument("--max-gap", type=int, default=600,
+                        help="whole-game: a section not practised for this many updates goes first (choose.py)")
     parser.add_argument("--quotas", type=int, default=None, choices=(0, 1),
                         help="per-copy step quotas by speed (default: on with --whole-game, off otherwise)")
     parser.add_argument("--min-quota", type=int, default=512, help="the fewest steps a copy gives each round")
@@ -293,32 +294,18 @@ def main():
         """A copy's section for counts and events: 1 to 27, or "full" for a full-stage copy."""
         return "full" if c.get("full") else c["section"]
 
-    # Whole-game section choice (docs/notes/plan.md, agreed 2026-12-21). Copy-updates per section
-    # (updates a copy has trained it for), kept in sections.json so a resume carries on evenly.
+    # Whole-game section choice (choose.py), carried on from the run's own rounds. section_updates:
+    # copy-updates per section, kept in sections.json as a record.
     TRAINABLE = [k for k in S.SECTIONS if k not in S.NOT_TRAINED]  # 24: 180 frames long
     section_file = run.dir / "sections.json"
     try:
         section_updates = {int(k): v for k, v in json.loads(section_file.read_text()).items()}
     except (OSError, ValueError):
         section_updates = {}
-    choice_rng = np.random.default_rng(args.seed + 7)
-
-    def choose_section(held, death_rate, k):
-        """The section for a copy changing section at update k. held: sections other copies have
-        now (live or setting up), left out while any other is free. Evenly (fewest copy-updates)
-        before --even-updates, then half evenly, half the highest training death rate over the last
-        250 updates."""
-        free = [x for x in TRAINABLE if x not in held] or TRAINABLE
-        rates = {int(sec): v["rate"] for sec, v in death_rate.items() if sec.isdigit() and v["rate"] is not None}
-        if k >= args.even_updates and choice_rng.random() < 0.5 and any(x in rates for x in free):
-            best = max(rates.get(x, -1.0) for x in free)
-            pick = [x for x in free if rates.get(x, -1.0) == best]
-            how = "death rate"
-        else:
-            least = min(section_updates.get(x, 0) for x in free)
-            pick = [x for x in free if section_updates.get(x, 0) == least]
-            how = "even"
-        return int(choice_rng.choice(pick)), how
+    chooser = SectionChooser(TRAINABLE, np.random.default_rng([args.seed + 7, int(time.time())]), args.max_gap)
+    if args.whole_game and args.resume and (run.dir / "rounds.jsonl").exists():
+        with open(run.dir / "rounds.jsonl", encoding="utf-8") as f:
+            chooser.load(f)
 
     copies, launched = [], []
     model = optimizer = None
@@ -340,7 +327,7 @@ def main():
         for n, section in enumerate(slots):
             job = f"{args.name}-{session}-c{n + 1}"
             if section is None:
-                section, _ = choose_section({c["section"] for c in copies if not c["full"]}, {}, update)
+                section, _ = chooser.choose({c["section"] for c in copies if not c["full"]}, update)
             copies.append({"job": job, "section": section, "slot": n + 1, "pid": launch(job),
                            "full": full_kind if n >= full_from else False, "weights_tag": weights_tag(args.name)})
             launched.append(copies[-1])
@@ -457,7 +444,7 @@ def main():
             section, how = old["section"], None
             if args.whole_game and not old.get("full"):
                 held = {c["section"] for c in copies + pending if not c.get("full") and c is not old}
-                section, how = choose_section(held, death_rate_now[0], update)
+                section, how = chooser.choose(held, update)
             new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": section,
                    "slot": old["slot"], "full": old.get("full", False), "weights_tag": weights_tag(args.name),
                    "refreshes": old["job"], "start_quota": old.get("quota")}
@@ -530,7 +517,6 @@ def main():
             for c in copies:
                 c["quota"] = int(quota[c["job"]])
                 c["steps"].set_wanted(c["quota"])
-        death_rate_now = [{}]
 
         def evaluate_due():
             """Keeps update N's checkpoint and starts its evaluation, unless the last is still running."""
@@ -690,11 +676,13 @@ def main():
                     t[1] += n
             death_rate = {k: {"deaths": d, "episodes": n, "rate": round(d / n, 4) if n else None}
                           for k, (d, n) in sorted(rolling.items())}
-            death_rate_now[0] = death_rate
             if args.whole_game:
                 for c in copies:
                     if not c.get("full"):
                         section_updates[c["section"]] = section_updates.get(c["section"], 0) + 1
+                chooser.practised(update - 1, {c["section"] for c in copies if not c.get("full")},
+                                  {int(k): (v.get("deaths", 0), v["episodes"]) for k, v in sections.items()
+                                   if k.isdigit()})
                 section_file.write_text(json.dumps({str(k): v for k, v in sorted(section_updates.items())}))
             row = {"update": update - 1, "time": time.strftime("%H:%M:%S"),
                    "collect_s": round(all_full - last, 3), "gather_s": round(gathered - all_full, 3),

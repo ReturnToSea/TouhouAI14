@@ -258,6 +258,33 @@ Causes of the 578 deaths in the 60 whole-game runs above (`eval-contact1`): 511 
 contact with an enemy or boss (31 at the Stage 3 boss), 24 boxed in. Of the 43, 9 had no warning and
 17 only 3-4 frames' warning.
 
+### Hard sections were going without practice; new rule for choosing them
+
+**Found** while asking why the Stage 6 boss's phases 5-8 cost 6 deaths per run: training had given
+that section no practice from about update 5,000 to 11,000. Half the picks went to the section with
+the fewest copy-updates, which skipped a hard section once it had had extra practice; the other half
+to the highest death rate over the last 250 updates, which a section nobody practises doesn't have.
+Stage 4's opening and second stretch and Stage 5's opening were being skipped the same way.
+
+**Test:** update 10,558 against 12,391, on `build-v11`, 60 episodes per section:
+
+| Section | Updates practised in between | Cleared before | After |
+|---|---|---|---|
+| Stage 6 boss, phases 5-8 | 1,003 | 0 | 32 |
+| Stage 4 opening | 0 | 22 | 7 |
+| Stage 4 second stretch | 0 | 36 | 29 |
+| Stage 5 opening | 0 | 56 | 58 |
+
+So hard sections are forgotten without practice; easier ones hold up. Practice isn't the whole
+answer: most of the deaths in phases 5-8 come in about 30 seconds of fast bullets, where 10 frames
+before the hit only 1-2 of the 18 moves were still safe for 30 frames.
+
+**New rule** (`tools/train/choose.py`): a section not practised for 600 updates goes first, the
+longest wait first; otherwise by chance in proportion to 0.02 + its last known death rate. Simulated
+on this run's records, no section waits past the limit. Resumed with it at update 12,655 (still
+`build-v11`, everything else unchanged). The first picks after the resume were by death rate only,
+because they're made before the update number is loaded; fixed for the next resume.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
