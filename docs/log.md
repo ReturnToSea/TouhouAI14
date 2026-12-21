@@ -246,6 +246,18 @@ the three copies). From then on every run matched. The new builds show the same 
 didn't cause it. Section episodes always repeat exactly. **Cause unknown.** Whole-game results should
 be compared as averages, not run by run.
 
+### Whole-game run 1 moved to `build-v11`
+
+Stopped at update 12,441 and resumed on `build-v11` with the same network and settings, for the
+better warnings. The first resume failed at once: a variable in `train.py` hid the `sections` module
+(a mistake from the evaluation change, not run until now). Fixed; training was stopped for about 8
+minutes and lost nothing. **Speed** (one copy each, with training on the same PC): enemy paths take
+at most 6 us more per decision; other differences, up to 11% slower in Stage 4, are unconfirmed.
+
+Causes of the 578 deaths in the 60 whole-game runs above (`eval-contact1`): 511 wrong choice, 43
+contact with an enemy or boss (31 at the Stage 3 boss), 24 boxed in. Of the 43, 9 had no warning and
+17 only 3-4 frames' warning.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

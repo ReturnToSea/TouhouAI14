@@ -35,7 +35,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
 from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
-import sections  # noqa: E402
+import sections as S  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, check, desktop, launch, setup_copy, stop  # noqa: E402
 
@@ -295,7 +295,7 @@ def main():
 
     # Whole-game section choice (docs/notes/plan.md, agreed 2026-12-21). Copy-updates per section
     # (updates a copy has trained it for), kept in sections.json so a resume carries on evenly.
-    TRAINABLE = [k for k in sections.SECTIONS if k not in sections.NOT_TRAINED]  # 24: 180 frames long
+    TRAINABLE = [k for k in S.SECTIONS if k not in S.NOT_TRAINED]  # 24: 180 frames long
     section_file = run.dir / "sections.json"
     try:
         section_updates = {int(k): v for k, v in json.loads(section_file.read_text()).items()}
