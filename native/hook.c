@@ -846,7 +846,8 @@ static void episode_tick(long game_frame, int decided, unsigned long action)
 // The episode loop, for training: see ai_train in shared.h.
 static unsigned int g_hook_random = 0;
 static int g_train_need_restore = 1;
-static int g_train_restarting = 0; // a game restart asked before a restore (whole-game episodes)
+static int g_train_restarting = 0; // a game restart asked, for a whole-game episode
+static long g_train_restart_from = 0; // the game frame it was asked at (the new game counts from 1)
 static long g_train_warmup = 0;
 static unsigned long g_train_warmup_keys = 0;
 static long g_train_section_start = 0;
@@ -1289,33 +1290,40 @@ static void train_frame(long game_frame, unsigned long *input)
         g_replay_seen = g_shared->ai_replay;
         start_replay();
     }
-    if (g_train_need_restore && section >= 0 && section < SECTION_COUNT) {
-        // A whole-game episode that left its starting stage: the game freed that stage's data
-        // (graphics, outside the snapshot's memory), and a snapshot restored straight away pointed at
-        // it (crashes at 0x47d8ae/0x47d8b1 and in d3d9, freezes; whole-run1, 2026-12-21). The game's
-        // own restart first loads Stage 1 again; the restore follows once it plays.
-        int stage_now = READ_INT(ADDR_STAGE);
-        if (!g_train_restarting && stage_now != SECTIONS[section].stage) {
+    if (g_train_need_restore && whole_game() && full_runs(section) && !g_replay_pending) {
+        // Whole-game episodes never restore a snapshot (2026-12-21): a restore followed later by
+        // the game unloading a stage crashed in its animation code (0x47d830, called from the new
+        // stage's set-up) or in d3d9, or froze. Each episode starts with the game's own restart to
+        // the Stage 1 start, as a player's restart does, then a new seed and a warm-up.
+        if (!g_train_restarting) {
             if (READ_INT(ADDR_GAME_MODE) == GAME_MODE_PLAYING) {
                 *(volatile LONG *)ADDR_NEXT_MODE = GAME_MODE_RESTART;
                 g_train_restarting = 1;
+                g_train_restart_from = game_frame;
                 g_shared->train_restarts++;
-                if (g_shared->train_restarts <= 20) {
-                    log_line("episode loop: back from stage %d, restarting the game before the restore", stage_now);
-                }
             }
             *input = 0;
             return;
         }
-        if (g_train_restarting) {
-            BYTE *p = READ_PTR(ADDR_PLAYER_PTR);
-            if (stage_now != SECTIONS[section].stage || READ_INT(ADDR_GAME_MODE) != GAME_MODE_PLAYING || !p ||
-                READ_INT(p + PLAYER_STATE) != 1) {
-                *input = 0;
-                return; // still loading
-            }
-            g_train_restarting = 0;
+        BYTE *p = READ_PTR(ADDR_PLAYER_PTR);
+        if (game_frame >= g_train_restart_from || READ_INT(ADDR_STAGE) != 1 ||
+            READ_INT(ADDR_GAME_MODE) != GAME_MODE_PLAYING || !p || READ_INT(p + PLAYER_STATE) != 1) {
+            *input = 0;
+            return; // the restart hasn't started the new game yet
         }
+        g_train_restarting = 0;
+        g_train_need_restore = 0;
+        int eval_start = g_shared->ai_eval != 0;
+        g_train_slot = -1;
+        g_train_seed = hook_random() & 0xFFFF;
+        *(volatile unsigned short *)ADDR_RNG_A = (unsigned short)(hook_random() & 0xFFFF);
+        *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
+        g_train_warmup_length = eval_start ? 0 : (long)(hook_random() % 61);
+        g_train_warmup = g_train_warmup_length;
+        g_train_section_start = game_frame;
+        g_train_restored_lives = READ_INT(ADDR_LIVES);
+        g_episode = 0;
+        g_ai_last_game_frame = game_frame;
     }
     if (g_train_need_restore) {
         if (!train_restore(section)) {

@@ -159,6 +159,19 @@ relaunches a copy instead of dropping it: 12 copies, rounds about 1.9 s. If cras
 the stronger fix is whole-game episodes that never restore a snapshot (a game restart and a new seed
 each time).
 
+**The restart-first fix wasn't enough in training:** 9 whole-game copy failures in the first 12
+minutes after the resume, all straight after the game restart began, nearly always on a copy's first
+or second return (in the test, the copies that survived their first return then made 200 more each).
+So a restore followed by a stage unload can crash even with the restart. **Second fix
+(`build-v8`):** whole-game episodes never restore a snapshot. Each starts with the game's own
+restart to the Stage 1 start, then two new random numbers and a 0-60-frame random warm-up (none in
+evaluation), as normal play's restart does; section copies keep their snapshots (a section never
+unloads a stage). **Test:** 6 copies, whole-game training episodes with the current network, 15
+minutes alongside training: 1,063 restarts, no crash, all copies alive; 178 of 178 episodes in one
+copy had different seeds. The `build-v7` whole-game copies were meanwhile dropped again at 10:52 (10
+replacements in an hour). **Resumed** on `build-v8` at 11:11 AM from update 9,988: 12 copies, rounds
+about 1.9 s.
+
 **Sleep:** the PC slept at 9:30 AM (5 hours idle) and woke at 9:47; 8 copies crashed around it and
 were relaunched. The sleep setting is left as it is, by choice.
 

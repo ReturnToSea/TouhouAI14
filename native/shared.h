@@ -205,7 +205,7 @@ typedef struct {
     volatile unsigned long audit_seed;
     volatile unsigned long audit_frames;  // game frames audited so far, set by the hook
     volatile unsigned long audit_reports; // times <log>.audit has been written, set by the hook
-    // Version 26 (2026-12-21): game restarts before a restore, when a whole-game episode left Stage 1.
+    // Version 26 (2026-12-21): game restarts that start whole-game episodes (they never restore a snapshot).
     volatile unsigned long train_restarts;
 } SharedBlock;
 
