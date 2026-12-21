@@ -102,6 +102,10 @@ void observe_audit_laser(unsigned char *laser, int count, const int *updates, Ob
 // no contact test now; kind: 0 circle, 1 rotated box (approximated by a circle), 2 its own test.
 int observe_audit_body(unsigned char *enemy, int h, float *x, float *y, float *r, int *kind);
 unsigned long observe_laser_frozen(void);
+// Curved lasers carried on: hits, misses, not carried, checks, differences, timing ticks (5 parts),
+// curved lasers seen, updates worked out (native/observe.c, curve_prediction).
+#define OBS_LASER_STATS 12
+void observe_laser_stats(double *out);
 
 // For the audit: the player's predicted hitbox radius in the next updates (OBS_LOOKAHEAD_FRAMES + 1
 // floats, 0 = now), and the one the game uses now.

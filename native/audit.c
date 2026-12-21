@@ -593,7 +593,7 @@ static void clear_slot(Slot *s)
 // 1: inputs with look-ahead; 2: without look-ahead; 3: no decisions.
 static struct {
     unsigned long frames, decisions;
-    double wall, ai_us, ai_max, parts[OBS_TIMING_PARTS];
+    double wall, ai_us, ai_max, parts[OBS_TIMING_PARTS], laser[OBS_LASER_STATS];
 } g_speed_stage[8];
 static LARGE_INTEGER g_speed_qpf, g_speed_last;
 static void write_speed_report(void);
@@ -1792,12 +1792,16 @@ unsigned long audit_frame(long stage, long frame, unsigned long input)
                 }
                 if (g_speed_ai == 1) {
                     double before[OBS_TIMING_PARTS], after[OBS_TIMING_PARTS];
+                    double lbefore[OBS_LASER_STATS], lafter[OBS_LASER_STATS];
+                    observe_laser_stats(lbefore);
                     observe_timing(before);
                     QueryPerformanceCounter(&now);
                     ai_step(0, frame, 0, POLICY_SAMPLE);
                     QueryPerformanceCounter(&t1);
                     observe_timing(after);
                     for (int k = 0; k < OBS_TIMING_PARTS; k++) g_speed_stage[si].parts[k] += after[k] - before[k];
+                    observe_laser_stats(lafter);
+                    for (int k = 0; k < OBS_LASER_STATS; k++) g_speed_stage[si].laser[k] += lafter[k] - lbefore[k];
                     double us = (double)(t1.QuadPart - now.QuadPart) * 1e6 / (double)g_speed_qpf.QuadPart;
                     g_speed_stage[si].ai_us += us;
                     if (us > g_speed_stage[si].ai_max) g_speed_stage[si].ai_max = us;
@@ -1882,11 +1886,13 @@ static void write_speed_report(void)
     for (int s = 0; s < 8; s++) {
         if (!g_speed_stage[s].frames) continue;
         fprintf(f, "%s{\"stage\": %d, \"frames\": %lu, \"wall\": %.6f, \"decisions\": %lu, \"ai_us\": %.3f, "
-                   "\"ai_max\": %.3f, \"parts\": [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]}",
+                   "\"ai_max\": %.3f, \"parts\": [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f], \"laser\": [",
                 first ? "" : ", ", s, g_speed_stage[s].frames, g_speed_stage[s].wall, g_speed_stage[s].decisions,
                 g_speed_stage[s].ai_us, g_speed_stage[s].ai_max, g_speed_stage[s].parts[0], g_speed_stage[s].parts[1],
                 g_speed_stage[s].parts[2], g_speed_stage[s].parts[3], g_speed_stage[s].parts[4],
                 g_speed_stage[s].parts[5]);
+        for (int k = 0; k < OBS_LASER_STATS; k++) fprintf(f, "%s%.0f", k ? ", " : "", g_speed_stage[s].laser[k]);
+        fprintf(f, "]}");
         first = 0;
     }
     fprintf(f, "]}\n");

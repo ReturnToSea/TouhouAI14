@@ -93,7 +93,9 @@ def main():
                 avg.append((sum(v[0] for v in vals) / len(vals), sum(v[1] for v in vals) / len(vals)) if vals else None)
             lines.append(f"| **{run}: average of the last {len(last)}** | | | | | " +
                          " | ".join(cell(m) for m in avg) + " |")
-    whole = [(k, r) for k, r in ordered if r["whole"]]
+    # Only evaluations of every section (not short trials of a few).
+    whole = [(k, r) for k, r in ordered
+             if r["whole"] and len({x["section"] for x in r["results"] if not x.get("full")}) >= len(S.SECTIONS) - 1]
     if whole:
         lines += whole_tables(whole)
     text = "\n".join(lines) + "\n"

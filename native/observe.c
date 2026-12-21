@@ -1966,6 +1966,185 @@ static __forceinline int laser_rect_hit_sc(const LaserRect *r, float s, float c,
 
 static BYTE *g_laser_ptrs[256];
 
+// --- Curved lasers' predictions carried on (2026-12-21), as bullet paths are. Each curved laser's
+// copied state after every update of its last prediction is kept, with the rectangles of each frame
+// (and the sin, cos and reach the test uses). At the next look-ahead, 1 or 2 frames later, if the
+// laser as read now is, in everything its copy uses, byte for byte the copy's state after that many
+// updates, and the memory the copy reads from the game while updating is unchanged (its timed path
+// pieces, +0x5c0..+0x5d7, +0x598 and the fixed vector at 0x4f7afc), the prediction is carried on: the
+// copy depends on nothing else, so it's the same as working it out again. Only the frames beyond the
+// kept ones are worked out. Build with /DLASER_CACHE=0 to turn it off, /DLASER_CACHE_CHECK to also
+// work every frame out afresh and count any difference (speed report), /DLASER_TIMING to time parts.
+#ifndef LASER_CACHE
+#define LASER_CACHE 1
+#endif
+#define LC_N 64                          // entries, by laser address
+#define LC_RING (OBS_LOOKAHEAD_FRAMES + 1) // update t of the prediction at [(base + t) % LC_RING]
+#define LC_PIECES 32                     // a laser with more path pieces isn't carried on
+#define LC_PIECE 0x3C                    // a path piece's size (0x43a0d0 allocates 0x3c)
+#define LC_GONE_UNKNOWN 0x7FFF
+typedef struct {
+    int n;
+    LaserRect r[LASER_MAX_RECTS];
+    float s[LASER_MAX_RECTS], c[LASER_MAX_RECTS], reach2[LASER_MAX_RECTS];
+} LaserFrame;
+typedef struct {
+    BYTE *ptr;
+    long frame;  // the game frame of update 0
+    int valid, base;
+    int done;    // updates worked out (1..done)
+    int gone_t;  // the update in which the game removes it, or LC_GONE_UNKNOWN
+    int pieces;
+    BYTE piece[LC_PIECES * LC_PIECE];
+    BYTE extra[0x18];  // +0x5c0..+0x5d7
+    BYTE origin[12];   // 0x4f7afc
+    long effects;      // +0x598
+    LaserSim snap[LC_RING];  // the copy's state after each update (0: as read)
+    LaserFrame fr[LC_RING];  // the rectangles after each update (1..done)
+} LaserCache;
+static LaserCache *g_lcache;
+static int g_lcache_failed;
+// hits, misses, not carried (too many pieces), checks, differences, then (LASER_TIMING) ticks of:
+// reading and comparing, updates, rectangles, tests, the whole laser part; curved lasers seen,
+// updates worked out.
+static double g_lstats[OBS_LASER_STATS];
+#ifdef LASER_TIMING
+#include <intrin.h>
+#define LT_DECL unsigned __int64 lt0 = __rdtsc(), lt_all = lt0, lt1
+#define LT_LAP(k) (lt1 = __rdtsc(), g_lstats[k] += (double)(lt1 - lt0), lt0 = lt1)
+#define LT_ALL(k) (g_lstats[k] += (double)(__rdtsc() - lt_all))
+#else
+#define LT_DECL
+#define LT_LAP(k) ((void)0)
+#define LT_ALL(k) ((void)0)
+#endif
+
+void observe_laser_stats(double *out)
+{
+    for (int i = 0; i < OBS_LASER_STATS; i++) out[i] = g_lstats[i];
+}
+
+// The rectangles after an update, and the test's sin, cos and reach for each (one copy of this code
+// serves both the carried-on and the fresh predictions).
+static __declspec(noinline) void laser_frame(const LaserSim *L, LaserFrame *f, float bw, float bh)
+{
+    int n = laser_rects(L, f->r, LASER_MAX_RECTS);
+    for (int k = 0; k < n; k++) {
+        float na = -f->r[k].angle;
+        f->s[k] = (float)sin((double)na);
+        f->c[k] = (float)cos((double)na);
+        float reach = f->r[k].len + f->r[k].w * 0.5f + bw + bh + 2.0f;
+        f->reach2[k] = reach * reach;
+    }
+    f->n = n;
+}
+
+// Tests one frame's rectangles against every move still clear at update t.
+static __declspec(noinline) void laser_test(const LaserFrame *f, int t, int *first, float px, float py,
+                                            float (*path_x)[OBS_LOOKAHEAD_FRAMES + 1],
+                                            float (*path_y)[OBS_LOOKAHEAD_FRAMES + 1], float bw, float bh)
+{
+    for (int a = 0; a < 18; a++) {
+        if (t >= first[a]) continue;
+        float ax = px + path_x[a][t], ay = py + path_y[a][t];
+        for (int k = 0; k < f->n; k++) {
+            if (laser_rect_hit_sc(&f->r[k], f->s[k], f->c[k], f->reach2[k], ax, ay, bw, bh)) {
+                first[a] = t;
+                break;
+            }
+        }
+    }
+}
+
+// Everything of a curved laser's copied state that its updates and rectangles use.
+static int curve_same(const LaserSim *a, const LaserSim *b)
+{
+    return a->ptr == b->ptr && a->kind == b->kind && a->gone == b->gone && a->frozen == b->frozen &&
+           memcmp(&a->grace, &b->grace, 4) == 0 && a->grace_i == b->grace_i && memcmp(&a->w, &b->w, 4) == 0 &&
+           a->count == b->count && memcmp(&a->time, &b->time, 4) == 0 &&
+           memcmp(a->nodes, b->nodes, (size_t)a->count * 0x20) == 0;
+}
+
+// The game memory the copy reads while updating: saved (save = 1) or compared with what was saved.
+static int curve_memory(LaserCache *c, BYTE *laser, int save)
+{
+    BYTE *piece = laser + 0x14B4; // the first piece is part of the laser; the rest follow from +0
+    int n = 0;
+    while (piece) {
+        if (n >= LC_PIECES) return 0;
+        if (save) memcpy(c->piece + n * LC_PIECE, piece, LC_PIECE);
+        else if (memcmp(c->piece + n * LC_PIECE, piece, LC_PIECE) != 0) return 0;
+        n++;
+        piece = READ_PTR(piece);
+    }
+    if (save) {
+        c->pieces = n;
+        memcpy(c->extra, laser + 0x5C0, sizeof(c->extra));
+        memcpy(c->origin, (const void *)0x4F7AFC, sizeof(c->origin));
+        c->effects = READ_INT(laser + 0x598);
+        return 1;
+    }
+    return n == c->pieces && memcmp(c->extra, laser + 0x5C0, sizeof(c->extra)) == 0 &&
+           memcmp(c->origin, (const void *)0x4F7AFC, sizeof(c->origin)) == 0 && c->effects == READ_INT(laser + 0x598);
+}
+
+// A curved laser's prediction for updates 1..need (fewer if it's removed first), carried on where it
+// can be. sim is the laser as read now (laser_init). NULL: work it out afresh as before.
+static LaserCache *curve_prediction(const LaserSim *sim, int need, float bw, float bh)
+{
+    if (!g_lcache && !g_lcache_failed) {
+        g_lcache = (LaserCache *)VirtualAlloc(NULL, sizeof(LaserCache) * LC_N, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        g_lcache_failed = g_lcache == NULL;
+    }
+    if (!g_lcache) return NULL;
+    LaserCache *c = &g_lcache[((size_t)sim->ptr >> 4) % LC_N];
+    long now = game_frame();
+    int carried = 0;
+    if (c->valid && c->ptr == sim->ptr) {
+        long d = now - c->frame;
+        if (d >= 1 && d <= 2 && d <= c->done && d < c->gone_t &&
+            curve_same(sim, &c->snap[(c->base + d) % LC_RING]) && curve_memory(c, sim->ptr, 0)) {
+            c->base = (c->base + (int)d) % LC_RING;
+            c->done -= (int)d;
+            if (c->gone_t != LC_GONE_UNKNOWN) c->gone_t -= (int)d;
+            carried = 1;
+            g_lstats[0]++;
+        }
+    }
+    if (!carried) {
+        g_lstats[1]++;
+        c->valid = 0;
+        if (!curve_memory(c, sim->ptr, 1)) {
+            g_lstats[2]++;
+            return NULL;
+        }
+        c->ptr = sim->ptr;
+        c->base = 0;
+        c->done = 0;
+        c->gone_t = LC_GONE_UNKNOWN;
+        memcpy(&c->snap[0], sim, sizeof(LaserSim));
+        c->valid = 1;
+    }
+    c->frame = now;
+    if (c->done < need && c->gone_t == LC_GONE_UNKNOWN) {
+        static LaserSim w;
+        memcpy(&w, &c->snap[(c->base + c->done) % LC_RING], sizeof(LaserSim));
+        for (int t = c->done + 1; t <= need; t++) {
+            laser_step(&w);
+            g_lstats[11]++;
+            if (w.gone) {
+                c->gone_t = t;
+                break;
+            }
+            int r = (c->base + t) % LC_RING;
+            laser_frame(&w, &c->fr[r], bw, bh);
+            memcpy(&c->snap[r], &w, sizeof(LaserSim));
+            c->done = t;
+        }
+    }
+    return c;
+}
+
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
                             const Segment *lasers, int laser_count, float px, float py, float player_radius,
                             int slow_from)
@@ -2054,36 +2233,57 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     float bw = player ? READ_FLOAT(player + 0x648) : 2.0f, bh = player ? READ_FLOAT(player + 0x64C) : 2.0f;
     static LaserSim sim;
-    static LaserRect rects[LASER_MAX_RECTS];
-    static float rect_s[LASER_MAX_RECTS], rect_c[LASER_MAX_RECTS], rect_reach2[LASER_MAX_RECTS];
+    static LaserFrame frame;
+    LT_DECL;
     for (int l = 0; l < laser_count; l++) {
         int latest = 0;
         for (int a = 0; a < 18; a++) if (first[a] > latest) latest = first[a];
         if (latest <= 1) break;
+        int need = latest - 1 < H ? latest - 1 : H;
         laser_init(&sim, g_laser_ptrs[l]);
-        for (int t = 1; t < latest && t <= H; t++) {
+        LaserCache *c = (LASER_CACHE && sim.kind == 2) ? curve_prediction(&sim, need, bw, bh) : NULL;
+        if (sim.kind == 2) g_lstats[10]++;
+        LT_LAP(5);
+        if (c) {
+#ifdef LASER_CACHE_CHECK
+            // The same prediction worked out afresh: every frame's rectangles, sin, cos and reach.
+            static LaserSim fresh;
+            static LaserFrame ff;
+            memcpy(&fresh, &sim, sizeof(LaserSim));
+            for (int t = 1; t <= need; t++) {
+                laser_step(&fresh);
+                int gone_here = fresh.gone != 0, gone_kept = t >= c->gone_t;
+                g_lstats[3]++;
+                if (gone_here != gone_kept) {
+                    g_lstats[4]++;
+                    break;
+                }
+                if (gone_here) break;
+                laser_frame(&fresh, &ff, bw, bh);
+                const LaserFrame *k = &c->fr[(c->base + t) % LC_RING];
+                if (ff.n != k->n || memcmp(ff.r, k->r, sizeof(LaserRect) * ff.n) ||
+                    memcmp(ff.s, k->s, 4 * ff.n) || memcmp(ff.c, k->c, 4 * ff.n) ||
+                    memcmp(ff.reach2, k->reach2, 4 * ff.n) || !curve_same(&fresh, &c->snap[(c->base + t) % LC_RING]))
+                    g_lstats[4]++;
+            }
+#endif
+            for (int t = 1; t <= need && t < c->gone_t; t++) {
+                laser_test(&c->fr[(c->base + t) % LC_RING], t, first, px, py, path_x, path_y, bw, bh);
+            }
+            LT_LAP(8);
+            continue;
+        }
+        for (int t = 1; t <= need; t++) {
             laser_step(&sim);
             if (sim.gone) break;
-            int n = laser_rects(&sim, rects, LASER_MAX_RECTS);
-            for (int k = 0; k < n; k++) {
-                float na = -rects[k].angle;
-                rect_s[k] = (float)sin((double)na);
-                rect_c[k] = (float)cos((double)na);
-                float reach = rects[k].len + rects[k].w * 0.5f + bw + bh + 2.0f;
-                rect_reach2[k] = reach * reach;
-            }
-            for (int a = 0; a < 18; a++) {
-                if (t >= first[a]) continue;
-                float ax = px + path_x[a][t], ay = py + path_y[a][t];
-                for (int k = 0; k < n; k++) {
-                    if (laser_rect_hit_sc(&rects[k], rect_s[k], rect_c[k], rect_reach2[k], ax, ay, bw, bh)) {
-                        first[a] = t;
-                        break;
-                    }
-                }
-            }
+            LT_LAP(6);
+            laser_frame(&sim, &frame, bw, bh);
+            LT_LAP(7);
+            laser_test(&frame, t, first, px, py, path_x, path_y, bw, bh);
+            LT_LAP(8);
         }
     }
+    LT_ALL(9);
     for (int a = 0; a < 18; a++) {
         out[a] = first[a] > H ? 1.0f : (float)first[a] / H;
     }

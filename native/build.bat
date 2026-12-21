@@ -17,6 +17,8 @@ if not "%~1"=="" set OUT=%~1
 if not exist %OUT% mkdir %OUT%
 
 set FLAGS=/nologo /W4 /O2 /MT /Fo%OUT%\ /Fd%OUT%\
+rem Extra compiler options for test builds, e.g. set HOOK_DEFINES=-DLASER_TIMING -DLASER_CACHE=0
+if defined HOOK_DEFINES set FLAGS=%FLAGS% %HOOK_DEFINES%
 
 cl %FLAGS% launch.c /Fe%OUT%\launch.exe /link kernel32.lib
 if errorlevel 1 exit /b 1

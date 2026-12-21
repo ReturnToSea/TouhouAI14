@@ -383,9 +383,14 @@ def main():
                                ("full" if c.get("full") else str(c["section"]))
                 try:
                     c["pid"] = launch(c["job"])
-                except Exception as e:  # noqa: BLE001 - recorded
-                    errors.append(f"seed {c['seed']} section {c['section']}: launch failed: {e!r}")
-                    continue
+                except Exception:  # noqa: BLE001 - once in 84 under load (2026-12-21): try once more
+                    time.sleep(5)
+                    c["job"] += "-again"
+                    try:
+                        c["pid"] = launch(c["job"])
+                    except Exception as e:  # noqa: BLE001 - recorded
+                        errors.append(f"seed {c['seed']} section {c['section']}: launch failed: {e!r}")
+                        continue
                 with lock:
                     launched.append(c)
                 play_copy(c, args, tag, results, errors)
