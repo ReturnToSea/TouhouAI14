@@ -199,9 +199,11 @@ were dropped: at 98% there's no room left to see a difference. Order:
   - [x] d. Rewards and episode ends in every section; full-game episodes across stage changes (2026-12-21)
   - [x] e. train.py: section choice (even for 1,000 updates, then half even and half by death rate,
     switching every 150 updates), per-section death rates for about 27 sections
-  - [ ] f. Evaluation for every section and full-game runs; evals.py and deaths.py reports for all stages (can follow once the run is going: checkpoints are kept)
+  - [x] f. Evaluation for every section and full-game runs; evals.py and deaths.py reports for all stages (2026-12-21)
   - [x] g. Checks: trace, full speed against normal speed (60,000 frames, to Stage 3), short trials (2026-12-21); also per-copy step quotas, since rounds waited on Stage 4
-  - [ ] Next speed-up: curved lasers carried on from the last decision (as bullet paths are), checked by the whole-game audit
+  - [x] Curved lasers carried on from the last decision (2026-12-21: exact, Stage 4 44% faster)
+  - [x] Deaths with no warning: a removed bullet's last test, and enemies that turn solid (2026-12-21, `build-v11`)
+  - [ ] Stage 6 boss phases 5-8: about 6 deaths per whole-game run, find out why
 - [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
   the flags, to find setup problems and see where and why each stage dies before full-game training
 - [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value

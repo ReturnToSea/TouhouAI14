@@ -455,6 +455,26 @@ given and read the game speed), and gives each body a full path instead of a str
 and isn't copied): for example 3,382 of 98,327 off at 8 frames in Stage 1's first section, and most
 of the Stage 4 boss's second spell, whose familiars change course often.
 
+## When an enemy can be touched (2026-12-21)
+
+**Read** from the code, and **checked** by the audit on every frame of the whole game (0 wrong):
+
+- Each update the game moves the enemy, runs its script, then tests contact, so a change in update t
+  counts from update t.
+- No contact while the flags (`+0x5244`) have `0x22` or `0x4000000`, or the countdown at `+0x51f4` is
+  above 0. The countdown drops after the test.
+- The script runner is at `+0x52dc`, with its list of threads at `+0x11d0`. A thread has its clock at
+  `+0` (float), the next instruction at `+4` and its difficulty bits at `+0x101c`.
+- An instruction has its time at `+0`, opcode at `+4`, size at `+6`, a bit per variable argument at
+  `+8`, difficulty bits at `+0xa` and arguments from `+0x10`. It runs once the clock reaches its time;
+  then the clock goes up by the game speed.
+- Followed: 23 (wait: takes its argument off the clock), 12 (jump), 502 (set flags), 503 (clear
+  flags), 541 (start the countdown). A thread is followed no further than a call, a conditional jump
+  or a value held in a variable; the state it had there is kept.
+
+A script can still change where an enemy goes, which isn't followed. The audit's "Whether enemies can
+be touched" part reports this check.
+
 ## Speed of the exact look-ahead (2026-12-19)
 
 **How it's measured:** `audit.py run --speed ai|nolook|noai` plays the same wandering, invincible

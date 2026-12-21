@@ -206,6 +206,7 @@ def report(args):
     gone_examples = []
     timing_examples = []
     laser_examples = []
+    contact_examples = []
     sequences = {}
     tol = 0.01
     totals = collections.Counter()
@@ -246,7 +247,7 @@ def report(args):
                                         "paths": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "move": [[0, 0, 0.0, 0.0] for _ in range(30)],
                                         "radius": [0, 0, 0.0, 0], "timing": [0, 0, 0], "tested": [0, 0], "test_place": [0, 0, 0.0], "hit_kept": 0, "player_radius_pred": [0, 0, 0.0], "laser_pred": [0] * 8 + [0.0],
-                                        "enemy_pred": [0] * 6 + [0.0] * 3 + [0] * 6,
+                                        "enemy_pred": [0] * 6 + [0.0] * 3 + [0] * 6, "contact": [0] * 17,
                                         "gone": [0] * 7, "cleared": [0, 0], "gone_kinds": [0] * 10, "skips": [0, 0],
                                         "steps": set(), "factor": [9e9, -9e9, 0], "push": 0})
             m["copies"] += 1
@@ -264,6 +265,8 @@ def report(args):
             for k in range(8):
                 m["laser_pred"][k] += lp[k]
             m["laser_pred"][8] = max(m["laser_pred"][8], lp[8] or 0.0)
+            for k, v in enumerate(a.get("contact", [])):
+                m["contact"][k] += v
             ep = a.get("enemy_pred")
             if ep:
                 for k in list(range(6)) + list(range(9, 15)):
@@ -318,7 +321,8 @@ def report(args):
             if horizon == 30 and w[0] > tol:
                 worst.append((w[0], key[0], hex(mask), w))
         for name, examples in (("hit_examples", hit_examples), ("gone_examples", gone_examples),
-                               ("timing_examples", timing_examples), ("laser_examples", laser_examples)):
+                               ("timing_examples", timing_examples), ("laser_examples", laser_examples),
+                               ("contact_examples", contact_examples)):
             for e in data.get(name, []):
                 if keys[e["attack"]] is None:
                     continue
@@ -375,6 +379,12 @@ def report(args):
             problem(f"enemy bodies: {name}: {hs}; {ep[11]} radius changed; {ep[12]} enemy frames with a rotated box "
                     f"(look-ahead: circle), {ep[13]} with their own contact test ({ep[9]} gone, {ep[10]} lost contact, "
                     f"{ep[14]} across a hit or attack change, left out)")
+        ct = m["contact"]
+        if any(ct[5 * i + k] for i in range(3) for k in (1, 2)) or ct[16] < ct[15]:
+            problem(f"enemy contact: {name}: " + ", ".join(
+                f"{h} frames: of {ct[5 * i]}, {ct[5 * i + 1]} touchable when predicted not, {ct[5 * i + 2]} the other way"
+                for i, h in enumerate((1, 8, 30))) + f"; {ct[16]} of {ct[15]} times one became touchable were known "
+                f"from up to 30 frames before")
         n, over, mx = m["player_radius_pred"]
         if over:
             problem(f"player radius: {name}: of {n} predictions, {over} off by more than {tol:g}, max {mx:.3f}")
@@ -470,6 +480,17 @@ def report(args):
             f"{hex(e['effects'])} flags {hex(e['flags'])} at ({e['x']:.1f}, {e['y']:.1f}); player state "
             f"{e['player_state']}, dialogue {e['dialogue']}; the game's tests from {e.get('sites', '?')} "
             f"(1 spawning, 2 flying, 4 other), state then {e.get('test_state', '?')}, age now {e.get('age', '?')}")
+    total = [sum(m["contact"][k] for m in merged.values()) for k in range(17)]
+    out("\n== Whether enemies can be touched ==")
+    for i, h in enumerate((1, 8, 30)):
+        n, missed, false, old_missed, old_false = total[5 * i:5 * i + 5]
+        out(f"  {h} frames ahead: {n} checks; touchable when predicted not: {missed} (taken to stay as now: {old_missed}); "
+            f"predicted touchable when not: {false} (as now: {old_false})")
+    out(f"  became touchable {total[15]} times, {total[16]} with every earlier prediction (up to 30 frames) right; "
+        f"{len(contact_examples)} others recorded")
+    for e in contact_examples[:40]:
+        out(f"  {e['label']} frame {e['frame']}: not predicted {e['h']} frames before, flags now {hex(e['flags'])}, "
+            f"countdown {e['left']}")
     out(f"\n== Laser predictions 1 frame ahead that were wrong ({len(laser_examples)} recorded) ==")
     out("  fields: effects, manager flags, state, grace, nodes, x, y, angle, length, width, max length, speed, "
         "travel, cut, time; rectangle: x, y, length, angle, width")

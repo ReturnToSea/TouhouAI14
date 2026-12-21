@@ -195,6 +195,11 @@ typedef struct {
     unsigned long enemy_n[3], enemy_over[3], enemy_gone, enemy_contact_off, enemy_radius_wrong, enemy_box,
         enemy_custom, enemy_skipped;
     float enemy_max[3];
+    // Whether each enemy can be touched, 1, 8 and 30 frames ahead: checks; said no but it could (a death
+    // with no warning); said yes but it couldn't; and the same two if it's taken to stay as it is now.
+    // Then the times one became touchable, and those of them every earlier prediction had right.
+    unsigned long contact_n[3], contact_missed[3], contact_false[3], contact_old_missed[3], contact_old_false[3];
+    unsigned long contact_on, contact_on_known;
     float pradius_max;                      // hits by bullets that stay (+0x24): predictions dropped
     float test_place_max;
     // Removal: bullets that disappeared (by what they became), of them after a hit on the player;
@@ -1569,6 +1574,86 @@ typedef struct {
 } EnemyPending;
 static EnemyPending *g_epend;
 static unsigned long g_epend_next = 0, g_epend_full = 0;
+// Whether each enemy can be touched: every frame's predictions for the next 30, against the game.
+#define CONTACT_ENEMIES 1024
+#define MAX_CONTACT_EXAMPLES 200
+typedef struct {
+    BYTE *e;
+    long first, last;       // frames it was seen, without a gap
+    unsigned long pred[31]; // by frame % 31: the prediction made then, bit h = after h updates
+} ContactSeen;
+typedef struct {
+    long stage, frame;
+    int attack, h, predicted, before;
+    unsigned long flags;
+    long left;
+} ContactExample;
+static ContactSeen *g_cseen;
+static ContactExample g_contact_examples[MAX_CONTACT_EXAMPLES];
+static int g_contact_example_count = 0;
+static void check_contact(BYTE **list, int n, long stage, long frame)
+{
+    static const int HS[3] = {1, 8, 30};
+    static long attack_since = 0;
+    static int last_attack = -1;
+    if (!g_cseen && !(g_cseen = (ContactSeen *)calloc(CONTACT_ENEMIES, sizeof(ContactSeen)))) return;
+    if (g_attack != last_attack) {
+        last_attack = g_attack;
+        attack_since = frame;
+    }
+    if (g_attack < 0) return;
+    Attack *a = &g_attacks[g_attack];
+    for (int k = 0; k < n; k++) {
+        ContactSeen *s = NULL, *spare = NULL;
+        for (int i = 0; i < CONTACT_ENEMIES && !s; i++) {
+            if (g_cseen[i].e == list[k]) s = &g_cseen[i];
+            else if (!spare && (!g_cseen[i].e || g_cseen[i].last < frame - 1)) spare = &g_cseen[i];
+        }
+        if (!s && !(s = spare)) continue;
+        if (s->e != list[k] || s->last != frame - 1) {
+            s->e = list[k];
+            s->first = frame;
+        }
+        s->last = frame;
+        unsigned long pred = observe_audit_contact(list[k]);
+        int now = pred & 1;
+        // Left out: predictions made before this attack (its end changes scripts) or before the enemy.
+        long from = s->first > attack_since ? s->first : attack_since;
+        for (int i = 0; i < 3; i++) {
+            if (frame - HS[i] < from) continue;
+            unsigned long p = s->pred[(frame - HS[i]) % 31];
+            int said = (p >> HS[i]) & 1, then = p & 1;
+            a->contact_n[i]++;
+            if (now && !said) a->contact_missed[i]++;
+            if (!now && said) a->contact_false[i]++;
+            if (now && !then) a->contact_old_missed[i]++;
+            if (!now && then) a->contact_old_false[i]++;
+        }
+        if (now && frame > from && !(s->pred[(frame - 1) % 31] & 1)) {
+            int right = 1;
+            for (int h = 1; h <= 30 && frame - h >= from; h++) {
+                unsigned long p = s->pred[(frame - h) % 31];
+                if ((p >> h) & 1) continue;
+                if (right && g_contact_example_count < MAX_CONTACT_EXAMPLES) {
+                    ContactExample *x = &g_contact_examples[g_contact_example_count++];
+                    x->stage = stage;
+                    x->frame = frame;
+                    x->attack = g_attack;
+                    x->h = h;
+                    x->predicted = (p >> h) & 1;
+                    x->before = p & 1;
+                    x->flags = (unsigned long)READ_INT(list[k] + 0x5244);
+                    x->left = READ_INT(list[k] + 0x51F4);
+                }
+                right = 0;
+            }
+            a->contact_on++;
+            a->contact_on_known += right;
+        }
+        s->pred[frame % 31] = pred;
+    }
+}
+
 static void check_enemies(long stage, long frame)
 {
     static const int HS[3] = {1, 8, 30};
@@ -1590,6 +1675,7 @@ static void check_enemies(long stage, long frame)
         if (e) list[n++] = e;
         node = READ_PTR(node + 4);
     }
+    check_contact(list, n, stage, frame);
     for (int i = 0; i < ENEMY_PENDING; i++) {
         EnemyPending *p = &g_epend[i];
         if (!p->e || p->target > frame) continue;
@@ -1975,6 +2061,10 @@ static void write_report(void)
                 a->gone_unpredicted, a->alive_checks, a->alive_unpredicted, a->max_gone_in_frame, a->cleared,
                 a->cleared_checks);
         for (int k = 0; k < GONE_KINDS; k++) fprintf(f, "%s%lu", k ? ", " : "", a->gone_kind[k]);
+        fprintf(f, "], \"contact\": [");
+        for (int k = 0; k < 3; k++) fprintf(f, "%lu, %lu, %lu, %lu, %lu, ", a->contact_n[k], a->contact_missed[k],
+                                            a->contact_false[k], a->contact_old_missed[k], a->contact_old_false[k]);
+        fprintf(f, "%lu, %lu", a->contact_on, a->contact_on_known);
         fprintf(f, "], \"skips\": [%lu, %lu], \"steps\": [", a->skip_attack, a->skip_action);
         for (int k = 0; k < 4; k++) fprintf(f, "%s[%ld, %ld]", k ? ", " : "", a->steps_min[k], a->steps_max[k]);
         fprintf(f, "], \"speed_factor\": [%g, %g, %lu], \"push_frames\": %lu, ", fin(a->factor_min),
@@ -2043,6 +2133,14 @@ static void write_report(void)
                 e->stage, e->frame, e->attack, e->back, e->predicted, e->actual, e->timer, e->state, e->effects, e->flags,
                 fin(e->x), fin(e->y), e->player_state, e->dialogue, e->sites, e->test_state, e->age,
                 i + 1 < g_timing_example_count ? "," : "");
+    }
+    fprintf(f, "],\n\"contact_examples\": [\n");
+    for (int i = 0; i < g_contact_example_count; i++) {
+        const ContactExample *e = &g_contact_examples[i];
+        fprintf(f, "{\"stage\": %ld, \"frame\": %ld, \"attack\": %d, \"h\": %d, \"before\": %d, \"flags\": %lu, "
+                   "\"left\": %ld}%s\n",
+                e->stage, e->frame, e->attack, e->h, e->before, e->flags, e->left,
+                i + 1 < g_contact_example_count ? "," : "");
     }
     fprintf(f, "],\n\"laser_examples\": [\n");
     for (int i = 0; i < g_laser_example_count; i++) {

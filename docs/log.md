@@ -175,6 +175,77 @@ about 1.9 s.
 **Sleep:** the PC slept at 9:30 AM (5 hours idle) and woke at 9:47; 8 copies crashed around it and
 were relaunched. The sleep setting is left as it is, by choice.
 
+### Curved lasers carried on between decisions
+
+Stage 4's decisions were slow because every curved laser's future was worked out afresh each time.
+Now each laser's copied states and rectangles are kept, and carried on at the next decision if the
+laser read now is byte for byte the state predicted for it and the game memory the copy reads is
+unchanged. **Checked** over the whole game in 2 copies: 4.2 million frame checks, 0 differences.
+Stage 4: decision 2,319 to 1,462 us, frames per second per copy 671 to 966 (+44%). The same
+evaluation on the old and new builds gave 1,620 of 1,620 identical section episodes.
+
+### Whole-game evaluation
+
+`evaluate.py --sections all --whole-game` plays every trained section and whole games, and counts
+deaths by stage and section. Whole-game run 1 so far (greedy, 3 seeds; section clear rates averaged
+by stage, then deaths per whole-game run):
+
+| Update | S1 | S2 | S3 | S4 | S5 | S6 | Deaths per run |
+|---|---|---|---|---|---|---|---|
+| 2,242 | 100 | 82 | 58 | 78 | 87 | 78 | 10.37 |
+| 5,123 | 98 | 92 | 67 | 71 | 92 | 66 | 7.98 |
+| 8,311 | 100 | 82 | 64 | 57 | 83 | 69 | 12.03 |
+| 10,558 | 99 | 83 | 88 | 61 | 91 | 66 | 12.52 |
+
+At 10,558 the Stage 6 boss's phases 5-8 alone cost 6.03 deaths per run, up from 1.3 at the first
+evaluation. Cause unknown so far.
+
+### Stage 3 deaths with no warning: a bullet's last test
+
+A bullet removed by its own queue (a cancel, `0x400`, or a split, `0x2000`) is still moved and tested
+once more in that update (`0x416700` never checks its state after the queue). The look-ahead took it
+as already gone. Now it is moved and tested that last time. **Checked** by replaying update 2,242 on
+the same Stage 3 starts: midboss clears 13 to 33 of 40, unwarned deaths 61 to 0 over the midboss and
+boss (the boss still killed 39 of 40, by contact and wrong moves). Whole-game audit clean.
+
+### Enemies that turn solid: contact timing in the look-ahead
+
+**Cause.** Many enemies come in with the no-contact flag set, and their script clears it after a wait.
+The look-ahead judged contact by the flags now, so an enemy over the player could turn solid and kill
+in the same frame with no warning. The Stage 4 and 5 midbosses do it too, at fixed frames (5,042 and
+4,832-4,833), which only whole-game runs showed: the sections start after it.
+
+**Fix (`build-v11`).** The look-ahead plays each enemy's script threads forward for what decides
+contact, and tests the enemy only in the updates the game would
+([rules](notes/audit.md#when-an-enemy-can-be-touched-2026-12-21)). The input layout is unchanged.
+
+**Checked:**
+- Whole-game audit, 3 copies: about 12 million predictions 1, 8 and 30 frames ahead, 0 wrong either
+  way. Enemies turned solid 405 times, all known from every earlier frame checked. Taking the state as
+  staying the same, as before, was wrong 11,860 times at 30 frames.
+- The same network (update 10,558) and seeds, 60 whole-game runs. The new build also has the Stage 3
+  fix, so Stages 2-4 can include its effect:
+
+| | Before | After |
+|---|---|---|
+| Deaths per run | 12.52 | 9.63 |
+| Stage 4 deaths per run | 2.62 | 1.63 |
+| Stage 5 deaths per run | 1.42 | 0.07 |
+| Stage 5 runs without a death | 17% | 93% |
+| Unwarned enemy contact deaths, all runs | 149 | 9 |
+
+**Not fixed:** 9 unwarned contact deaths remain (Stage 3 boss 2, Stage 4 boss 5, Stage 6 opening 2);
+cause not checked. In section episodes the Stage 3 boss got worse, 22 to 33 deaths in 60, mostly
+contact with the boss; not explained yet. Stage 6 hardly changed (7.32 to 7.05).
+
+### The first whole-game runs in a copy don't repeat exactly
+
+The same network, seeds and build (`build-v8`) played 60 whole-game runs twice: 44 were identical
+from start to finish and 16 differed, always the first runs of a copy (the first 4, 12 and 0 of 20 in
+the three copies). From then on every run matched. The new builds show the same pattern, so they
+didn't cause it. Section episodes always repeat exactly. **Cause unknown.** Whole-game results should
+be compared as averages, not run by run.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

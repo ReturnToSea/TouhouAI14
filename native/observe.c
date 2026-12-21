@@ -200,6 +200,7 @@ typedef struct {
     float x, y, vx, vy, speed, angle, w, h, scale;
     unsigned long effects, flags;
     int state, timer, next, grace, respawned, gone, aimed, unmodelled, sprite_guess;
+    int removed; // removed by its queue in this update: still moved and tested in it, gone after
     float sprite_w, sprite_h;
     int has_sprite;
     int burst_cur; float burst_f;
@@ -662,6 +663,17 @@ static float entry_angle(Sim *s, float angle, float offset, float ppx, float ppy
     return wrap_angle(angle);
 }
 
+// 0x41ac70, the removal a queue entry starts (0x400 cancel, a 0x2000 split that removes it): state 4
+// and half a frame's move. The game's update goes on after it (2026-12-21, from the code at 0x4167dd and
+// Stage 3 deaths): the effects, the full move and one last test against the player in that same update;
+// from the next update it fades and can't hit.
+static void sim_remove(Sim *s)
+{
+    s->removed = 1;
+    s->x = s->vx * 1.0f * 0.5f + s->x;
+    s->y = s->vy * 1.0f * 0.5f + s->y;
+}
+
 // 0x418140: runs queue entries until one can't start yet.
 static void sim_queue(Sim *s, float ppx, float ppy)
 {
@@ -752,10 +764,9 @@ static void sim_queue(Sim *s, float ppx, float ppy)
             if (!s->anm && !sprite_of_type(type, color, &s->sprite_w, &s->sprite_h)) s->sprite_guess = 1;
             break;
         }
-        case 0x400: // cancelled (state 4): can't hit any more
-            s->gone = 1;
-            s->next++;
-            return;
+        case 0x400: // cancelled (state 4): tested once more in this update, then can't hit
+            sim_remove(s);
+            break;
         case 0x1000:
             s->effects |= 0x1000;
             s->wrap_max = i0;
@@ -765,10 +776,7 @@ static void sim_queue(Sim *s, float ppx, float ppy)
         case 0x2000: { // splits into new bullets (not followed here) and, if its settings say so, goes
             const BYTE *settings = s->next + 1 < 18 ? e + QUEUE_ENTRY : NULL;
             s->next += 2;
-            if (settings && READ_INT(settings + 0x18)) {
-                s->gone = 1;
-                return;
-            }
+            if (settings && READ_INT(settings + 0x18)) sim_remove(s);
             continue;
         }
         case 0x10000:
@@ -1089,6 +1097,7 @@ static int sim_update(Sim *s, float ppx, float ppy, float *mx, float *my, float 
     }
     sim_after_move(s);
     sim_animate(s);
+    if (s->removed) s->gone = 1;
     return tests;
 }
 
@@ -1577,6 +1586,50 @@ static void select_smallest(const float *keys, int stride, int *order, int total
 #undef KEY
 }
 
+#ifdef LOOKAHEAD_DEBUG
+#include <stdio.h>
+// Test builds only: every split (queue 0x2000) waiting in a bullet's queue, once per bullet and
+// entry, to <hook log>.splits.
+static void split_survey(BYTE *b, SHORT state)
+{
+    static FILE *f;
+    static DWORD seen[4096];
+    long next = READ_INT(b + QUEUE_NEXT);
+    for (long q = next; q >= 0 && q < 17; q++) {
+        const BYTE *e = b + QUEUE + q * QUEUE_ENTRY;
+        if ((DWORD)READ_INT(e + 0x20) != 0x2000) continue;
+        long born = game_frame() - READ_INT(b + BULLET_TIMER);
+        DWORD key = ((DWORD)(size_t)b * 2654435761u) ^ (DWORD)born * 40503u ^ (DWORD)q;
+        DWORD *slot = &seen[key % 4096];
+        if (*slot == key) return;
+        *slot = key;
+        if (!f) {
+            char path[MAX_PATH];
+            if (!GetEnvironmentVariableA("TOUHOU_HOOK_LOG", path, MAX_PATH - 16)) return;
+            strcat(path, ".splits");
+            f = fopen(path, "w");
+            if (!f) return;
+        }
+        BYTE *frame_object = READ_PTR(ADDR_FRAME_OBJECT);
+        fprintf(f, "frame %ld stage %ld bullet %p state %d timer %ld next %ld split_at %ld type %d color %d speed %.4f angle %.4f effects %lx flags %lx |",
+                game_frame(), (long)READ_INT(0x4F58A4), (void *)b, (int)state, READ_INT(b + BULLET_TIMER), next, q,
+                (int)*(volatile SHORT *)(b + BULLET_TYPE), (int)*(volatile SHORT *)(b + BULLET_COLOR),
+                READ_FLOAT(b + BULLET_SPEED), READ_FLOAT(b + BULLET_ANGLE), (unsigned long)READ_INT(b + BULLET_EFFECTS),
+                (unsigned long)READ_INT(b + BULLET_FLAGS));
+        (void)frame_object;
+        for (long k = 0; k < 18; k++) {
+            const BYTE *g = b + QUEUE + k * QUEUE_ENTRY;
+            fprintf(f, " %ld:%lx", k, (unsigned long)READ_INT(g + 0x20));
+            if (k == q || k == q + 1)
+                for (int w = 0; w < 8; w++) fprintf(f, "%s%08lx", w ? "," : "[", (unsigned long)READ_INT(g + 4 * w));
+            if (k == q || k == q + 1) fputc(']', f);
+        }
+        fputc('\n', f);
+        fflush(f);
+    }
+}
+#endif
+
 static int read_bullets(float px, float py, float player_radius, unsigned flags, int slow_from)
 {
     int count = 0;
@@ -1610,6 +1663,9 @@ static int read_bullets(float px, float py, float player_radius, unsigned flags,
                 o->radius = bullet_radius(b); // as the game's test (0x416de9); a box approximated
             }
             o->ptr = b;
+#ifdef LOOKAHEAD_DEBUG
+            split_survey(b, state);
+#endif
             if (flags & OBS_RANK_BY_DISTANCE) {
                 o->key = sqrtf(o->x * o->x + o->y * o->y);
             } else {
@@ -2145,6 +2201,45 @@ static LaserCache *curve_prediction(const LaserSim *sim, int need, float bw, flo
     return c;
 }
 
+#ifdef LOOKAHEAD_DEBUG
+#include <stdio.h>
+// Test builds only: every bullet within 30 px at each look-ahead, with what its path says, to
+// <hook log>.lookdebug (one line each).
+static FILE *g_ldbg;
+static void lookahead_debug(const Bullet *b, const Path *p)
+{
+    if (!g_ldbg) {
+        char path[MAX_PATH];
+        if (!GetEnvironmentVariableA("TOUHOU_HOOK_LOG", path, MAX_PATH - 16)) return;
+        strcat(path, ".lookdebug");
+        g_ldbg = fopen(path, "w");
+        if (!g_ldbg) return;
+        fprintf(g_ldbg, "frame,ptr,x,y,vx,vy,radius,state,timer,flags,effects,path,aim,gone_t,tests,radii,px,py,next,queue\n");
+    }
+    BYTE *g = b->ptr;
+    fprintf(g_ldbg, "%ld,%p,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%ld,%lx,%lx,%d,%d,%d,", game_frame(), (void *)g, b->x, b->y,
+            b->vx, b->vy, b->radius, g ? (int)*(volatile SHORT *)(g + BULLET_STATE) : -1,
+            g ? READ_INT(g + BULLET_TIMER) : -1, g ? (unsigned long)READ_INT(g + BULLET_FLAGS) : 0,
+            g ? (unsigned long)READ_INT(g + BULLET_EFFECTS) : 0, b->path, b->aim, p ? p->gone_t : -1);
+    for (int t = 1; t <= 8; t++) fprintf(g_ldbg, "%s%d", t > 1 ? ";" : "", p ? p->tests[t] : -1);
+    fputc(',', g_ldbg);
+    for (int t = 1; t <= 8; t++) fprintf(g_ldbg, "%s%.2f", t > 1 ? ";" : "", p ? p->radius[t] : -1.0f);
+    fputc(',', g_ldbg);
+    for (int t = 1; t <= 4; t++) fprintf(g_ldbg, "%s%.2f", t > 1 ? ";" : "", p ? p->lx[t] : -1.0f);
+    fputc(',', g_ldbg);
+    for (int t = 1; t <= 4; t++) fprintf(g_ldbg, "%s%.2f", t > 1 ? ";" : "", p ? p->ly[t] : -1.0f);
+    // The queue from its next entry: type, then the entry's first two ints.
+    long next = g ? READ_INT(g + QUEUE_NEXT) : -1;
+    fprintf(g_ldbg, ",%ld,", next);
+    for (long q = next; g && q >= 0 && q < 18 && q < next + 4; q++) {
+        const BYTE *e = g + QUEUE + q * QUEUE_ENTRY;
+        fprintf(g_ldbg, "%s%lx/%ld/%ld", q > next ? ";" : "", (unsigned long)READ_INT(e + 0x20), READ_INT(e), READ_INT(e + 4));
+    }
+    fputc('\n', g_ldbg);
+    fflush(g_ldbg);
+}
+#endif
+
 static void build_lookahead(float *out, unsigned flags, int count, const Bullet *bodies, int body_count,
                             const Segment *lasers, int laser_count, float px, float py, float player_radius,
                             int slow_from)
@@ -2181,6 +2276,9 @@ static void build_lookahead(float *out, unsigned flags, int count, const Bullet 
         if (sqrtf(b->x * b->x + b->y * b->y) - hit_max > reach) {
             continue; // can't get close enough within the look-ahead
         }
+#ifdef LOOKAHEAD_DEBUG
+        if (i < count && b->x * b->x + b->y * b->y < 30.0f * 30.0f) lookahead_debug(b, p);
+#endif
         if (!p) {
             // Flies straight, tested once each update, the same size throughout.
             float bx[OBS_LOOKAHEAD_FRAMES + 1], by[OBS_LOOKAHEAD_FRAMES + 1], hit2[OBS_LOOKAHEAD_FRAMES + 1];
@@ -2331,10 +2429,112 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
     return count;
 }
 
-// Every enemy (the boss included) the game would test for contact with the player now, as circles
-// relative to the player. Mirrors the enemy update's test (0x423d86).
-// An enemy body's path from the copy of its movement: tested once an update, the same size.
-static int body_path(BYTE *e, float r)
+// ---- When an enemy can be touched. The game tests an enemy for contact unless its flags have 0x22 or
+// 0x4000000, or its no-contact countdown is above 0 (0x423d4d). Many enemies come in with flag 0x2 set
+// and their script clears it after a wait, so an enemy that can't be touched now can be solid within
+// the look-ahead. Each update the game moves the enemy, runs its script, then tests contact, so a
+// change in update t counts from update t. This reads the script's next instructions and plays them
+// forward by the game's rules (0x482380): one runs once the thread's clock reaches its time, then the
+// clock goes up by the game speed. Only what decides contact is followed: waits, plain jumps, and the
+// instructions that set or clear flags or start the countdown. A thread is followed no further than an
+// instruction that depends on a value worked out as it runs; the state it had there is kept. ----
+#define CONTACT_BLOCK 0x4000022
+#define ENEMY_NO_CONTACT_F 0x51F8     // the countdown as a float
+#define ENEMY_NO_CONTACT_SPEED 0x51FC // the speed it goes by
+#define ENEMY_SCRIPT 0x52DC           // the enemy's script runner
+#define SCRIPT_THREADS 0x11D0         // its threads: nodes of {thread, next, previous}
+#define THREAD_RANKS 0x101C           // difficulty bits, matched with an instruction's own
+#define MAX_THREADS 16
+typedef struct {
+    unsigned char tests[PATH_FRAMES + 1]; // whether the game tests contact in update t
+    unsigned char open[PATH_FRAMES + 1];  // whether it could be touched as things are after update t
+    int any;                              // tested in at least one of them
+} Contact;
+
+static float script_speed(BYTE *speed, float own)
+{
+    if (speed == (BYTE *)GAME_SPEED) return own;
+    return speed ? READ_FLOAT(speed) : 1.0f;
+}
+
+static void contact_ahead(BYTE *e, Contact *c)
+{
+    unsigned long flags = (unsigned long)READ_INT(e + ENEMY_FLAGS);
+    long left = READ_INT(e + ENEMY_NO_CONTACT);
+    float left_f = READ_FLOAT(e + ENEMY_NO_CONTACT_F);
+    float own = READ_FLOAT(GAME_SPEED), rate = READ_FLOAT(e + 0x14D4);
+    if (0.0f < rate) { // 0x424777: its own game speed for its update
+        own = own - rate * own;
+        if (own > 1.0f) own = 1.0f;
+        else if (0.0f > own) own = 0.0f;
+    }
+    float clock_speed = script_speed(READ_PTR(e + 0x14B8), own);
+    float left_speed = script_speed(READ_PTR(e + ENEMY_NO_CONTACT_SPEED), own);
+    if (left_speed > 0.99f && left_speed < 1.01f) left_speed = 1.0f;
+    BYTE *ip[MAX_THREADS];
+    float clock[MAX_THREADS];
+    unsigned char ranks[MAX_THREADS];
+    int n = 0;
+    BYTE *runner = READ_PTR(e + ENEMY_SCRIPT);
+    for (BYTE *node = runner ? runner + SCRIPT_THREADS : NULL; node && n < MAX_THREADS; node = READ_PTR(node + 4)) {
+        BYTE *thread = READ_PTR(node);
+        if (!thread || !READ_PTR(thread + 4)) continue;
+        ip[n] = READ_PTR(thread + 4);
+        clock[n] = READ_FLOAT(thread);
+        ranks[n] = *(volatile BYTE *)(thread + THREAD_RANKS);
+        n++;
+    }
+    c->any = 0;
+    c->tests[0] = 0;
+    c->open[0] = !(flags & CONTACT_BLOCK) && left < 1;
+    for (int t = 1; t <= PATH_FRAMES; t++) {
+        for (int k = 0; k < n; k++) {
+            int steps = 0;
+            while (ip[k] && (float)READ_INT(ip[k]) <= clock[k]) {
+                BYTE *i = ip[k];
+                int op = READ_SHORT(i + 4), size = (unsigned short)READ_SHORT(i + 6);
+                int variable = READ_SHORT(i + 8) & 1; // its first value is a variable
+                if (size < 0x10 || ++steps > 256) {
+                    ip[k] = NULL;
+                    break;
+                }
+                if (*(volatile BYTE *)(i + 0xA) & ranks[k]) {
+                    if (op == 12) { // jump
+                        clock[k] = (float)READ_INT(i + 0x14);
+                        ip[k] = i + READ_INT(i + 0x10);
+                        continue;
+                    }
+                    if (op == 1 || op == 10 || op == 11 || op == 13 || op == 14 || op == 24 ||
+                        (variable && (op == 23 || op == 502 || op == 503 || op == 541))) {
+                        ip[k] = NULL; // an end, a call, a jump on a condition, or a value not known here
+                        break;
+                    }
+                    long value = size >= 0x14 ? READ_INT(i + 0x10) : 0;
+                    if (op == 23) clock[k] -= (float)value; // wait
+                    else if (op == 502) flags |= (unsigned long)value;
+                    else if (op == 503) flags &= ~(unsigned long)value;
+                    else if (op == 541) {
+                        left = value;
+                        left_f = (float)value;
+                    }
+                }
+                ip[k] = i + size;
+            }
+            clock[k] += clock_speed;
+        }
+        c->tests[t] = !(flags & CONTACT_BLOCK) && left < 1;
+        if (c->tests[t]) c->any = 1;
+        if (left > 0) { // after the test (0x4115a0)
+            left_f -= left_speed;
+            left = (long)left_f;
+        }
+        c->open[t] = !(flags & CONTACT_BLOCK) && left < 1;
+    }
+}
+
+// An enemy body's path from the copy of its movement: tested once in each update it can be touched, the
+// same size throughout.
+static int body_path(BYTE *e, float r, const Contact *c)
 {
     if (g_path_count >= MAX_PATHS) {
         g_path_overflows++;
@@ -2352,7 +2552,7 @@ static int body_path(BYTE *e, float r)
         enemy_move_step(&E);
         p->x[t] = p->mx[t] = p->lx[t] = EM_F(&E, 0x44) - x0;
         p->y[t] = p->my[t] = p->ly[t] = EM_F(&E, 0x48) - y0;
-        p->tests[t] = 1;
+        p->tests[t] = c->tests[t];
         p->radius[t] = r;
     }
     p->vx = p->x[PATH_FRAMES] - p->x[PATH_FRAMES - 1];
@@ -2362,6 +2562,8 @@ static int body_path(BYTE *e, float r)
     return i;
 }
 
+// Every enemy (the boss included) the game would test for contact with the player in one of the next
+// updates, as circles relative to the player. Mirrors the enemy update's test (0x423d86).
 static int read_bodies(Bullet *out, int max, float px, float py)
 {
     int count = 0, seen = 0;
@@ -2371,7 +2573,9 @@ static int read_bodies(Bullet *out, int max, float px, float py)
         BYTE *e = READ_PTR(node);
         if (e) {
             long flags = READ_INT(e + ENEMY_FLAGS);
-            if (!(flags & 0x22) && !(flags & 0x4000000) && READ_INT(e + ENEMY_NO_CONTACT) < 1) {
+            Contact contact;
+            contact_ahead(e, &contact);
+            if (contact.any) {
                 Bullet *o = &out[count++];
                 o->x = READ_FLOAT(e + ENEMY_X) - px;
                 o->y = READ_FLOAT(e + ENEMY_Y) - py;
@@ -2380,7 +2584,9 @@ static int read_bodies(Bullet *out, int max, float px, float py)
                 // in the game was seen with one, nor with its own contact test).
                 o->radius = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));
                 o->key = 0.0f;
-                o->path = body_path(e, o->radius);
+                o->path = body_path(e, o->radius, &contact);
+                // No room for a path: as a body flying straight, which is only right if it's solid now.
+                if (o->path < 0 && !contact.tests[1]) count--;
                 o->aim = -1;
                 o->ptr = e;
             }
@@ -2810,6 +3016,16 @@ void observe_audit_player_radius(float *out)
 float observe_player_radius_now(void)
 {
     return player_radius_now(READ_PTR(ADDR_PLAYER_PTR));
+}
+
+// For the audit: bit t is whether the enemy could be touched after t updates, by the look-ahead.
+unsigned long observe_audit_contact(BYTE *e)
+{
+    Contact c;
+    contact_ahead(e, &c);
+    unsigned long mask = 0;
+    for (int t = 0; t <= PATH_FRAMES; t++) mask |= (unsigned long)c.open[t] << t;
+    return mask;
 }
 
 int observe_audit_body(BYTE *e, int h, float *x, float *y, float *r, int *kind)

@@ -101,6 +101,7 @@ void observe_audit_laser(unsigned char *laser, int count, const int *updates, Ob
 // For the audit: an enemy's body as the look-ahead predicts it after h updates (the copy of its movement). Returns 0 when it has
 // no contact test now; kind: 0 circle, 1 rotated box (approximated by a circle), 2 its own test.
 int observe_audit_body(unsigned char *enemy, int h, float *x, float *y, float *r, int *kind);
+unsigned long observe_audit_contact(unsigned char *enemy);
 unsigned long observe_laser_frozen(void);
 // Curved lasers carried on: hits, misses, not carried, checks, differences, timing ticks (5 parts),
 // curved lasers seen, updates worked out (native/observe.c, curve_prediction).
