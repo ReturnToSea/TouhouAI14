@@ -128,6 +128,15 @@ def main():
         worst = max(worst, diff)
         end_mismatch += int(ended["end"][ended["episode"] == e][0]) != int(episodes[e]["end"])
         checked += 1
+    if steps.inputs >= 693:
+        # The whole-game section inputs (native/observe.c, after the 6 player inputs): stage, kind, phase.
+        sec = allsteps["inputs"][:, 6:27]
+        seen = {}
+        for row in sec:
+            key = (int(row[:6].argmax()) + 1 if row[:6].max() > 0 else 0, int(row[6:10].argmax()) if row[6:10].max() > 0 else -1,
+                   int(row[10:20].argmax()) if row[10:20].max() > 0 else -1, int(row[:20].sum()))
+            seen[str(key)] = seen.get(str(key), 0) + 1
+        print(json.dumps({"section_inputs (stage, kind, phase, ones)": seen}), flush=True)
     cutoffs = ended[ended["end"] == END_CUTOFF]
     ok = all(not r["problems"] and r["value_diff"] < 1e-3 and r["logp_diff"] < 1e-3 for r in reports) \
         and worst < 0.01 and end_mismatch == 0 and checked > 0

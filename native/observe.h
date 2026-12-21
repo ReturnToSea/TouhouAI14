@@ -12,6 +12,9 @@
 #define OBS_GRID 0x8            // add the old 24 x 24 bullet density grid at the end
 #define OBS_LEGACY 0x10         // the inputs before 2026-12-18 (589 with 64 bullets), for older networks
 #define OBS_NO_DANGER 0x20      // no danger flags: the inputs of 2026-12-18 to 2026-12-20 (623), run 6 and earlier
+#define OBS_OLD_SECTION 0x40    // the 5 Stage 1 section inputs instead of the 21 whole-game ones (677 with danger flags)
+#define OBS_SECTION_INPUTS 21   // stage (6), kind of section (4), boss or midboss phase (10), frames into it (1)
+#define OBS_PHASES 10
 
 #define OBS_DEFAULT_BULLETS 64
 #define OBS_MAX_BULLETS 128
@@ -32,7 +35,7 @@ typedef struct {
 
 // What the hook knows that isn't in game memory.
 typedef struct {
-    int section;          // 0 to 3
+    int section;          // 0 to 26: the whole game's sections in play order (episode.h SECTIONS)
     long section_frames;  // game frames since the section started
     int focused;          // the AI's last action had focus on
 } ObsContext;

@@ -44,6 +44,8 @@ OBS_LEGACY = 0x10  # native/observe.h
 LEGACY_INPUTS = 589
 OBS_NO_DANGER = 0x20  # native/observe.h
 NO_DANGER_INPUTS = 623  # 2026-12-18 to 2026-12-20: before the danger flags (run 6 and earlier)
+OBS_OLD_SECTION = 0x40  # native/observe.h
+OLD_SECTION_INPUTS = 677  # 2026-12-20: danger flags, the 5 Stage 1 section inputs
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 SECTION_NAMES = {1: "opening enemies", 2: "midboss", 3: "second stretch", 4: "boss"}
 
@@ -55,6 +57,8 @@ def obs_flags(inputs):
         return OBS_LEGACY
     if inputs == NO_DANGER_INPUTS:
         return OBS_NO_DANGER
+    if inputs == OLD_SECTION_INPUTS:
+        return OBS_OLD_SECTION
     return 0
 
 def read_rows(path):

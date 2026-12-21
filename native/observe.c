@@ -9,6 +9,7 @@
 
 #include "observe.h"
 #include "shared.h"
+#include "episode.h"
 
 // Game addresses, for th14.exe v1.00b.
 #define ADDR_FRAME_OBJECT 0x4DB558
@@ -1527,7 +1528,8 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *l)
     int n = 0;
     l->bullet_count = bullets;
     l->player = n;    n += 6;
-    l->section = n;   n += 5;
+    int old_section = (flags & (OBS_OLD_SECTION | OBS_NO_DANGER | OBS_LEGACY)) != 0;
+    l->section = n;   n += old_section ? 5 : OBS_SECTION_INPUTS;
     l->bullets = n;   n += bullets * 6;
     l->summary = n;   n += 24;
     l->lookahead = n; n += 18;
@@ -2356,8 +2358,22 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
     p[5] = (player && READ_INT(player + PLAYER_STATE) == 1) ? 1.0f : 0.0f;
 
     float *s = out + l->section;
-    if (c->section >= 0 && c->section < 4) s[c->section] = 1.0f;
-    s[4] = clamp((float)c->section_frames / 3000.0f, 0.0f, 3.0f);
+    const SectionInfo *where = (c->section >= 0 && c->section < SECTION_COUNT) ? &SECTIONS[c->section] : NULL;
+    if (l->bullets - l->section == 5) {
+        // Older networks: which of the 4 kinds (Stage 1's sections), then frames into it.
+        if (where) s[where->kind] = 1.0f;
+        s[4] = clamp((float)c->section_frames / 3000.0f, 0.0f, 3.0f);
+    } else {
+        if (where) {
+            s[where->stage - 1] = 1.0f;
+            s[6 + where->kind] = 1.0f;
+            if (where->kind == SECTION_MIDBOSS || where->kind == SECTION_BOSS) {
+                int phase = episode_phase_count();
+                s[10 + (phase < OBS_PHASES ? phase : OBS_PHASES - 1)] = 1.0f;
+            }
+        }
+        s[20] = clamp((float)c->section_frames / 3000.0f, 0.0f, 3.0f);
+    }
 
     int slow_from = focus_from(player);
     int count = read_bullets(px, py, player_radius, flags, slow_from);

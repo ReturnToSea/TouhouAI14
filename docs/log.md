@@ -52,6 +52,28 @@ shots already in flight in the snapshot, before the network's first decision. Th
 credited to no step by design (the network didn't cause them), so this isn't a fault, and it's the
 same in every section (it just shows in a boss that's hit right away). Not changed.
 
+### The game's exe made "large address aware"; step c: stage, section and phase inputs
+
+**Snapshots in later stages didn't fit.** A second check of section 21 failed at its 4th snapshot:
+"no memory for 234,897,408 bytes". A snapshot copies the game's memory region up to its highest use,
+about 98 MB in Stage 1 but about 224 MB by Stage 5, so 4 snapshots need about 900 MB, and a 32-bit
+copy has 2 GB of address space in all (the first check of the same section had passed by luck of
+layout). **Decided:** set the "large address aware" flag in the working copy's `th14.exe` header
+(`editbin /LARGEADDRESSAWARE`, `tools/pc/large_address.bat`), which gives it 4 GB on 64-bit Windows.
+Header characteristics 0x103 became 0x123; nothing else in the file changes. The clean backup is
+untouched, and `game/th14.exe` keeps the original. **Checked:** the 13,000-frame trace with the AI
+on is identical to the reference, and sections 21 and 27 took all 4 snapshots (17-20 ms each).
+
+**Step c, built (`native/observe.c`):** the 5 section inputs become 21: the stage (6), the kind of
+section (4), the phase of the current midboss or boss fight (10, from the hook's phase count; none
+in enemy sections), frames into the section (1). 693 inputs. Older networks keep theirs: 677 with
+`OBS_OLD_SECTION`, 623 and 589 as before, chosen from the input count. **Checked** in synchronous
+rollouts: section 21 gives stage 5, boss, phase 4 on every step; section 27 stage 6, boss, phase 8;
+section 15 stage 4, second stretch, no phase; section 6 (Stage 2's midboss) stage 2, midboss,
+phases 0 and 1. Stage 2's midboss counts a short opening phase first (360 frames, no bullets, seen in
+the audit too), so its real attacks are phases 1 and 2; harmless, since the numbering is always the same.
+The trace with the AI on is identical to the reference.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
