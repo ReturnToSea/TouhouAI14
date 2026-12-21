@@ -191,6 +191,17 @@ were dropped: at 98% there's no room left to see a difference. Order:
   minimum share each: [plan](docs/notes/plan.md#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)), fixed evaluation starts, and checks (full speed against
   normal speed, trace coverage); Stage 2 first, then the rest using what it teaches. Stage 4 needs
   the curved-laser speed-up
+  Build order (each checked before the next):
+  - [ ] a. Stage and section detection for all six stages (boss pointer, dialogue flag, boss phases for
+    the Stage 5 and 6 splits), checked on an invincible whole-game run
+  - [ ] b. Snapshots for any section, with in-process switching (restart, invincible play-through, new
+    snapshots), checked by switching through every section
+  - [ ] c. The 21 stage, section and phase inputs (693 in all); older layouts kept
+  - [ ] d. Rewards and episode ends in every section; full-game episodes across stage changes
+  - [ ] e. train.py: section choice (even for 1,000 updates, then half even and half by death rate,
+    switching every 150 updates), per-section death rates for about 27 sections
+  - [ ] f. Evaluation for every section and full-game runs; evals.py and deaths.py reports for all stages
+  - [ ] g. Checks: trace, full speed against normal speed in every stage, a short trial
 - [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
   the flags, to find setup problems and see where and why each stage dies before full-game training
 - [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value

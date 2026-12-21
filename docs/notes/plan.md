@@ -382,8 +382,14 @@ most (real fights are much shorter).
    **Run 6 stays usable as it is:** its checkpoints, `build-v3` and `build-v4` untouched (the
    whole-game work goes in a new build folder), its 623 inputs picked from its input count, and
    Stage 1's current sections and starts kept selectable so it can be evaluated as before.
-4. **Rewards:** Stage 1's scheme for every stage, its sizes kept for the first run (tuned to Stage
-   1's damage rates) and adjusted from what the run shows.
+4. **Rewards (decided 2026-12-21):** Stage 1's scheme and sizes for every stage in the first run
+   (damage / 100, survival 0.01 a frame in enemy sections, phase bonuses, +20 for a stage boss,
+   power, death -34 in enemy sections and -200 in midboss and boss). Later stages probably pay more
+   damage per second, which makes a fixed death cheaper there; measuring each section's damage rate
+   first would need a scripted run per stage, so the first run measures it. Afterwards: if a section's
+   deaths stay high while it pays much more per second than Stage 1, size its death to the same
+   seconds of that section's pay (the independent review's rule). -100 for enemy sections stays the
+   fallback.
 5. **Full-game copies:** episodes that carry on through stage changes until a death or the end.
 6. **Evaluation (decided 2026-12-21):** every 1,000 updates (not 500), 20 episodes × 3 seeds per
    section (about 1,600 episodes) and 60 full-game runs; then one big evaluation after training
@@ -396,7 +402,7 @@ most (real fights are much shorter).
    the 250-update training death rate. Time the first evaluation and adjust.
 7. **Checks:** full speed against normal speed in every stage, and traces.
 
-Still to decide, one at a time: the reward sizes per stage, if any.
+All decided (2026-12-21). Build order: in [PLAN](../../PLAN.md), step 3.
 
 ## Running and monitoring
 
