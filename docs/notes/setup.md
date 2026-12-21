@@ -29,6 +29,14 @@
 | Free space on C: | 83 GB |
 | Idle sleep | Reads as 4 hours (assumed from the raw value). Could interrupt long runs |
 
+## Game copy changes
+
+- **The working copy's `th14.exe` is marked "large address aware"** (2026-12-21), so it gets 4 GB
+  of address space instead of 2 GB: four snapshots of a later stage need about 900 MB. Set with
+  `tools\pc\large_address.bat "<path to th14.exe>" set`; run it without `set` to check (header
+  characteristics 0x123 when set, 0x103 without). The clean backup doesn't have it, so a game copy
+  made from the backup needs it set again.
+
 ## Desktop helper
 
 `tools/pc/desktop.ps1` runs a game or tool as its own tracked job, so it keeps going and keeps logging even if the terminal that started it, or Claude Code itself, restarts. Each job gets a folder in `runs/NAME/` holding `job.json` (command and commit), `status.json`, and `stdout.log`/`stderr.log`.
