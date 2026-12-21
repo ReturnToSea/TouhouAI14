@@ -357,12 +357,22 @@ most (real fights are much shorter).
 1. **Sections:** 4 per stage, found as in Stage 1 from the boss pointer (midboss arrives and leaves,
    boss after the dialogue). **Decided: the Stage 5 boss split into 2 sections and the Stage 6 boss
    into 3, by phase**, since one long section would give its later phases far less practice (most
-   episodes would end at an early death). About 27 sections, about 108 snapshots. Stage 1's third
-   section ends at a fixed frame before the dialogue (no dialogue flag known); for six stages, find
-   the game's dialogue flag instead.
+   episodes would end at an early death). About 27 sections, about 108 snapshots. The third
+   section of each stage ends when the boss dialogue starts: `[0x4db550] + 0x194` is nonzero while
+   a dialogue runs (already mapped and checked live, [map](th14-map.md#dialogue)), replacing Stage 1's
+   fixed frame.
 2. **Copies switch section at restart, chosen by need** with a minimum share each
    ([above](#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)).
-3. **Inputs:** which stage (6) and which section in it. A new input layout, so training from scratch.
+3. **Inputs (decided 2026-12-21):** the 5 section inputs become 21: which stage (6, one each),
+   which kind of section (4: opening enemies, midboss, second enemies, boss; shared across stages so
+   what's learned carries over), which phase of the current boss or midboss fight (10, one each:
+   with the stage it names the exact attack, and covers the split Stage 5 and 6 boss sections), and
+   frames since the section started (1). 693 inputs with the danger flags. Rejected: one input per
+   section (nothing shared, and no attack named), the phase as one scaled number (nearby phases look
+   alike), no phase input (the attack has to be recognised from bullets alone). Training from scratch.
+   **Run 6 stays usable as it is:** its checkpoints, `build-v3` and `build-v4` untouched (the
+   whole-game work goes in a new build folder), its 623 inputs picked from its input count, and
+   Stage 1's current sections and starts kept selectable so it can be evaluated as before.
 4. **Rewards:** Stage 1's scheme for every stage, its sizes kept for the first run (tuned to Stage
    1's damage rates) and adjusted from what the run shows.
 5. **Full-game copies:** episodes that carry on through stage changes until a death or the end.
@@ -370,8 +380,7 @@ most (real fights are much shorter).
    100 × 6 seeds over about 27 sections would take hours.
 7. **Checks:** full speed against normal speed in every stage, and traces.
 
-Still to decide, one at a time: the dialogue flag (research), how the section input is coded, the
-minimum share and switching details, evaluation sizes, and the reward sizes per stage if any.
+Still to decide, one at a time: the minimum share and switching details, evaluation sizes, and the reward sizes per stage if any.
 
 ## Running and monitoring
 
