@@ -1548,6 +1548,9 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *l)
     l->boss = n;      n += legacy ? 8 : 10;
     l->items = n;     n += OBS_ITEMS * 3;
     l->danger = n;    n += (legacy || (flags & OBS_NO_DANGER)) ? 0 : 18 * OBS_DANGER_LEVELS;
+    int extra = !(flags & (OBS_LEGACY | OBS_NO_DANGER | OBS_OLD_SECTION | OBS_NO_EXTRA));
+    l->lasers_near = n; n += extra ? OBS_LASERS_NEAR * OBS_LASER_NEAR_INPUTS : 0;
+    l->contact = n;     n += extra ? OBS_ENEMIES : 0;
     l->grid = n;      n += (flags & OBS_GRID) ? GRID_SIZE * GRID_SIZE : 0;
     l->total = n;
 }
@@ -2597,6 +2600,10 @@ static int read_bodies(Bullet *out, int max, float px, float py)
     return count;
 }
 
+// The enemies build_enemies gave, in order.
+static BYTE *g_enemy_rows[OBS_ENEMIES];
+static int g_enemy_row_count = 0;
+
 static void build_enemies(float *out, int legacy, BYTE *boss, float px, float py)
 {
     static float keys[512][1];
@@ -2622,8 +2629,10 @@ static void build_enemies(float *out, int legacy, BYTE *boss, float px, float py
     }
     select_smallest(&keys[0][0], 1, order, count, OBS_ENEMIES);
     int kept = count < OBS_ENEMIES ? count : OBS_ENEMIES;
+    g_enemy_row_count = kept;
     for (int i = 0; i < kept; i++) {
         BYTE *e = enemies[order[i]];
+        g_enemy_rows[i] = e;
         long hp = READ_INT(e + ENEMY_HP), max_hp = READ_INT(e + ENEMY_MAX_HP);
         float *row = out + i * (legacy ? 4 : 6);
         row[0] = (READ_FLOAT(e + ENEMY_X) - px) * POS_SCALE;
@@ -2636,6 +2645,109 @@ static void build_enemies(float *out, int legacy, BYTE *boss, float px, float py
             row[4] = vx * 0.125f; // same scale as bullet velocities
             row[5] = vy * 0.125f;
         }
+    }
+}
+
+// When each enemy given can hurt by touch: 1 now, falling to 0 for not within the look-ahead.
+static void build_contact(float *out)
+{
+    for (int i = 0; i < g_enemy_row_count; i++) {
+        Contact c;
+        contact_ahead(g_enemy_rows[i], &c);
+        for (int t = 1; t <= PATH_FRAMES; t++) {
+            if (c.tests[t]) {
+                out[i] = 1.0f - (float)(t - 1) / (float)PATH_FRAMES;
+                break;
+            }
+        }
+    }
+}
+
+// The lasers nearest the player by their real shape (a curved laser's nodes, a straight one's line):
+// for each, its nearest point to the player, which way it runs there (the way it travels), how much of
+// it lies ahead and behind along it, half its width, whether it's long and wide enough to hurt, and its
+// speed. 10 values each, the last 1 for a laser.
+typedef struct {
+    float key, x, y, tx, ty, ahead, behind, half, hurts, speed;
+} NearLaser;
+
+static int near_laser(BYTE *laser, float px, float py, NearLaser *n)
+{
+    n->half = 0.5f * READ_FLOAT(laser + LASER_WIDTH);
+    float best = 1e18f, length = 0.0f;
+    if ((DWORD)READ_INT(laser) == 0x4BE2FCu) { // curved: node 0 leads, each a frame's travel behind the last
+        long count = READ_INT(laser + 0x5E0);
+        BYTE *nodes = READ_PTR(laser + 0x14AC);
+        if (!nodes || count < 2 || count > LASER_MAX_NODES) return 0;
+        for (long i = 0; i + 1 < count; i++) {
+            float ax = READ_FLOAT(nodes + 0x20 * i) - px, ay = READ_FLOAT(nodes + 0x20 * i + 4) - py;
+            float bx = READ_FLOAT(nodes + 0x20 * (i + 1)) - px, by = READ_FLOAT(nodes + 0x20 * (i + 1) + 4) - py;
+            float dx = ax - bx, dy = ay - by, len2 = dx * dx + dy * dy;
+            if (!(len2 > 1e-6f) || len2 > 1e6f) continue; // nodes still on top of each other
+            float t = clamp((ax * dx + ay * dy) / len2, 0.0f, 1.0f); // along the piece, back from node i
+            float x = ax - dx * t, y = ay - dy * t, d2 = x * x + y * y, len = sqrtf(len2);
+            if (d2 < best) {
+                best = d2;
+                n->x = x;
+                n->y = y;
+                n->tx = dx / len;
+                n->ty = dy / len;
+                n->ahead = length + len * t;
+                n->speed = len;
+            }
+            length += len;
+        }
+        if (best > 1e17f) return 0;
+        n->behind = length - n->ahead;
+        n->hurts = length >= 16.0f ? 1.0f : 0.0f;
+    } else {
+        float angle = READ_FLOAT(laser + LASER_ANGLE), len = READ_FLOAT(laser + LASER_LENGTH);
+        float x = READ_FLOAT(laser + LASER_X) - px, y = READ_FLOAT(laser + LASER_Y) - py;
+        n->tx = cosf(angle);
+        n->ty = sinf(angle);
+        float t = clamp(-(x * n->tx + y * n->ty), 0.0f, len > 0.0f ? len : 0.0f);
+        n->x = x + n->tx * t;
+        n->y = y + n->ty * t;
+        n->ahead = len - t;
+        n->behind = t;
+        n->speed = READ_FLOAT(laser + 0x78);
+        n->hurts = (len > 16.0f && n->half > 1.5f) ? 1.0f : 0.0f;
+        best = n->x * n->x + n->y * n->y;
+    }
+    n->key = sqrtf(best) - n->half;
+    return 1;
+}
+
+static void build_lasers_near(float *out, float px, float py)
+{
+    static NearLaser all[256];
+    static int order[256];
+    int count = 0, seen = 0;
+    BYTE *manager = READ_PTR(ADDR_LASER_MANAGER_PTR);
+    BYTE *laser = manager ? READ_PTR(manager + LASER_LIST) : NULL;
+    while (laser && count < 256 && seen < MAX_LIST) {
+        if (near_laser(laser, px, py, &all[count])) {
+            order[count] = count;
+            count++;
+        }
+        seen++;
+        laser = READ_PTR(laser + LASER_NEXT);
+    }
+    select_smallest(&all[0].key, sizeof(NearLaser) / sizeof(float), order, count, OBS_LASERS_NEAR);
+    int kept = count < OBS_LASERS_NEAR ? count : OBS_LASERS_NEAR;
+    for (int i = 0; i < kept; i++) {
+        const NearLaser *n = &all[order[i]];
+        float *row = out + i * OBS_LASER_NEAR_INPUTS;
+        row[0] = clamp(n->x * POS_SCALE, -4.0f, 4.0f);
+        row[1] = clamp(n->y * POS_SCALE, -4.0f, 4.0f);
+        row[2] = n->tx;
+        row[3] = n->ty;
+        row[4] = clamp(n->ahead * (1.0f / 400.0f), 0.0f, 2.0f);
+        row[5] = clamp(n->behind * (1.0f / 400.0f), 0.0f, 2.0f);
+        row[6] = n->half * (2.0f / 32.0f);
+        row[7] = n->hurts;
+        row[8] = clamp(n->speed * 0.125f, -4.0f, 4.0f);
+        row[9] = 1.0f;
     }
 }
 
@@ -2831,7 +2943,11 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
 
     if (g_calls++ % ITEM_SCAN_INTERVAL == 0) scan_items();
     build_items(out + l->items, px, py);
-    if (l->grid > l->danger) {
+    if (l->contact > l->lasers_near) {
+        build_lasers_near(out + l->lasers_near, px, py);
+        build_contact(out + l->contact);
+    }
+    if (l->lasers_near > l->danger) {
         // From the look-ahead values just built (first frame hit / 30, 1 for none within 30 frames).
         float *danger = out + l->danger;
         for (int a = 0; a < 18; a++) {

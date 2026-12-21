@@ -38,6 +38,29 @@ class PolicyValue(nn.Module):
         return self.actor(x), self.critic(x).squeeze(-1)
 
 
+def grow_inputs(saved, inputs):
+    """A checkpoint carried on with new inputs added at the end. Their weights start at 0, so the
+    network plays exactly as before until it learns to use them. Returns how many were added."""
+    old = saved["model"]["actor.0.weight"].shape[1]
+    if inputs <= old:
+        return 0
+
+    def pad(t, fill=None):
+        extra = t.new_zeros(t.shape[0], inputs - old)
+        if fill is not None:
+            extra += fill
+        return torch.cat([t, extra], dim=1)
+    hidden = saved["model"]["actor.0.weight"].shape[0]
+    for net in ("actor", "critic"):
+        saved["model"][f"{net}.0.weight"] = pad(saved["model"][f"{net}.0.weight"])
+    for state in saved["optimizer"]["state"].values():
+        if state["exp_avg"].shape == (hidden, old):
+            state["exp_avg"] = pad(state["exp_avg"])
+            # Adam's running squares: the old inputs' average, so the first steps aren't oversized.
+            state["exp_avg_sq"] = pad(state["exp_avg_sq"], state["exp_avg_sq"].mean(dim=1, keepdim=True))
+    return inputs - old
+
+
 def _floats(net):
     parts = []
     for layer in net:

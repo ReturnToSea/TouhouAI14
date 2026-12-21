@@ -713,6 +713,17 @@ static void dump_inputs(long game_frame)
     CloseHandle(file);
 }
 
+// When the game reaches ai_dump_frame: dumps the inputs and holds the game on this frame until Python
+// changes it, so a screenshot or a reading of its memory shows what the inputs describe.
+static void dump_and_hold(long game_frame)
+{
+    unsigned long dump_at = g_shared->ai_dump_frame;
+    if (!dump_at || game_frame < (long)dump_at || g_shared->ai_dump_done == dump_at) return;
+    dump_inputs(game_frame);
+    g_shared->ai_dump_done = dump_at;
+    while (g_shared->ai_dump_frame == dump_at) Sleep(1);
+}
+
 // Rewards log: one row per game frame while an episode runs, next to the log.
 static FILE *g_rewards_file = NULL;
 static int g_episode = 0;       // 1 while an episode runs
@@ -1235,6 +1246,9 @@ static int train_restore(int section)
 static void train_decide(long game_frame)
 {
     long every = g_shared->ai_decide_every ? (long)g_shared->ai_decide_every : 2;
+    // A new stage's number shows before its frame count starts again, so in whole-game runs the opening
+    // was noted as starting at the old stage's last frame and its time stayed at 0 (found 2026-12-21).
+    if (game_frame < g_train_section_start) g_train_section_start = game_frame;
     if (g_train_since_decision % every == 0) {
         if (g_shared->ai_sync && ai_buffer_full()) {
             wait_for_weights(g_cur_section, game_frame - g_train_section_start); // the section being played
@@ -1247,6 +1261,7 @@ static void train_decide(long game_frame)
         }
     }
     g_train_since_decision++;
+    dump_and_hold(game_frame);
 }
 
 static void train_frame(long game_frame, unsigned long *input)
@@ -1647,15 +1662,7 @@ static void update_ai(unsigned long *input)
                 return;
             }
         }
-        unsigned long dump_at = g_shared->ai_dump_frame;
-        if (dump_at && game_frame >= (long)dump_at && g_shared->ai_dump_done != dump_at) {
-            dump_inputs(game_frame);
-            g_shared->ai_dump_done = dump_at;
-            // Holds the game on this frame, so a screenshot shows what the inputs describe.
-            while (g_shared->ai_dump_frame == dump_at) {
-                Sleep(5);
-            }
-        }
+        dump_and_hold(game_frame);
     }
     *input = g_ai_last_input;
 }

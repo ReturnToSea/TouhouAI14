@@ -33,7 +33,7 @@ import torch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from net import PolicyValue  # noqa: E402
+from net import PolicyValue, grow_inputs  # noqa: E402
 from rollout import END_CUTOFF, END_NONE, Steps, Weights, weights_tag  # noqa: E402
 import sections as S  # noqa: E402
 from choose import SectionChooser  # noqa: E402
@@ -366,6 +366,9 @@ def main():
             source = checkpoints / "latest.pt" if args.resume else \
                 REPO / "runs" / args.init_from.split("/")[0] / "checkpoints" / f"{args.init_from.split('/')[1]}.pt"
             saved = torch.load(source, map_location=device)
+            grown = grow_inputs(saved, first.inputs)
+            if grown:
+                event(kind="inputs added", count=grown, inputs=first.inputs)
             model.load_state_dict(saved["model"])
             optimizer.load_state_dict(saved["optimizer"])
             update, totals = saved["update"], saved["totals"]

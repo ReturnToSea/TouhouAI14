@@ -48,6 +48,8 @@ OBS_NO_DANGER = 0x20  # native/observe.h
 NO_DANGER_INPUTS = 623  # 2026-12-18 to 2026-12-20: before the danger flags (run 6 and earlier)
 OBS_OLD_SECTION = 0x40  # native/observe.h
 OLD_SECTION_INPUTS = 677  # 2026-12-20: danger flags, the 5 Stage 1 section inputs
+OBS_NO_EXTRA = 0x80  # native/observe.h
+NO_EXTRA_INPUTS = 693  # 2026-12-21: before the lasers by real shape and when enemies can hurt
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 
 
@@ -59,6 +61,8 @@ def obs_flags(inputs):
         return OBS_NO_DANGER
     if inputs == OLD_SECTION_INPUTS:
         return OBS_OLD_SECTION
+    if inputs == NO_EXTRA_INPUTS:
+        return OBS_NO_EXTRA
     return 0
 
 def read_rows(path):

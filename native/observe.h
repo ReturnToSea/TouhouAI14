@@ -13,6 +13,7 @@
 #define OBS_LEGACY 0x10         // the inputs before 2026-12-18 (589 with 64 bullets), for older networks
 #define OBS_NO_DANGER 0x20      // no danger flags: the inputs of 2026-12-18 to 2026-12-20 (623), run 6 and earlier
 #define OBS_OLD_SECTION 0x40    // the 5 Stage 1 section inputs instead of the 21 whole-game ones (677 with danger flags)
+#define OBS_NO_EXTRA 0x80       // nothing after the danger flags: the inputs of 2026-12-21 (693), whole-run1 to about update 14,000
 #define OBS_SECTION_INPUTS 21   // stage (6), kind of section (4), boss or midboss phase (10), frames into it (1)
 #define OBS_PHASES 10
 
@@ -20,6 +21,10 @@
 #define OBS_MAX_BULLETS 128
 #define OBS_LASERS 8
 #define OBS_ENEMIES 16
+// Added at the end on 2026-12-21, so an older network can be carried on (net.py, grow_inputs): more lasers,
+// by their real shape, and when each enemy given can hurt.
+#define OBS_LASERS_NEAR 24
+#define OBS_LASER_NEAR_INPUTS 10
 #define OBS_ITEMS 8
 #define OBS_LOOKAHEAD_FRAMES 30
 // Danger flags (2026-12-20), 3 per move: 1 if the look-ahead shows holding it hits within this many frames.
@@ -29,7 +34,7 @@ static const int OBS_DANGER_FRAMES[OBS_DANGER_LEVELS] = {2, 4, 8};
 
 // Where each group starts in the vector, in floats, and how many entries it has.
 typedef struct {
-    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, danger, grid, total;
+    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, danger, lasers_near, contact, grid, total;
     int bullet_count;
 } ObsLayout;
 

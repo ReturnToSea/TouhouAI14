@@ -285,6 +285,39 @@ on this run's records, no section waits past the limit. Resumed with it at updat
 `build-v11`, everything else unchanged). The first picks after the resume were by death rate only,
 because they're made before the update number is loaded; fixed for the next resume.
 
+### The network's inputs checked in all six stages; more lasers added, section time fixed
+
+`check_game_inputs.py` (new) plays whole games with a trained network, holds the game every 41 frames
+on a decision, reads its memory separately from `observe.c`, rebuilds the inputs and compares; it
+holds the next frame too, to check speeds. First full check: 11,281 decisions over 6 games
+(`inputs-2`, `build-v12`: the hook can now hold a frame during play).
+
+**Right every time:** player, stage, kind of section, boss phase, bullet and enemy positions, straight
+lasers, boss place, timer and flags, danger flags. **Wrong or missing:**
+
+- **Section time stuck at 0** in the openings of later stages in whole-game runs (25% of the
+  decisions wrong): a new stage's number shows before its frame count restarts. Single-section
+  training had it right, so the network met a value there it wasn't trained on.
+- **Lasers:** 8 were given; more were out in 73% of decisions with lasers (61 at most), and in 54% of
+  those one within 100 px was missing. Curved lasers were given as straight lines: the real curve was
+  more than 10 px from the line in 98.5%. In 60 whole-game runs 76 of 578 deaths were by laser, none of
+  them at the Stage 4 boss, where the curved ones are.
+- **Enemies:** nothing said which couldn't be touched (42% of those given).
+- **Left as they are:** items are up to 16 frames old (37% more than 10 px off); bullets past the 64
+  most threatening (none of the 578 deaths was by one); enemies past 16 (one Stage 4 boss attack).
+
+**Built (`build-v13`):** the section time starts again when the frame count does; 256 inputs added at
+the end (949 in all): the 24 nearest lasers by real shape (nearest point, direction, length ahead and
+behind, half width, whether it can hurt, speed) and when each enemy given can hurt. The old inputs are
+unchanged; `OBS_NO_EXTRA` gives the 693 again. `net.py`'s `grow_inputs` carries a network on with the
+new weights at 0.
+
+**Checked:** the grown network and the original played 120 of 120 episodes the same (6 sections).
+Checker, 7,358 decisions over 4 games (`inputs-3`): new straight lasers and enemy values all right;
+curved, 5 of 2,789 off by up to 2.4 in the summed measure; section time right except 12 at the
+splits inside a boss fight, where it does start again. With 24 given, a laser within 100 px was left
+out in 18 decisions.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
