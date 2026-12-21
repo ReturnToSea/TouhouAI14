@@ -129,7 +129,8 @@ def play_copy(copy_info, args, tag, results, errors):
                 raise RuntimeError("the checkpoint's weights didn't load (wrong input count for this hook build?)")
             time.sleep(0.05)
         # Where the snapshots were saved, to check that two evaluations faced the same starts.
-        slots = range((section - 1) * 4, section * 4)
+        base = ((section - 1) if section <= 4 else (section - 1) % 4) * 4  # native/hook.c slot_base
+        slots = range(base, base + 4)
         copy_info["starts"] = {"frames": [hook.get(f"setup_frame_{i}") for i in slots],
                                "power": [hook.get(f"setup_power_{i}") for i in slots]}
         path = REPO / "runs" / copy_info["job"] / ("hook.log.fullruns" if full else "hook.log.episodes")

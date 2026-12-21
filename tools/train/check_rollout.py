@@ -40,7 +40,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--pid", type=int, required=True)
     parser.add_argument("--log", required=True)
-    parser.add_argument("--section", type=int, required=True, choices=(1, 2, 3, 4))
+    parser.add_argument("--section", type=int, required=True, choices=range(1, 28),
+                        help="1 to 27: the whole game's sections in play order (native/episode.c SECTIONS)")
     parser.add_argument("--rollouts", type=int, default=5)
     parser.add_argument("--invincible", action="store_true",
                         help="test only: keep the player invincible in the loop, so episodes reach cut-offs and the boss's end")
@@ -54,7 +55,7 @@ def main():
     hook.set("ai_hidden", 128)
     hook.set("mode", MODE_AI)
     hook.set("speed", SPEEDS["no-draw"])
-    wait(lambda: hook.get("setup_done"), 120, "setup")
+    wait(lambda: hook.get("setup_done"), 300, "setup")
     steps = Steps(args.pid)
     model = PolicyValue(steps.inputs, 128)
     weights = Weights(model, weights_tag(f"check-rollout-{args.pid}"))
@@ -117,7 +118,14 @@ def main():
         if e not in episodes:
             continue
         total = float(allsteps["reward"][allsteps["episode"] == e].sum())
-        worst = max(worst, abs(total - float(episodes[e]["return"])))
+        diff = abs(total - float(episodes[e]["return"]))
+        if diff >= 0.01:
+            print(json.dumps({"reward_mismatch": int(e), "steps_sum": round(total, 4),
+                              "hook_return": float(episodes[e]["return"]),
+                              "steps": int((allsteps["episode"] == e).sum()),
+                              **{k: episodes[e][k] for k in ("frames", "decisions", "end", "damage", "death", "phase", "clear")}}),
+                  flush=True)
+        worst = max(worst, diff)
         end_mismatch += int(ended["end"][ended["episode"] == e][0]) != int(episodes[e]["end"])
         checked += 1
     cutoffs = ended[ended["end"] == END_CUTOFF]

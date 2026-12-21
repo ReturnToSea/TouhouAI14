@@ -29,6 +29,29 @@ enemies before the dialogue): not worth training as a section. The 13,000-frame 
 is identical to the reference, and run 6's final network on `build-v5` played every episode of seed
 1001 (100 per section and 100 full runs) exactly as on `build-v3`.
 
+### Step b: snapshots for any section
+
+Decided to change section through the existing refresh instead of a restart inside the same copy:
+training waits for every copy each round, so a copy playing through to its new section (30-90 s)
+would hold up all the others, while a refresh sets up a new copy beside the old one and swaps them
+(399 refreshes in run 6, median 25 s, never holding training up). The PC has 24 threads for 12
+copies. A whole-game play-through takes about a minute, launch included.
+
+Built (`native/hook.c`): each section's snapshots go in slots `slot_base(section)` to +3, Stage 1's
+unchanged (section × 4), later sections reusing the slots of the Stage 1 section in the same place
+(a copy holds one section); the opening of any stage gets the random warm-up and the evaluation's
+stage-start slot. `check_rollout.py --section` takes 1-27, `evaluate.py` finds any section's slots.
+
+**Checked** with `check_rollout.py` (setup pass to the section, then 3 synchronous rollouts, every
+step's value and action probability recomputed in PyTorch, rewards summed per episode against the
+hook's episodes file) on sections 6 (Stage 2's midboss), 21 (Stage 5's boss, second part) and 27
+(Stage 6's boss, last part): every copy reached its section and took its snapshots; values and
+probabilities matched (differences under 1.3e-7). In section 27 a few episodes' step rewards came to
+0.13 or 0.26 less than the hook's total: damage on the first frames of an episode, from the player's
+shots already in flight in the snapshot, before the network's first decision. Those frames are
+credited to no step by design (the network didn't cause them), so this isn't a fault, and it's the
+same in every section (it just shows in a boss that's hit right away). Not changed.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

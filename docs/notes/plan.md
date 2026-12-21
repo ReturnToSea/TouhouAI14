@@ -364,9 +364,9 @@ most (real fights are much shorter).
 2. **Copies switch section, chosen by need** with a minimum share each
    ([above](#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)). **Details decided
    2026-12-21:** 9 section copies and 3 full-game copies (run 6's split). A section copy switches
-   every 150 updates, staggered, **inside the same game process**: the game's own restart to the
-   Stage 1 start (300 in a row tested on the snapshot system), an invincible play-through to the
-   new section, new snapshots; seconds even for Stage 6, against launching a new copy. Even
+   every 150 updates, staggered, **through the existing refresh** (changed 2026-12-21 from a restart
+   inside the same copy, which would hold up every other copy while it played through: a new copy
+   sets up the new section beside the old one, then replaces it). Even
    rotation for the first 1,000 updates; then each switch picks the next section with half the
    chance spread evenly and half in proportion to each section's training death rate over the last
    250 updates. Half rather than a quarter: with about 27 sections, a quarter of an even share is

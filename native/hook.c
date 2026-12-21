@@ -750,6 +750,13 @@ static void begin_episode(int section, long game_frame)
 // Setup pass: saves this section's snapshots in its first episode, 20 frames apart.
 #define SETUP_PER_SECTION 4
 #define SETUP_SPACING 20
+// A section's first snapshot slot. Stage 1's sections keep slots 0-15 (section * 4); a later section
+// shares slots with the Stage 1 section of the same place in the order. A copy holds one section's
+// snapshots (a 32-bit copy fits 8 at most), and changes section by being replaced (train.py refresh).
+static int slot_base(int section)
+{
+    return (section < 4 ? section : section % 4) * SETUP_PER_SECTION;
+}
 static void setup_tick(long game_frame)
 {
     if (!g_shared->ai_setup || g_shared->setup_done || !g_episode ||
@@ -760,7 +767,7 @@ static void setup_tick(long game_frame)
     if (g_episode_frames % SETUP_SPACING != 0 || k >= SETUP_PER_SECTION) {
         return;
     }
-    int slot = g_episode_section * SETUP_PER_SECTION + (int)k;
+    int slot = slot_base(g_episode_section) + (int)k;
     if (g_shared->setup_taken != (unsigned long)k) {
         return; // already taken
     }
@@ -1173,15 +1180,16 @@ static int train_restore(int section)
         g_train_seed = g_shared->ai_replay_seed & 0xFFFF;
         *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
         g_train_warmup_length = g_train_warmup = 0;
-        g_train_section_start = g_shared->setup_frame[section * 4];
+        g_train_section_start = g_shared->setup_frame[slot_base(section)];
         g_train_restored_lives = READ_INT(ADDR_LIVES);
         g_episode = 0;
         return 1;
     }
-    int eval_start = g_shared->ai_eval && section == SECTION_OPENING;
-    g_train_slot = section * 4 + (int)(hook_random() % 4);
+    int opening = section >= 0 && section < SECTION_COUNT && SECTIONS[section].kind == SECTION_OPENING;
+    int eval_start = g_shared->ai_eval && opening;
+    g_train_slot = slot_base(section) + (int)(hook_random() % 4);
     if (eval_start) {
-        g_train_slot = section * 4; // the stage start
+        g_train_slot = slot_base(section); // the stage start
     }
     if (!snapshot_restore(g_train_slot, 0, &g_train_restore)) {
         log_line("episode loop: restore of slot %d FAILED, stopping", g_train_slot);
@@ -1189,12 +1197,12 @@ static int train_restore(int section)
     }
     g_train_seed = hook_random() & 0xFFFF;
     *(volatile unsigned short *)ADDR_RNG_B = (unsigned short)g_train_seed;
-    g_train_warmup_length = section == SECTION_OPENING ? (long)(hook_random() % 61) : 0;
+    g_train_warmup_length = opening ? (long)(hook_random() % 61) : 0;
     if (eval_start) {
         g_train_warmup_length = 0;
     }
     g_train_warmup = g_train_warmup_length;
-    g_train_section_start = g_shared->setup_frame[section * 4];
+    g_train_section_start = g_shared->setup_frame[slot_base(section)];
     g_train_restored_lives = READ_INT(ADDR_LIVES);
     g_episode = 0;
     return 1;
