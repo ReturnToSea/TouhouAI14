@@ -116,6 +116,17 @@ no buffer left out; the AI-on trace identical.
 **g. Checks:** 60,000-frame invincible traces at normal and no-draw speed are identical (they
 reached Stage 3); the AI-on Stage 1 trace is identical to the reference.
 
+### Whole-game run 1 started
+
+`whole-run1`, started 2:56 AM on `build-v6` (frozen copy of this code): `--whole-game 9
+--full-copies 3 --refresh-updates 150 --even-updates 1000 --total-updates 30000`, a new network
+(693 inputs, 128 units), the same rewards and PPO settings as run 6, quotas on, no automatic
+evaluations (the evaluation covers only Stage 1 until step f). The learning rate is planned over
+30,000 updates (about 33 hours at about 4 s a round), against run 6's 10,000: each section gets
+roughly a ninth of the practice Stage 1's sections had in run 6, so 10,000 would have run the
+learning rate down first. Run in parts, resumed with `--resume`. First 24 rounds: 3.4-4.2 s each,
+all 12 copies alive, no problems. Run 6 and its builds are untouched.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
