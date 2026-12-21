@@ -196,11 +196,12 @@ were dropped: at 98% there's no room left to see a difference. Order:
     the Stage 5 and 6 splits), checked on an invincible whole-game run
   - [x] b. Snapshots for any section (2026-12-21: switching through the existing refresh instead of in-process, so training never waits; checked on sections 6, 21 and 27)
   - [x] c. The 21 stage, section and phase inputs (693 in all); older layouts kept (2026-12-21; also the game exe made large address aware, so 4 snapshots fit in later stages)
-  - [ ] d. Rewards and episode ends in every section; full-game episodes across stage changes
-  - [ ] e. train.py: section choice (even for 1,000 updates, then half even and half by death rate,
+  - [x] d. Rewards and episode ends in every section; full-game episodes across stage changes (2026-12-21)
+  - [x] e. train.py: section choice (even for 1,000 updates, then half even and half by death rate,
     switching every 150 updates), per-section death rates for about 27 sections
-  - [ ] f. Evaluation for every section and full-game runs; evals.py and deaths.py reports for all stages
-  - [ ] g. Checks: trace, full speed against normal speed in every stage, a short trial
+  - [ ] f. Evaluation for every section and full-game runs; evals.py and deaths.py reports for all stages (can follow once the run is going: checkpoints are kept)
+  - [x] g. Checks: trace, full speed against normal speed (60,000 frames, to Stage 3), short trials (2026-12-21); also per-copy step quotas, since rounds waited on Stage 4
+  - [ ] Next speed-up: curved lasers carried on from the last decision (as bullet paths are), checked by the whole-game audit
 - [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
   the flags, to find setup problems and see where and why each stage dies before full-game training
 - [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value

@@ -220,7 +220,8 @@ typedef struct {
 #define STEPS_MAGIC 0x50545354u // "TSTP"
 #define STEPS_VERSION 1
 #define STEPS_HEADER_BYTES 64
-#define STEPS_CAPACITY 4096
+#define STEPS_PER_ROLLOUT 4096 // the default quota (wanted), and every copy's rollout before quotas
+#define STEPS_CAPACITY 16384 // room for a fast copy's quota (wanted); 4096 until 2026-12-21
 typedef struct {
     unsigned long magic, version, inputs, capacity, step_bytes, record_bytes;
     volatile unsigned long count;    // steps written so far in this rollout
@@ -228,7 +229,8 @@ typedef struct {
     volatile unsigned long update;   // the weights update these steps were collected with
     volatile float tail_value;       // value of the state after the last step, set when full
     volatile unsigned long wraps;    // times the buffer started over with no trainer waiting
-    unsigned long reserved[5];
+    volatile unsigned long wanted;   // steps per rollout, set by the trainer (0: capacity); the copy's quota
+    unsigned long reserved[4];
 } StepsHeader;
 
 typedef struct {

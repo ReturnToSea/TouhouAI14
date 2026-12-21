@@ -43,6 +43,8 @@ def main():
     parser.add_argument("--section", type=int, required=True, choices=range(1, 28),
                         help="1 to 27: the whole game's sections in play order (native/episode.c SECTIONS)")
     parser.add_argument("--rollouts", type=int, default=5)
+    parser.add_argument("--full-stage", type=int, default=0, choices=(0, 1, 2),
+                        help="ai_full_stage: 1 full Stage 1 episodes, 2 whole-game episodes (section 1 only)")
     parser.add_argument("--invincible", action="store_true",
                         help="test only: keep the player invincible in the loop, so episodes reach cut-offs and the boss's end")
     args = parser.parse_args()
@@ -50,6 +52,7 @@ def main():
     hook = Hook(args.pid)
     start_game(hook)
     hook.set("ai_playthrough", 1)
+    hook.set("ai_full_stage", args.full_stage)
     hook.set("ai_setup", args.section)
     hook.set("ai_weights_tag", weights_tag(f"check-rollout-{args.pid}"))
     hook.set("ai_hidden", 128)
@@ -74,7 +77,7 @@ def main():
         filled = time.monotonic() - started
         records, header = steps.take()
         problems = []
-        if header["count"] != steps.capacity:
+        if header["count"] != steps.wanted():
             problems.append(f"count {header['count']}")
         if header["update"] != update:
             problems.append(f"collected with update {header['update']}, expected {update}")

@@ -91,6 +91,7 @@ int ai_init(int hidden, int bullets, unsigned flags)
     memset(g_steps, 0, STEPS_HEADER_BYTES);
     g_steps->inputs = (unsigned long)g_layout.total;
     g_steps->capacity = STEPS_CAPACITY;
+    g_steps->wanted = STEPS_PER_ROLLOUT;
     g_steps->step_bytes = (unsigned long)g_step_size;
     g_steps->record_bytes = sizeof(StepRecord);
     g_steps->version = STEPS_VERSION;
@@ -105,7 +106,8 @@ static StepRecord *step_at(unsigned long index)
 
 int ai_buffer_full(void)
 {
-    return g_steps->count >= g_steps->capacity;
+    unsigned long wanted = g_steps->wanted;
+    return g_steps->count >= (wanted && wanted < g_steps->capacity ? wanted : g_steps->capacity);
 }
 
 void ai_buffer_reset(void)

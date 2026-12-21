@@ -182,12 +182,12 @@ def setup_copy(copy_info, weights_ready, errors):
         # Full-stage copies (train.py --full-copies): section 1 setup, then whole-stage episodes.
         if copy_info.get("full") and hook.get("version") < 24:
             raise RuntimeError("this hook build has no full-stage episodes (shared block version 24)")
-        hook.set("ai_full_stage", 1 if copy_info.get("full") else 0)
+        hook.set("ai_full_stage", int(copy_info.get("full") or 0))  # 1 Stage 1, 2 the whole game
         hook.set("ai_train", 1)
         hook.set("ai_playthrough", 1)
         hook.set("ai_setup", copy_info["section"])
         hook.set("speed", SPEEDS["no-draw"])
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + 300  # a play-through to Stage 6 takes about a minute
         while not hook.get("setup_done"):
             if time.monotonic() > deadline:
                 raise TimeoutError("setup pass didn't finish")
@@ -203,7 +203,9 @@ def check(records, inputs_bound=10.0):
     if not all(np.isfinite(records[k]).all() for k in ("inputs", "value", "reward", "log_probability", "end_value")):
         problems.append("not finite")
     if np.abs(records["inputs"]).max() > inputs_bound:
-        problems.append(f"input beyond {inputs_bound}: {float(np.abs(records['inputs']).max()):.2f}")
+        where = np.unravel_index(int(np.abs(records["inputs"]).argmax()), records["inputs"].shape)
+        problems.append(f"input beyond {inputs_bound}: {float(np.abs(records['inputs']).max()):.2f} "
+                        f"(input {int(where[1])}, section {int(records['section'][where[0]]) + 1})")
     if records["action"].min() < 0 or records["action"].max() > 17:
         problems.append("action out of range")
     if (records["log_probability"] > 1e-6).any():

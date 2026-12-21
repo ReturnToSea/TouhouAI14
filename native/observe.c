@@ -2393,6 +2393,12 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
         }
         row[2] = next_x * 0.125f;
         row[3] = next_y * 0.125f;
+        if (l->bullets - l->section != 5) {
+            // The 693-input layout: a bullet wrapping to the other edge (Stage 5) moves about 480 px
+            // in a frame, which read as 60; capped at 32 px a frame (older layouts unchanged).
+            row[2] = clamp(row[2], -4.0f, 4.0f);
+            row[3] = clamp(row[3], -4.0f, 4.0f);
+        }
         row[4] = b->radius * (1.0f / 16.0f);
         row[5] = 1.0f;
     }

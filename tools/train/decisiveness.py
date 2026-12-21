@@ -80,7 +80,7 @@ def collect(copy_info, args, tag, steps_wanted, out, errors):
                 raise TimeoutError(f"only {total} decisions")
             count = steps.header()["count"]
             if count < last:  # the hook started the buffer over: the rest of the old pass first
-                part = steps.records[last:steps.capacity].copy()
+                part = steps.records[last:steps.wanted()].copy()
                 last = 0
             else:
                 part = steps.records[last:count].copy()

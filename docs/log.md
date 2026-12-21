@@ -74,6 +74,48 @@ phases 0 and 1. Stage 2's midboss counts a short opening phase first (360 frames
 the audit too), so its real attacks are phases 1 and 2; harmless, since the numbering is always the same.
 The trace with the AI on is identical to the reference.
 
+### Steps d, e and g: whole-game episodes, section choice, step quotas; checks
+
+**d. Whole-game episodes** (`native/hook.c`, `ai_full_stage` 2): a full run goes on past each
+stage's boss into the next stage (as it already waited between sections), ending at a death, after
+Stage 6's boss, or at 120,000 frames. Deaths are counted per section (27), and the full-runs file
+gains `end_section` and `deaths_by_section`. A hit between sections costs the next section's death
+penalty. **Checked:** random play, invincible, synchronous rollouts from the Stage 1 start: one
+episode ran Stage 1 to Stage 5 with every section's inputs right and no wrong end, until the
+80,000-frame cap then in force (random play only passes bosses by timing out every phase, hence the
+raise to 120,000).
+
+**e. Section choice** (`train.py --whole-game N`): N copies each train one section and change it
+at each refresh (`--refresh-updates`): evenly (fewest copy-updates, kept in `sections.json` for a
+resume) until `--even-updates`, then half evenly, half the highest training death rate over the
+last 250 updates; never section 24 (Stage 6's 180-frame second stretch); a section another copy
+holds is left out while others are free. `--full-copies` play whole-game episodes. **Checked** in
+trials of 16 and 30 updates: switches by both rules, no failures, every copy closed at the end.
+
+**Rounds were 10 times slower than run 6** (about 18 s, against 1.75 s). Each copy's own speed,
+sampled during a trial: Stage 4's second stretch 430 frames/s, Stages 5-6 1,000-1,900, Stage 1 and
+the whole-game copies 4,100-4,900; every copy waited for the slowest (the fast ones idle about 90%
+of each round). Stage 4's cost is the look-ahead's curved lasers (2026-12-19 audit: 1,105 of 1,668
+µs a decision). Not the refresh: a trial with no refreshes was as slow.
+
+**Per-copy step quotas** (agreed): each copy's share of the round's 49,152 steps follows its own
+measured speed (steps per second while collecting, averaged over rounds, a copy's first round left
+out since its buffer began early), at least 512 steps, up to the buffer's new size of 16,384. The
+hook's step header has a `wanted` count (default 4,096, so other tools are unchanged). On by
+default with `--whole-game`. Every step is still collected with the current network. **Result:**
+rounds of about 4 s (30-update trial: 3.6-4.8 s), 4.5 times faster. Slow sections now give fewer
+steps per update (the Stage 4 copy about 800-1,500 of 49,152), which the death-rate choice can
+make up for; the curved-laser speed-up is next in the plan.
+
+**Stage 5's wrapping bullets:** with quotas, buffers from Stage 5 copies began to be left out by
+the input check: a bullet's next-frame movement input of about 60, a bullet wrapping to the other
+edge of the screen (about 480 px in a frame). In the 693-input layout the two movement inputs are
+now capped at ±4 (32 px a frame); older layouts are unchanged. **Checked:** a 30-update trial with
+no buffer left out; the AI-on trace identical.
+
+**g. Checks:** 60,000-frame invincible traces at normal and no-draw speed are identical (they
+reached Stage 3); the AI-on Stage 1 trace is identical to the reference.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

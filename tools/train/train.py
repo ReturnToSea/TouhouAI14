@@ -244,6 +244,15 @@ def main():
     parser.add_argument("--stop-at", type=int, default=0,
                         help="stop after this many updates, before the planned length, leaving the decay planned "
                              "for --total-updates (a short test that matches a longer run's early updates; 0: off)")
+    parser.add_argument("--whole-game", type=int, default=0, metavar="N",
+                        help="whole-game training (agreed 2026-12-21): N copies that each train one of the 27 sections "
+                             "and change section at each refresh (--refresh-updates), chosen by choose_section; "
+                             "--full-copies then play whole-game episodes (ai_full_stage 2). --per-section is ignored")
+    parser.add_argument("--even-updates", type=int, default=1000,
+                        help="whole-game: sections are chosen evenly until this update, then half evenly, half by death rate")
+    parser.add_argument("--quotas", type=int, default=None, choices=(0, 1),
+                        help="per-copy step quotas by speed (default: on with --whole-game, off otherwise)")
+    parser.add_argument("--min-quota", type=int, default=512, help="the fewest steps a copy gives each round")
     parser.add_argument("--full-copies", type=int, default=0,
                         help="copies whose episodes are the whole of Stage 1 (ai_full_stage), besides --per-section")
     parser.add_argument("--init-from", default="",
@@ -252,10 +261,18 @@ def main():
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build
     run_random.HIDDEN = SETTINGS["hidden"]
-    counts = [int(n) for n in args.per_section.split(",")]
-    assert len(counts) == 4 and sum(counts) > 0, "--per-section needs four counts"
-    slots = [section for section, n in zip((1, 2, 3, 4), counts) for _ in range(n)]
+    if args.quotas is None:
+        args.quotas = 1 if args.whole_game else 0
+    if args.whole_game:
+        counts = None
+        assert args.refresh_updates > 0, "--whole-game changes sections at refreshes: give --refresh-updates"
+        slots = [None] * args.whole_game  # sections chosen below, once the run state is loaded
+    else:
+        counts = [int(n) for n in args.per_section.split(",")]
+        assert len(counts) == 4 and sum(counts) > 0, "--per-section needs four counts"
+        slots = [section for section, n in zip((1, 2, 3, 4), counts) for _ in range(n)]
     full_from = len(slots)  # slot numbers past this play full-stage episodes
+    full_kind = 2 if args.whole_game else 1  # ai_full_stage: whole game, or Stage 1
     slots += [1] * args.full_copies
     s = SETTINGS
     run = Run(args.name)
@@ -272,8 +289,35 @@ def main():
             f.write(json.dumps(values) + "\n")
 
     def kind(c):
-        """A copy's section for counts and events: 1 to 4, or "full" for a full-stage copy."""
+        """A copy's section for counts and events: 1 to 27, or "full" for a full-stage copy."""
         return "full" if c.get("full") else c["section"]
+
+    # Whole-game section choice (docs/notes/plan.md, agreed 2026-12-21). Copy-updates per section
+    # (updates a copy has trained it for), kept in sections.json so a resume carries on evenly.
+    TRAINABLE = [k for k in range(1, 28) if k != 24]  # section 24: Stage 6's second stretch is 180 frames
+    section_file = run.dir / "sections.json"
+    try:
+        section_updates = {int(k): v for k, v in json.loads(section_file.read_text()).items()}
+    except (OSError, ValueError):
+        section_updates = {}
+    choice_rng = np.random.default_rng(args.seed + 7)
+
+    def choose_section(held, death_rate, k):
+        """The section for a copy changing section at update k. held: sections other copies have
+        now (live or setting up), left out while any other is free. Evenly (fewest copy-updates)
+        before --even-updates, then half evenly, half the highest training death rate over the last
+        250 updates."""
+        free = [x for x in TRAINABLE if x not in held] or TRAINABLE
+        rates = {int(sec): v["rate"] for sec, v in death_rate.items() if sec.isdigit() and v["rate"] is not None}
+        if k >= args.even_updates and choice_rng.random() < 0.5 and any(x in rates for x in free):
+            best = max(rates.get(x, -1.0) for x in free)
+            pick = [x for x in free if rates.get(x, -1.0) == best]
+            how = "death rate"
+        else:
+            least = min(section_updates.get(x, 0) for x in free)
+            pick = [x for x in free if section_updates.get(x, 0) == least]
+            how = "even"
+        return int(choice_rng.choice(pick)), how
 
     copies, launched = [], []
     model = optimizer = None
@@ -294,8 +338,10 @@ def main():
         session = time.strftime("%m%d-%H%M%S")  # new copy names each start, so a resume never reuses a job
         for n, section in enumerate(slots):
             job = f"{args.name}-{session}-c{n + 1}"
+            if section is None:
+                section, _ = choose_section({c["section"] for c in copies if not c["full"]}, {}, update)
             copies.append({"job": job, "section": section, "slot": n + 1, "pid": launch(job),
-                           "full": n >= full_from, "weights_tag": weights_tag(args.name)})
+                           "full": full_kind if n >= full_from else False, "weights_tag": weights_tag(args.name)})
             launched.append(copies[-1])
             time.sleep(1)
 
@@ -347,6 +393,7 @@ def main():
         copies = [c for c in copies if "hook" in c and not any(e.startswith(c["job"] + ":") for e in errors)]
         for c in copies:
             c["steps"] = Steps(c["pid"])
+            c["quota"] = c["steps"].wanted()  # 4096 until the quotas are set (the first buffer is under way)
             c["episodes"] = EpisodeTail(REPO / "runs" / c["job"] / "hook.log.episodes")
         run.set(phase="running", copies_alive=len(copies))
         started = last_checkpoint = last_kept = time.monotonic()
@@ -369,6 +416,7 @@ def main():
                     if errs:
                         raise RuntimeError("; ".join(errs))
                     new["steps"] = Steps(new["pid"])
+                    new["quota"] = new["steps"].wanted()
                     new["episodes"] = EpisodeTail(REPO / "runs" / new["job"] / "hook.log.episodes")
                     new["ready"] = True
                 except Exception as e:  # noqa: BLE001 - recorded at the next round
@@ -400,10 +448,15 @@ def main():
         def refresh(old):
             last_refresh[old["slot"]] = update
             refresh_count[0] += 1
-            new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": old["section"],
+            section, how = old["section"], None
+            if args.whole_game and not old.get("full"):
+                held = {c["section"] for c in copies + pending if not c.get("full") and c is not old}
+                section, how = choose_section(held, death_rate_now[0], update)
+            new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": section,
                    "slot": old["slot"], "full": old.get("full", False), "weights_tag": weights_tag(args.name),
                    "refreshes": old["job"]}
-            event(kind="refresh started", job=old["job"], new_job=new["job"], section=kind(old), update=update)
+            event(kind="refresh started", job=old["job"], new_job=new["job"], section=kind(old),
+                  new_section=kind(new), chosen_by=how, update=update)
             start_copy(new)
 
         def replace(old, reason, state=None):
@@ -434,6 +487,44 @@ def main():
             start_copy(new)
 
         evaluating = [None]
+        speeds = {}  # steps per second while collecting, per copy job (averaged over rounds)
+
+        def set_quotas(filled, round_start):
+            """Per-copy step quotas (agreed 2026-12-21): every round waited for the slowest copy, and
+            in the whole game Stage 4's copies run 10 times slower than Stage 1's. Each copy's share of
+            the round's steps follows its own speed, so they all fill at about the same time; at
+            least --min-quota each, and the same total as before (4096 a copy)."""
+            for c in copies:
+                c["rounds"] = c.get("rounds", 0) + 1
+                # A copy's first round says nothing: its buffer began filling before the round did.
+                if c["job"] in filled and c["rounds"] > 1:
+                    rate = c["quota"] / max(filled[c["job"]] - round_start, 0.02)
+                    old = speeds.get(c["job"])
+                    speeds[c["job"]] = rate if old is None else 0.5 * old + 0.5 * rate
+            total = 4096 * len(copies)
+            known = [speeds.get(c["job"]) for c in copies if c["job"] in speeds]
+            fallback = (sorted(known)[len(known) // 2] if known else 1.0)  # a new copy: the median speed
+            rate = {c["job"]: speeds.get(c["job"], fallback) for c in copies}
+            floor = min(args.min_quota, total // len(copies))
+            cap = min(c["steps"].capacity for c in copies)
+            quota = {j: floor for j in rate}
+            left, free = total - floor * len(rate), dict(rate)
+            while left > 0 and free:
+                weight = sum(free.values())
+                extra = {j: left * r / weight for j, r in free.items()}
+                left = 0
+                for j in list(free):
+                    want = quota[j] + extra[j]
+                    if want >= cap:
+                        left += want - cap
+                        quota[j] = cap
+                        del free[j]
+                    else:
+                        quota[j] = want
+            for c in copies:
+                c["quota"] = int(quota[c["job"]])
+                c["steps"].set_wanted(c["quota"])
+        death_rate_now = [{}]
 
         def evaluate_due():
             """Keeps update N's checkpoint and starts its evaluation, unless the last is still running."""
@@ -534,8 +625,8 @@ def main():
             for c in copies:
                 records, header = c["steps"].take()
                 p = check(records)
-                if header["count"] != header["capacity"] or header["update"] != update or not header["full"]:
-                    p.append(f"incomplete buffer: {header['count']} of {header['capacity']} steps, "
+                if header["count"] != c["quota"] or header["update"] != update or not header["full"]:
+                    p.append(f"incomplete buffer: {header['count']} of {c['quota']} steps, "
                              f"update {header['update']}, full {header['full']}")
                 if not np.isfinite(header["tail_value"]):
                     p.append("tail value not finite")
@@ -567,6 +658,8 @@ def main():
             if not finite(model):
                 raise RuntimeError(f"the network has non-finite weights after update {update}; not published")
             trained = time.monotonic()
+            if args.quotas:
+                set_quotas(filled, last)  # before the new weights, which start every copy's next rollout
             update += 1
             weights.publish(model, update)
             published = time.monotonic()
@@ -586,10 +679,17 @@ def main():
                     t[1] += n
             death_rate = {k: {"deaths": d, "episodes": n, "rate": round(d / n, 4) if n else None}
                           for k, (d, n) in sorted(rolling.items())}
+            death_rate_now[0] = death_rate
+            if args.whole_game:
+                for c in copies:
+                    if not c.get("full"):
+                        section_updates[c["section"]] = section_updates.get(c["section"], 0) + 1
+                section_file.write_text(json.dumps({str(k): v for k, v in sorted(section_updates.items())}))
             row = {"update": update - 1, "time": time.strftime("%H:%M:%S"),
                    "collect_s": round(all_full - last, 3), "gather_s": round(gathered - all_full, 3),
                    "train_s": round(trained - gathered, 3), "copies": len(copies),
-                   "steps": len(batch["action"]), **losses, "sections": sections, "problems": problems}
+                   "steps": len(batch["action"]), **losses, "sections": sections, "problems": problems,
+                   "quotas": {f'{c["slot"]}:{kind(c)}': c["quota"] for c in sorted(copies, key=lambda c: c["slot"])}}
             run.round(row)
             evaluate_due()
             last = published

@@ -65,6 +65,13 @@ class Steps:
                  "tail_value")
         return dict(zip(names, values))
 
+    def wanted(self):
+        return struct.unpack_from("<I", self.memory, 44)[0] or self.capacity
+
+    def set_wanted(self, n):
+        """Steps in this copy's next rollouts (its quota); read by the copy at each decision."""
+        struct.pack_into("<I", self.memory, 44, max(1, min(int(n), self.capacity)))
+
     def full(self):
         return struct.unpack_from("<I", self.memory, 28)[0] == 1
 

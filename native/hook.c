@@ -872,8 +872,9 @@ static int g_cur_section = 0; // the section being played: the copy's own, or in
 // rather than held, which pages through it (left alone it took 4,405 frames, measured). One line
 // per run goes to <log>.fullruns.
 #define FULL_LIMIT 16000L
+#define FULL_LIMIT_WHOLE 120000L // whole-game runs (ai_full_stage 2): random play, invincible, reached Stage 5 in 80,000
 static int g_full_waiting = 0; // a section has ended and the next hasn't started (boss entry, dialogue)
-static long g_full_deaths[4];
+static long g_full_deaths[SECTION_COUNT];
 static int g_full_first_section = -1;
 static long g_full_first_frame = -1;
 static long g_full_boss_frame = -1, g_full_boss_power = -1, g_full_boss_lives = -1;
@@ -885,6 +886,18 @@ static FILE *g_fullruns_file = NULL;
 static int full_runs(int section)
 {
     return (g_shared->ai_eval == 2 || g_shared->ai_full_stage) && section == SECTION_OPENING;
+}
+
+// Whole-game runs (ai_full_stage 2): a full run carries on past each stage's boss into the next
+// stage, to the end of Stage 6, instead of ending after Stage 1's boss.
+static int whole_game(void)
+{
+    return g_shared->ai_full_stage == 2;
+}
+
+static long full_limit_frames(void)
+{
+    return whole_game() ? FULL_LIMIT_WHOLE : FULL_LIMIT;
 }
 
 static long g_full_last_state = 1; // the player state last frame, for hits between sections
@@ -1006,15 +1019,21 @@ static void full_write(long game_frame, int end, int limit)
         if (!g_fullruns_file) return;
         fprintf(g_fullruns_file, "episode,slot,seed,policy,start_frame,end_frame,frames,end,limit,deaths,deaths_1,deaths_2,"
                                  "deaths_3,deaths_4,first_death_section,first_death_frame,boss_frame,boss_power,"
-                                 "boss_lives,boss_frames,boss_beaten,phase_timeouts,return\n");
+                                 "boss_lives,boss_frames,boss_beaten,phase_timeouts,return,end_section,deaths_by_section\n");
     }
-    long deaths = g_full_deaths[0] + g_full_deaths[1] + g_full_deaths[2] + g_full_deaths[3];
-    fprintf(g_fullruns_file, "%ld,%d,%u,%d,%ld,%ld,%ld,%d,%d,%ld,%ld,%ld,%ld,%ld,%d,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%.4f\n",
+    long deaths = 0;
+    char by_section[SECTION_COUNT * 8] = "";
+    for (int i = 0; i < SECTION_COUNT; i++) {
+        deaths += g_full_deaths[i];
+        _snprintf(by_section + strlen(by_section), sizeof(by_section) - strlen(by_section) - 1, i ? ";%ld" : "%ld",
+                  g_full_deaths[i]);
+    }
+    fprintf(g_fullruns_file, "%ld,%d,%u,%d,%ld,%ld,%ld,%d,%d,%ld,%ld,%ld,%ld,%ld,%d,%ld,%ld,%ld,%ld,%ld,%ld,%ld,%.4f,%d,%s\n",
             g_train_index, g_train_slot, g_train_seed, g_policy, g_train_start_frame, game_frame, g_episode_frames, end,
             limit, deaths, g_full_deaths[0], g_full_deaths[1], g_full_deaths[2], g_full_deaths[3], g_full_first_section + 1,
             g_full_first_frame, g_full_boss_frame, g_full_boss_power, g_full_boss_lives,
             g_full_boss_frame >= 0 ? g_episode_frames - g_full_boss_frame : -1, g_full_beaten, g_full_timeouts,
-            g_episode_return);
+            g_episode_return, g_cur_section + 1, by_section);
     fflush(g_fullruns_file);
 }
 static unsigned long g_restart_seen = 0;
@@ -1361,7 +1380,7 @@ static void train_frame(long game_frame, unsigned long *input)
             g_shared->ai_section = (unsigned long)next;
             g_train_section_start = game_frame;
             episode_start(next); // also reads the player state, for the next hit
-            if (next == SECTION_BOSS) {
+            if (SECTIONS[next].kind == SECTION_BOSS && SECTIONS[next].first_phase == 0) {
                 g_full_boss_frame = g_episode_frames;
                 g_full_boss_power = READ_INT(ADDR_POWER);
                 g_full_boss_lives = lives_now;
@@ -1373,7 +1392,7 @@ static void train_frame(long game_frame, unsigned long *input)
             train_decide(game_frame);
             *input = episode_dialogue() ? ((g_ai_last_input & ~0x1ul) | ((game_frame % 10) ? 0x1ul : 0))
                                         : g_ai_last_input;
-            if (g_episode_frames < FULL_LIMIT) {
+            if (g_episode_frames < full_limit_frames()) {
                 return;
             }
         }
@@ -1384,9 +1403,10 @@ static void train_frame(long game_frame, unsigned long *input)
     if (waiting_death) {
         // A hit between sections: the death penalty of the section being entered (the gap before
         // the boss is the boss's), as a hit inside a section would get.
-        r.parts.death = episode_death_penalty(g_cur_section < SECTION_BOSS ? g_cur_section + 1 : SECTION_BOSS);
+        // (After a stage's boss, the next stage's opening.)
+        r.parts.death = episode_death_penalty(g_cur_section + 1 < SECTION_COUNT ? g_cur_section + 1 : g_cur_section);
     }
-    int full_limit = full && g_episode_frames >= FULL_LIMIT;
+    int full_limit = full && g_episode_frames >= full_limit_frames();
     // Safety net: a dying player or lost life that the episode logic didn't end on. Counted and
     // logged, and ended as a death, so the copy can never reach game over (which crashes with no
     // sound device: the continue screen is the pause menu).
@@ -1408,6 +1428,11 @@ static void train_frame(long game_frame, unsigned long *input)
             end = END_NONE;
         } else if (end == END_BOSS_DONE) {
             g_full_beaten = r.parts.clear > 0.0f;
+            if (whole_game() && g_cur_section + 1 < SECTION_COUNT && !full_limit) {
+                g_full_waiting = 1; // on to the next stage
+                g_full_last_state = state;
+                end = END_NONE;
+            }
         }
         if (full_eval) {
             full_keep_lives();
