@@ -203,7 +203,7 @@ were dropped: at 98% there's no room left to see a difference. Order:
   - [x] g. Checks: trace, full speed against normal speed (60,000 frames, to Stage 3), short trials (2026-12-21); also per-copy step quotas, since rounds waited on Stage 4
   - [x] Curved lasers carried on from the last decision (2026-12-21: exact, Stage 4 44% faster)
   - [x] Deaths with no warning: a removed bullet's last test, and enemies that turn solid (2026-12-21, `build-v11`)
-  - [ ] Stage 6 boss phases 5-8: about 6 deaths per whole-game run, find out why
+  - [x] Stage 6 boss phases 5-8: found (2026-12-21): too little practice, then the hitbox-growing spell; hitbox size added as an input (`build-v15`)
 - [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
   the flags, to find setup problems and see where and why each stage dies before full-game training
 - [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value

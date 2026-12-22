@@ -377,6 +377,49 @@ section starts come from a random player.
 **Moved to `build-v14`** at update 14,294, with the 256 new inputs' weights at 0
 (`update-14295-693.pt` is the network before the move).
 
+The same network on `build-v14` (`eval-14050-v14`): also 2.03 deaths per run, 41 runs with 2 deaths or
+fewer, 3 without a death, so the build change did no harm.
+
+### Update 16,128: 2.10 deaths per run; what kills in Stages 4 and 6; the hitbox size input (`build-v15`)
+
+Same evaluation, on `build-v14`. Whole-game deaths by section, 60 runs each:
+
+| Section | 14,050 | 14,050 on v14 | 16,128 |
+|---|---|---|---|
+| Stage 2 boss | 5 | 7 | 21 |
+| Stage 3 midboss | 12 | 15 | 3 |
+| Stage 4 opening | 24 | 24 | 12 |
+| Stage 4 second stretch | 24 | 19 | 24 |
+| Stage 6 boss, phases 1-4 | 0 | 2 | 11 |
+| Stage 6 boss, phases 5-8 | 30 | 32 | 20 |
+| Stage 6 boss, phases 9-end | 4 | 5 | 11 |
+| **Deaths per run, whole game** | **2.03** | **2.03** | **2.10** |
+| Runs without a death | 8 | 3 | 6 |
+
+No overall gain in 2,000 updates: some sections improved while others got worse. That is what a
+network too small for all the sections would look like, but one evaluation can't show it (**unknown**).
+
+**Stage 4: lasers.** On v14 at 14,050 they were nearest in 38 of the 43 deaths before the boss, and 16 of
+the 24 opening deaths were at the left wall. In 14 of the 43 nearly every move went from clear to not
+clear in one decision, as a laser was fired close by. Checked decision by decision: in 5 of the 14 no
+move was clear for 30 frames at any later point, and in 9 there was one. At 16,128, 13 such deaths, all
+with a clear move at some point. So a warning before a laser is fired would save few deaths; put off.
+
+**Stage 6: the hitbox-growing spell.** The boss's 8th phase had 27 of the 40 Stage 6 deaths (v14,
+14,050) and 17 of 46 at 16,128, nearly all at the bottom of the screen. Every bullet nearest at those
+deaths was 5 to 17 px too far to touch the usual hitbox, which fits the grown one (that this phase is
+the fourth spell is inferred from it). The look-ahead has used the grown size since the audit, but the
+network wasn't told it.
+
+**Added:** one input, the 950th: the player's hitbox radius over its usual, in 20 px, so 0 except in that
+spell. Current size only: the growth takes 2 seconds, and the look-ahead has the coming sizes. 949-input
+networks get theirs back with `OBS_NO_HITBOX`. **Checked:** right in all 4,822 decisions compared with
+the game's memory over two whole games (`inputs-4`), 156 of them grown, up to 21.60 px; and update
+16,128 with and without it played 120 of 120 episodes the same (6 sections).
+
+**Moved to `build-v15`** at update 16,494 (`update-16494-949.pt` is the network before the move). Still not
+known in the look-ahead: the growth before the enemy script starts it.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
