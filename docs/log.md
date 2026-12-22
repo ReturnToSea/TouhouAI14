@@ -14,6 +14,9 @@ Newest first.
   5 or 6 lost only while the encoder starts, before the run.
 - **Sound recording:** `native/game_audio.c` records one process's sound only. Each frame's sound is taken from the time it was drawn, because the
   game runs at slightly under 60 frames a second. **Not checked by ear yet.**
+- **First full recording:** seed 1007, no deaths, final boss beaten, 79,744 frames, score about 617 million, 22 min 20 s, 4.0 GB; no frame lost during the run, 60 different pictures a
+  second at three places checked. In `runs/full-video/` (not in git). The same seed watched live earlier lasted 79,875 frames, so it isn't the same run move for move (a copy's first
+  runs don't always repeat).
 - Training and evaluation copies start with sound off and never wrap the present call. **Not yet checked:** a training or evaluation run on `build-v16`; do that before using it for either.
 
 ### Sharper choices: random play can match top-choice play without training
