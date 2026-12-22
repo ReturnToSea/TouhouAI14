@@ -2,6 +2,15 @@
 
 Newest first.
 
+## 2026-12-22
+
+### Whole-game run 1 restarted with the stall fix
+
+Stopped at update 21,149 (11:57 PM on 2026-12-21, on 11 copies) and resumed at 11:58 PM with 12 copies, the same build (`build-v15`) and
+settings. The network before the restart is kept as `update-21150.pt`. The first 5 new copies each started at 512
+steps and had a share set by their own speed one round later (Stage 3 midboss 3,295, Stage 6 opening 4,741, Stage 2 midboss 2,589); rounds of 2.3 to 5.3 s, no replacement.
+**Not yet seen:** a switch to the Stage 4 boss, the section that stalled.
+
 ## 2026-12-21
 
 ### Whole-game plan, and step a: sections for all six stages
