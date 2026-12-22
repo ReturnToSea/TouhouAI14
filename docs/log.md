@@ -4,6 +4,19 @@ Newest first.
 
 ## 2026-12-22
 
+### Update 26,000: the newest 10-checkpoint average is worse, at one spot in Stage 5
+
+The mean of the 10 newest kept checkpoints (20,986-25,683), 120 greedy full runs on seeds 1001-1006, no errors: **0.92 deaths per run
+(0.74-1.10), 49 of 120 without a death.** The best so far, the 10 from 18,033-22,191, had 0.64 and 66 on the same seeds (difference +0.04 to
++0.51, 95%).
+
+Stage 5's second stretch explains most of it: 29 deaths against 2, 27 of them by touching an enemy (the left-wall habit below). Without
+that section the two are about equal: 0.68 and 0.63.
+
+**Training hardly sees it.** Practising that section, the run dies in about 3% of attempts, flat since 19,000, while greedy full runs died there
+24 times per 100. Training plays with randomness, which probably keeps moving the player off the wall (**assumed**, not tested), so there is little to learn
+from. The entropy hasn't fallen since 18,000 (2.13 to 2.18). This is a reason to try a lower entropy weight in a follow-up run.
+
 ### Averages of saved networks to update 23,691: the best is 0.64 deaths per run
 
 Greedy full runs on `build-v15`, 60 on seeds 1001-1003 and 60 on 1004-1006. All are plain means of kept checkpoints.
