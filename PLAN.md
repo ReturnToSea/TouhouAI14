@@ -32,6 +32,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Watchdog** (2026-12-16): exited copies (checked every 2 s) and stalled ones (30 s) are replaced with a new copy for the same section, which joins once its setup pass is done; at most 3 per section an hour. Verified by killing and by stalling a copy
 - [x] **Slow copies replaced as stalled** (2026-12-21): fixed in `train.py` (new copies start at the smallest step share; a copy still recording steps gets up to 2 minutes). Running in whole-game run 1 since update 21,150; the first switch to the Stage 4 boss went without a stall
 - [ ] **Practice starts later than real play** (found 2026-12-22): in all five "second stretch" sections trained, the untrained setup pass lets the midboss time out, so practice skips the first enemies ([log](docs/log.md)). To fix before the next run
+- [ ] **Reminder: a short clip for the notes site** (asked for 2026-12-22): a 20-30 s highlight cut from a recorded run, well under GitHub's 100 MB file limit. The full video doesn't go in the repo
 - [x] **Rebalanced copies** (2026-12-16): `--per-section 5,3,1,3`
 - [x] **`native/build` rebuilt** with shared block version 22 (2026-12-16)
 - [x] **One weights block per run** (2026-12-16): two runs at once used to overwrite each other's weights

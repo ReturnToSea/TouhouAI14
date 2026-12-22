@@ -54,13 +54,17 @@ def desktop(*args):
 BUILD = REPO / "native" / os.environ.get("TH14_BUILD", "build")
 
 
+# Launcher options for sound: off everywhere, except view.py --sound.
+SOUND = "mute nosound"
+
+
 def launch(job):
     if (REPO / "runs" / job).exists():
         # desktop.ps1 refuses an existing job, and the old stdout.log would give a stale pid.
         raise RuntimeError(f"job folder already exists: {job}")
     desktop("-Action", "start", "-Job", job, "-Exe", str(BUILD / "launch.exe"), "-Cwd", str(REPO),
             "-ArgLine", f'"{GAME}" "{BUILD / "th14hook.dll"}" "{REPO / "runs" / job / "hook.log"}" '
-            "mute nosound")
+            f"{SOUND}")
     log = REPO / "runs" / job / "stdout.log"
     for _ in range(100):
         time.sleep(0.2)

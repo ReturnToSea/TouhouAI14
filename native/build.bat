@@ -23,11 +23,15 @@ if defined HOOK_DEFINES set FLAGS=%FLAGS% %HOOK_DEFINES%
 cl %FLAGS% launch.c /Fe%OUT%\launch.exe /link kernel32.lib
 if errorlevel 1 exit /b 1
 
+rem Records one game copy's sound (tools/train/view.py).
+cl %FLAGS% game_audio.c /Fe%OUT%\game_audio.exe /link ole32.lib mmdevapi.lib
+if errorlevel 1 exit /b 1
+
 rem The networks get the same flags in the hook and in net_test, so the test checks the same code.
 cl %FLAGS% /arch:AVX2 /fp:fast /c ai.c net.c observe.c episode.c audit.c
 if errorlevel 1 exit /b 1
 
-cl %FLAGS% /LD hook.c region.c %OUT%\ai.obj %OUT%\net.obj %OUT%\observe.obj %OUT%\episode.obj %OUT%\audit.obj /Fe%OUT%\th14hook.dll /link kernel32.lib ole32.lib
+cl %FLAGS% /LD hook.c region.c video.c %OUT%\ai.obj %OUT%\net.obj %OUT%\observe.obj %OUT%\episode.obj %OUT%\audit.obj /Fe%OUT%\th14hook.dll /link kernel32.lib ole32.lib
 if errorlevel 1 exit /b 1
 
 cl %FLAGS% net_test.c %OUT%\net.obj /Fe%OUT%\net_test.exe

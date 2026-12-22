@@ -15,6 +15,7 @@
 #include "net.h"
 #include "region.h"
 #include "shared.h"
+#include "video.h"
 
 // Game addresses, for th14.exe v1.00b. See docs/notes/th14-map.md.
 #define ADDR_INPUT_FUNCTION 0x401CD0
@@ -131,7 +132,8 @@
 
 static HANDLE g_log = INVALID_HANDLE_VALUE;
 static SharedBlock *g_shared = NULL;
-static int g_mute_pending = 0;
+static int g_mute = 0;
+static int g_mute_pending = 0; // to mute, or with sound on to unmute, on the first frame
 static int g_no_sound = 0;
 static unsigned long g_sound_drains = 0;
 static unsigned long g_sound_dropped = 0;
@@ -768,6 +770,7 @@ static int slot_base(int section)
 {
     return (section < 4 ? section : section % 4) * SETUP_PER_SECTION;
 }
+static int whole_game(void);
 static void setup_tick(long game_frame)
 {
     if (!g_shared->ai_setup || g_shared->setup_done || !g_episode ||
@@ -783,12 +786,16 @@ static void setup_tick(long game_frame)
         return; // already taken
     }
     SnapshotStats stats = {0};
-    int ok = snapshots_allowed() && snapshot_take(slot, &stats);
+    // With sound on, snapshots aren't allowed, but whole-game evaluation runs never restore one (each
+    // starts with the game's own restart, see train_frame). So the setup goes on without them there,
+    // for watching or recording runs with sound (tools/train/view.py).
+    int unsaved = !g_no_sound && g_shared->ai_eval == 2 && whole_game();
+    int ok = unsaved || (snapshots_allowed() && snapshot_take(slot, &stats));
     BYTE *player = READ_PTR(ADDR_PLAYER_PTR);
     log_line("setup: slot %d (section %d, frame %ld into it) at game frame %ld, power %ld, player at %.1f, %.1f: "
              "%s, %lu us", slot, g_episode_section, g_episode_frames, game_frame, (long)READ_INT(0x4F5858),
              player ? *(float *)(player + 0x5E0) : 0.0f, player ? *(float *)(player + 0x5E4) : 0.0f,
-             ok ? "ok" : "FAILED", stats.micros);
+             unsaved ? "not saved (sound on)" : ok ? "ok" : "FAILED", stats.micros);
     if (!ok) {
         g_shared->ai_setup = 0;
         return;
@@ -1687,8 +1694,9 @@ static const GUID MM_DEVICE_ENUMERATOR_IID = {
 static const GUID AUDIO_SESSION_MANAGER_IID = {
     0xBFA971F1, 0x4D5E, 0x40BB, {0x93, 0x5E, 0x96, 0x70, 0x39, 0xBF, 0xBE, 0xE4}};
 
-// Mutes this game's audio session, without changing anything for other programs.
-static void mute_audio(void)
+// Mutes or unmutes this game's audio session, without changing anything for other programs. Windows
+// remembers the setting for the game, so a copy with sound has to undo an earlier copy's mute.
+static void mute_audio(BOOL mute)
 {
     IMMDeviceEnumerator *enumerator = NULL;
     IMMDevice *device = NULL;
@@ -1709,9 +1717,9 @@ static void mute_audio(void)
         result = IAudioSessionManager_GetSimpleAudioVolume(manager, NULL, 0, &volume);
     }
     if (SUCCEEDED(result)) {
-        result = ISimpleAudioVolume_SetMute(volume, TRUE, NULL);
+        result = ISimpleAudioVolume_SetMute(volume, mute, NULL);
     }
-    log_line("mute result: %08lx", (unsigned long)result);
+    log_line("%s result: %08lx", mute ? "mute" : "unmute", (unsigned long)result);
 
     if (volume) ISimpleAudioVolume_Release(volume);
     if (manager) IAudioSessionManager_Release(manager);
@@ -2360,6 +2368,9 @@ static void wrap_test_cooperative_level(void)
         VirtualProtect(entry, sizeof(void *), old, &old);
         log_line("device check wrapped");
     }
+    if (!g_no_sound && video_wrap(device)) { // copies for viewing only, never training
+        log_line("present wrapped, for recording");
+    }
 }
 
 // In AI mode, never let a device reset open the pause menu: nothing would close it.
@@ -2474,7 +2485,7 @@ static void __cdecl hook_input(void)
 
     if (g_mute_pending) {
         g_mute_pending = 0;
-        mute_audio();
+        mute_audio(g_mute);
     }
 
     if (g_shared->mode != MODE_AI) {
@@ -2598,8 +2609,9 @@ static void install(void)
     }
 
     char mute[8];
-    g_mute_pending = GetEnvironmentVariableA("TOUHOU_HOOK_MUTE", mute, sizeof(mute)) > 0;
+    g_mute = GetEnvironmentVariableA("TOUHOU_HOOK_MUTE", mute, sizeof(mute)) > 0;
     g_no_sound = GetEnvironmentVariableA("TOUHOU_HOOK_NOSOUND", mute, sizeof(mute)) > 0;
+    g_mute_pending = g_mute || !g_no_sound;
     if (g_no_sound) {
         if (patch_import_ordinal("DSOUND.dll", DSOUND_CREATE8_ORDINAL, hook_dsound_create8)) {
             log_line("no sound device: DirectSoundCreate8 replaced");

@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-22
 
+### Watching and recording full runs with sound (`build-v16`, `tools/train/view.py`)
+
+- **Sound on:** copies with sound couldn't be set up, since the setup pass saves snapshots and those need `nosound`. Whole-game evaluation runs never restore
+  one (each starts with the game's restart), so with sound on they now go without. The hook also unmutes the game: Windows had remembered the mute from
+  training copies, which recorded as silence.
+- **Picture:** capturing the window from outside (Windows' own window capture, through ffmpeg) got only 32 and then 21 different pictures a second of 60. The hook now copies each picture as the game
+  presents it (`native/video.c`) into shared memory for `view.py`, which passes them to the graphics card's encoder: 60.0 a second in two tests, with
+  5 or 6 lost only while the encoder starts, before the run.
+- **Sound recording:** `native/game_audio.c` records one process's sound only. Each frame's sound is taken from the time it was drawn, because the
+  game runs at slightly under 60 frames a second. **Not checked by ear yet.**
+- Training and evaluation copies start with sound off and never wrap the present call. **Not yet checked:** a training or evaluation run on `build-v16`; do that before using it for either.
+
 ### Sharper choices: random play can match top-choice play without training
 
 Training plays by rolling the policy's odds; evaluations take the top choice. Test: the best network with its last actor layer multiplied by 2 and by 4,
