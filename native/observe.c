@@ -1460,6 +1460,13 @@ static float player_radius_now(BYTE *player)
     return base;
 }
 
+// How much bigger the radius is than the player's usual one.
+static float player_radius_over(BYTE *player, float radius)
+{
+    BYTE *shot = player ? READ_PTR(player + PLAYER_SHOT_DATA) : NULL;
+    return shot ? radius - READ_FLOAT(shot + 4) : 0.0f;
+}
+
 // Fills g_player_r; returns its largest value.
 static float player_radius_ahead(BYTE *player)
 {
@@ -1552,6 +1559,7 @@ void observe_layout(int bullets, unsigned flags, ObsLayout *l)
     int extra = !(flags & (OBS_LEGACY | OBS_NO_DANGER | OBS_OLD_SECTION | OBS_NO_EXTRA));
     l->lasers_near = n; n += extra ? OBS_LASERS_NEAR * OBS_LASER_NEAR_INPUTS : 0;
     l->contact = n;     n += extra ? OBS_ENEMIES : 0;
+    l->hitbox = n;    n += extra && !(flags & OBS_NO_HITBOX) ? 1 : 0;
     l->grid = n;      n += (flags & OBS_GRID) ? GRID_SIZE * GRID_SIZE : 0;
     l->total = n;
 }
@@ -3116,6 +3124,7 @@ void observe_build(const ObsLayout *l, unsigned flags, const ObsContext *c, floa
         build_lasers_near(out + l->lasers_near, px, py);
         build_contact(out + l->contact);
     }
+    if (l->grid > l->hitbox) out[l->hitbox] = player_radius_over(player, player_radius) / OBS_HITBOX_SCALE;
     if (l->lasers_near > l->danger) {
         // From the look-ahead values just built (first frame hit / 30, 1 for none within 30 frames).
         float *danger = out + l->danger;

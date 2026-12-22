@@ -64,6 +64,7 @@ def snapshot(game):
          "invincible": game.value(base + 0x182C4, "<i")}
     shot = game.value(u32(p, 0x688) + 4, "<f")
     grown = game.value(base + 0x182D4, "<I") & 0x10
+    s["usual_radius"] = shot
     s["radius"] = shot * (game.value(base + 0x18308, "<f") * 3.6 if grown else 1.0)
     s["bullets"] = {}
     for node in linked(game, game.pointer(game.pointer(0x4DB530) + 0x80)):
@@ -364,6 +365,12 @@ def compare(h, v, s, T, state):
     T.check("danger flags match the look-ahead", list(danger) == want, 0, where)
     if h[3] >= 949:
         compare_extra(v, IT + 24 + 54, s, T, state, follow, where)
+    if h[3] >= 950:
+        grown = s["radius"] - s["usual_radius"]
+        name = "hitbox size" + (" (grown)" if grown else "")
+        T.near(name, v[949] * 20, grown, where, 0.01)
+        if grown:
+            state["radius_max"] = max(state.get("radius_max", 0), s["radius"])
     return follow
 
 
@@ -457,7 +464,8 @@ def report(T, states, errors):
     out += ["", "Right every time:"] + [f"  {k}: {T.n[k]}" for k in names if not T.bad[k]]
     out += ["", "Counts:"] + [f"  {k[7:]}: {v}" for k, v in sorted(T.n.items()) if k.startswith("count: ")]
     out += [f"  most lasers at once {max(s['lasers_max'] for s in states)}, "
-            f"most enemies {max(s['enemies_max'] for s in states)}", "",
+            f"most enemies {max(s['enemies_max'] for s in states)}",
+            f"  largest hitbox radius seen {max(s.get('radius_max', 0) for s in states):.2f} px (0: never grown)", "",
             "Boss phases: (stage, fight, phase given, HP it ends at, spell card): times seen"]
     phases = sum((s["phases"] for s in states), collections.Counter())
     out += [f"  {k}: {n}" for k, n in sorted(phases.items(), key=str)]

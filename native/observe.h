@@ -14,6 +14,7 @@
 #define OBS_NO_DANGER 0x20      // no danger flags: the inputs of 2026-12-18 to 2026-12-20 (623), run 6 and earlier
 #define OBS_OLD_SECTION 0x40    // the 5 Stage 1 section inputs instead of the 21 whole-game ones (677 with danger flags)
 #define OBS_NO_EXTRA 0x80       // nothing after the danger flags: the inputs of 2026-12-21 (693), whole-run1 to about update 14,000
+#define OBS_NO_HITBOX 0x100     // no hitbox size: the inputs of later on 2026-12-21 (949), whole-run1 to about update 16,500
 #define OBS_SECTION_INPUTS 21   // stage (6), kind of section (4), boss or midboss phase (10), frames into it (1)
 #define OBS_PHASES 10
 
@@ -26,6 +27,9 @@
 #define OBS_LASERS_NEAR 24
 #define OBS_LASER_NEAR_INPUTS 10
 #define OBS_ITEMS 8
+// The player's hitbox size, added last (2026-12-21): how much its radius is over the usual, in 20 px. 0 except in
+// Stage 6's fourth boss spell, which grows it from 2 px to 21.6.
+#define OBS_HITBOX_SCALE 20.0f
 #define OBS_LOOKAHEAD_FRAMES 30
 // Danger flags (2026-12-20), 3 per move: 1 if the look-ahead shows holding it hits within this many frames.
 // 2 is before the next decision (one every 2 frames) can change anything.
@@ -34,7 +38,7 @@ static const int OBS_DANGER_FRAMES[OBS_DANGER_LEVELS] = {2, 4, 8};
 
 // Where each group starts in the vector, in floats, and how many entries it has.
 typedef struct {
-    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, danger, lasers_near, contact, grid, total;
+    int player, section, bullets, summary, lookahead, lasers, enemies, boss, items, danger, lasers_near, contact, hitbox, grid, total;
     int bullet_count;
 } ObsLayout;
 

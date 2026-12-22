@@ -50,6 +50,8 @@ OBS_OLD_SECTION = 0x40  # native/observe.h
 OLD_SECTION_INPUTS = 677  # 2026-12-20: danger flags, the 5 Stage 1 section inputs
 OBS_NO_EXTRA = 0x80  # native/observe.h
 NO_EXTRA_INPUTS = 693  # 2026-12-21: before the lasers by real shape and when enemies can hurt
+OBS_NO_HITBOX = 0x100  # native/observe.h
+NO_HITBOX_INPUTS = 949  # 2026-12-21: before the player's hitbox size
 POLICIES = {"sample": 0, "greedy": 1, "random": 2, "still": 3, "dodge": 4}
 
 
@@ -63,6 +65,8 @@ def obs_flags(inputs):
         return OBS_OLD_SECTION
     if inputs == NO_EXTRA_INPUTS:
         return OBS_NO_EXTRA
+    if inputs == NO_HITBOX_INPUTS:
+        return OBS_NO_HITBOX
     return 0
 
 def read_rows(path):
