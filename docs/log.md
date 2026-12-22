@@ -470,6 +470,33 @@ Same evaluation, on `build-v15`. Every run beat the game, none hit the time limi
   still clear 30 frames before the hit or fewer, so the mistake comes earlier than the last half second.
 - **Causes:** wrong choice 52, enemy contact 11, boxed in 2, missed by the look-ahead 1.
 
+### The hitbox-growing spell: every death could still be avoided just before it happened
+
+Replayed update 18,034's 60 attempts at Stage 6 boss phases 5-8 (seeds 1001-1003, greedy; all 60 ended
+exactly as in the evaluation) and recorded the whole spell: every 4 frames, all bullets, the player and
+the network's inputs. 53 reached the spell, 35 survived it, 18 died.
+
+**The spell (seen in all 53):** the boss has 1 HP throughout and the spell lasts about 2,700 frames whatever
+the player does, so it can only be survived. The hitbox starts growing at timer 208 every time; the first
+bullets come at about 300, and it is full size at about 330. Small slow rings, and large bullets (radius 10.8) that
+turn fast (5.85 px a frame) in waves, three ways: at the player and about 35 degrees either side.
+So **no warning before the growth is needed**: nothing can hit until it is almost over.
+
+**Could the deaths be avoided?** For the 17 deaths after timer 600, worked backwards over every
+possible sequence of moves against the recorded bullets, with the game's own hit test (distance² < r² + R²; with it,
+no recorded position before a death counts as a hit). A way to survive existed until a median of 8 frames before the
+hit (0 to 16), or 16 frames with 3 px to spare. It assumes bullets keep straight after the death and none
+fired later matter. The look-ahead covers 30 frames, so its range isn't what limits this spell.
+
+**The network:** the look-ahead alone (policy `dodge`) survived 5 of 42, the network 35 of 53. The hitbox
+input is starting to be used: setting it to 0 changes 10% of the choices. The network's own estimate of what is to come only
+falls about 20 to 30 frames before a death. 17 of the 18 deaths were within 10 px of the bottom edge, but the
+network spends 63% of its time below y 415 and survivors stand there too, so height alone doesn't explain them.
+
+**Practice:** this section gets about 5% of the training steps, and about half of an attempt is spent before the spell.
+Its practice death rate: 57% (updates 12,000-13,500), 43%, 39%, 36%, 31% (18,000 on, 632 attempts). It got
+almost no practice from 4,500 to 10,500. **Most likely cause (inferred): too little practice of the spell itself.**
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
