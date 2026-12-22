@@ -543,6 +543,31 @@ between runs (+0.33 to +1.23, 95%, resampling runs). Most of it: Stage 5 boss ph
 Stage 3 midboss 0 to 9, Stage 2 boss 6 to 11. The hitbox-growing spell's section stayed at 18, though its own attempts improved from 35 to 48 of 60 cleared.
 So 1.10 wasn't a level the training had settled at. **Being checked:** whether networks saved in between swing as much, and whether averaging their weights helps.
 
+### Averaging saved networks: 0.84 deaths per run
+
+Is 1.88 at 20,020 a decline or a swing? The networks saved in between, 60 whole-game runs each (seeds 1001-1003, greedy, `build-v15`):
+
+| Network | Deaths per run | Runs without a death |
+|---|---|---|
+| 18,034 | 1.10 | 21 |
+| 18,416 | 1.43 | 9 |
+| 18,882 | 1.23 | 7 |
+| 19,268 | 1.27 | 14 |
+| 19,764 | 1.25 | 16 |
+| 20,020 | 1.88 | 9 |
+| **Average of their weights** | **0.88** | **24** |
+
+- **A swing.** Sections go up and down between networks an hour or less apart (Stage 2 boss: 6, 3, 15, 16, 13, 11), so one network's
+  evaluation can mislead by several tenths.
+- **The average** is the plain mean of the weights of the 7 checkpoints from 18,033 to 20,020 (18,033 and 18,034 are nearly the same network, so that one
+  counts about double). On new seeds (1004-1006): 0.80 and 29 runs without a death, against 1.07 and 22 for 18,034. Both sets together: **0.84 (0.68 to 1.01,
+  95%), 53 of 120 runs without a death**. Better than a typical checkpoint; against 18,034, the best, the difference is -0.49 to +0.01, so not quite certain.
+- What is left for the average, 120 runs: Stage 6 boss phases 5-8 20 deaths, phases 9-end 16, Stage 4 boss 9, Stage 4 opening 8, 7 each for the Stage 2 boss and Stage 6 opening.
+- **Network size:** one 128-unit network can do most sections well at once, so size isn't shown to be the limit yet.
+
+**The false stalls started again** (Stage 4 boss, old script still running): 10 replacements from 23:13 to 23:26, then the copy was dropped at update 20,582, so the run is on
+11 copies until it is restarted. The extra evaluations slowed the game copies, which likely set it off.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
