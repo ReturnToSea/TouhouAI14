@@ -4,6 +4,38 @@ Newest first.
 
 ## 2026-12-22
 
+### Where and why the best network still dies
+
+All 176 deaths of the 10-checkpoint average's 280 full runs, from the death logs (the last 3 s of inputs, replayed through the network: the
+recorded move was its top choice every time), plus the player's position in 84 more full runs.
+
+| Group | Deaths | What happens |
+|---|---|---|
+| Stage 6 boss, phases 5-end | 58 | Dense bullets. Usually down to 3 or fewer clear moves of 18 by 30 frames before the hit |
+| Lasers in Stages 2 and 4 | 31 | Cornered early: by 20-24 frames before the hit there is usually one clear move or none |
+| Enemies or a midboss at a fixed time and place | about 27 | Stage 6 opening 16 (enemies appear on the player, no warning), Stage 4 midboss 7, Stage 2 midboss 3, Stage 5 second stretch 1 |
+| Stage 5 boss, frames 14,679-14,997 | 13 | All 13 had drifted left to x -43 to -61; other passes stay near x 0 |
+| Everything else | 47 | Spread over 14 sections |
+
+- **It gets cornered before the final mistake.** 136 deaths are "wrong choice" (a clear move existed in the last 3 s), but the last one usually came
+  about 8 frames before the hit, with one clear move left, which the network gave about 5%. 140 of the 176 last had 6 or more clear moves at least 15 frames before.
+- **Stage 4 midboss:** all 7 at frame 5,042, when it turns solid. In the two looked at step by step, the network steered at it for up to 28 frames with
+  its own look-ahead showing the hit and 14 to 17 other moves clear.
+- **Stage 6's last phases:** survivors stand in the same place as the deaths (x 0, y 150-180), so there the place isn't the mistake.
+
+**Practice also starts in the wrong place** (the untrained setup pass again), in almost every section. Medians:
+
+| Section | Real runs (x, y) | Practice (x, y) |
+|---|---|---|
+| Stage 4 midboss | 140, 32 | -19, 285 |
+| Stage 5 midboss | 27, 37 | 47, 327 |
+| Stage 5 boss, phases 5-end | 20, 168 | -108, 171 |
+| Stage 6 midboss | 161, 45 | 22, 205 |
+| Stage 6 boss, phases 9-end | 171, 55 | 121, 209 |
+
+For the Stage 4 midboss, half of practice starts at or after frame 5,042, once the danger has passed, and the rest from a different place.
+**Verified:** the mismatch. **Not shown:** that it causes these deaths, though it fits the Stage 4 midboss.
+
 ### Whole-game run 1 finished; its result is an average of 10 saved networks
 
 Reached 30,000 updates at 8:45 AM, no errors, no replacements since the restart; 1.35 billion steps, 1.16 million episodes. Greedy full runs on `build-v15`:
