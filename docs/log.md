@@ -4,6 +4,30 @@ Newest first.
 
 ## 2026-12-22
 
+### Averages of saved networks to update 23,691: the best is 0.64 deaths per run
+
+Greedy full runs on `build-v15`, 60 on seeds 1001-1003 and 60 on 1004-1006. All are plain means of kept checkpoints.
+
+| Network | Seeds 1001-1003 | Seeds 1004-1006 | Both (95%) | Runs without a death |
+|---|---|---|---|---|
+| 18,034 alone | 1.10 | 1.07 | 1.08 (0.90-1.27) | 43 of 120 |
+| 7, 18,033-20,020 | 0.88 | 0.80 | 0.84 (0.68-1.02) | 53 of 120 |
+| 5, 20,174-22,191 | 0.70 | 0.87 | 0.78 (0.62-0.96) | 53 of 120 |
+| **10, 18,033-22,191** | 0.72 | 0.57 | **0.64 (0.50-0.79)** | **66 of 120** |
+| 13, 18,033-23,691 | 0.83 | 0.70 | 0.77 (0.61-0.93) | 58 of 120 |
+| 3, 22,636-23,691 | 1.00 | - | - | 21 of 60 |
+| 5, 21,696-23,691 | 1.20 | - | - | 19 of 60 |
+
+**Verified:** the three averages tested on both seed sets since the last entry beat 18,034 alone. **Not shown:** which of the averages is best;
+the 10 against the first 7 is -0.42 to +0.02. The 10 was the best of several tried, but the second seed set was new to it.
+
+**The newest checkpoints have picked up a bad habit.** The average of 21,696-23,691 died 20 times in Stage 5's second stretch (1 for
+20,174-22,191), 16 of them by touching an enemy. There, an enemy appears at the left edge every 40 frames, at a height that varies by about
+60 px, and these networks sit against the left wall at that height. All 36 contact deaths there, checked across six networks, were at
+the left wall (x -183 or -184, y 98 to 188). The look-ahead can't show an enemy before it exists, but the time and area are fixed, so it can be learned.
+
+**So** the last network isn't automatically the run's best; the result should be picked by testing, on seeds not used to pick it.
+
 ### Update 22,072: 2.25 deaths per run alone, 0.70 averaged
 
 60 greedy full runs each (seeds 1001-1003, `build-v15`). Averages are plain means of the checkpoints' weights.
