@@ -4,6 +4,29 @@ Newest first.
 
 ## 2026-12-22
 
+### Update 22,072: 2.25 deaths per run alone, 0.70 averaged
+
+60 greedy full runs each (seeds 1001-1003, `build-v15`). Averages are plain means of the checkpoints' weights.
+
+| Network | Deaths per run (95%) | Runs without a death | Most in a run |
+|---|---|---|---|
+| 18,034 | 1.10 (0.83-1.38) | 21 | 4 |
+| 22,072 | 2.25 (1.82-2.72) | 7 | 7 |
+| Average of 7, 18,033-20,020 | 0.88 (0.67-1.12) | 24 | 3 |
+| Average of 5, 20,174-22,191 | 0.70 (0.52-0.88) | 26 | 3 |
+| Average of 10, 18,033-22,191 | 0.72 (0.50-0.95) | 33 | 3 |
+
+**Verified:** 22,072 is a bad moment, not a decline: the average of the checkpoints around it has 1.07 to 2.03 fewer
+deaths per run. **Not shown:** that the new averages beat the earlier one (0.70 against 0.88, difference -0.48 to
++0.12), or that 10 checkpoints beat 5.
+
+22,072's extra deaths are mostly the Stage 4 boss (33 in 60 runs, 5 at 18,034; 4 with the average of 5), the Stage 4
+second stretch (28, 11; 5) and the Stage 2 boss (19, 6; 3). The Stage 4 boss had roughly half its earlier practice from about 20,500 on
+(the false stalls probably explain part of it), but its death rate in sampled training stayed near 20%.
+
+**In training, 16,000 to 22,000:** most sections' death rates are flat and the entropy hasn't fallen (2.14 to 2.17).
+Single checkpoints are too noisy to judge the run by, so the next check, at 24,000, tests an average.
+
 ### Whole-game run 1 restarted with the stall fix
 
 Stopped at update 21,149 (11:57 PM on 2026-12-21, on 11 copies) and resumed at 11:58 PM with 12 copies, the same build (`build-v15`) and
