@@ -9,8 +9,9 @@ their setup passes. Settings and their reasons are in docs/notes/design.md.
 
 Each round: wait for every copy's step buffer to fill, work out advantages (GAE, with the value at
 cut-offs and at the end of each buffer), normalize them per section, run the PPO update on the
-GPU, and publish the new weights. A copy that exits, or stalls for 30 s while the others carry on, is replaced by a new copy
-for the same section (dropped instead after too many replacements in an hour).
+GPU, and publish the new weights. A copy that exits, or isn't recording steps 30 s into a round
+while the others carry on, is replaced by a new copy for the same section (dropped instead after too
+many replacements in an hour). One that is only slow gets up to 2 minutes.
 
 Writes to runs/NAME/: status.json (rewritten as it goes), rounds.jsonl (one line per round:
 timings, losses, and per-section episode stats from the copies' own episode files), events.jsonl
@@ -177,8 +178,45 @@ def diagnose(copies):
         second = read(c)
         second["frames_in_1s"] = (second.get("frame", 0) or 0) - (first[c["job"]].get("frame", 0) or 0)
         second["game_frames_in_1s"] = (second.get("game_frames", 0) or 0) - (first[c["job"]].get("game_frames", 0) or 0)
+        second["steps_in_1s"] = (second.get("steps_count", 0) or 0) - (first[c["job"]].get("steps_count", 0) or 0)
         out[c["job"]] = second
     return out
+
+
+STALL_SECONDS = 30  # into a round: a copy that isn't recording steps by now is replaced
+SLOW_SECONDS = 120  # a copy that is still recording steps gets this long
+
+
+def only_slow(state, update, waited):
+    """Whether an unfinished copy (its diagnose() state) should be waited for, not replaced: it is
+    recording steps, or finished while being looked at. Steps, not frames: a copy taken out of AI
+    mode keeps running its game but never fills its buffer."""
+    return bool(waited < SLOW_SECONDS and state.get("alive") and state.get("steps_update") == update
+                and (state.get("steps_full") or state.get("steps_in_1s", 0) > 0))
+
+
+def share_steps(jobs, speeds, new, total, floor, cap):
+    """Steps each copy records next round. Shares follow measured speed, at least `floor` and at most
+    `cap` each. A copy in `new` (it joined the run under way) stays at the floor until its speed is
+    measured. At the start of a run nothing is measured, and all get the same."""
+    known = sorted(speeds[j] for j in jobs if j in speeds)
+    fallback = known[len(known) // 2] if known else 1.0
+    quota = {j: floor for j in jobs}
+    free = {j: speeds.get(j, fallback) for j in jobs if j in speeds or j not in new}
+    left = total - floor * len(jobs)
+    while left > 0 and free:
+        weight = sum(free.values())
+        extra = {j: left * r / weight for j, r in free.items()}
+        left = 0
+        for j in list(free):
+            want = quota[j] + extra[j]
+            if want >= cap:
+                left += want - cap
+                quota[j] = cap
+                del free[j]
+            else:
+                quota[j] = want
+    return {j: int(q) for j, q in quota.items()}
 
 
 def ppo_update(model, optimizer, batch, s, device):
@@ -407,11 +445,13 @@ def main():
                     if errs:
                         raise RuntimeError("; ".join(errs))
                     new["steps"] = Steps(new["pid"])
-                    if args.quotas and new.get("start_quota"):
-                        # A new copy starts at the quota of the copy it replaces, not 4096: a slow
-                        # section's new copy took over 30 s for 4096 steps and was replaced as stalled
-                        # (whole-run1, update 1,241). Never below the steps it has already written.
-                        new["steps"].set_wanted(max(new["start_quota"], new["steps"].header()["count"] + 64))
+                    if args.quotas:
+                        # A new copy starts at the smallest quota until its speed is measured. It used
+                        # to start at the quota of the copy it replaced, often a different section's:
+                        # Stage 4's boss got 8,473 steps where its share is about 1,250, and was replaced
+                        # as stalled (whole-run1, update 16,961). Never below the steps already written.
+                        new["joined"] = True
+                        new["steps"].set_wanted(max(args.min_quota, new["steps"].header()["count"] + 64))
                     new["quota"] = new["steps"].wanted()
                     new["episodes"] = EpisodeTail(REPO / "runs" / new["job"] / "hook.log.episodes")
                     new["ready"] = True
@@ -450,7 +490,7 @@ def main():
                 section, how = chooser.choose(held, update)
             new = {"job": f"{args.name}-{session}-c{old['slot']}-f{refresh_count[0]}", "section": section,
                    "slot": old["slot"], "full": old.get("full", False), "weights_tag": weights_tag(args.name),
-                   "refreshes": old["job"], "start_quota": old.get("quota")}
+                   "refreshes": old["job"]}
             event(kind="refresh started", job=old["job"], new_job=new["job"], section=kind(old),
                   new_section=kind(new), chosen_by=how, update=update)
             start_copy(new)
@@ -476,7 +516,7 @@ def main():
             replacement_count[0] += 1
             new = {"job": f"{args.name}-{session}-c{old['slot']}-r{replacement_count[0]}",
                    "section": old["section"], "slot": old["slot"], "full": old.get("full", False),
-                   "weights_tag": weights_tag(args.name), "start_quota": old.get("quota")}
+                   "weights_tag": weights_tag(args.name)}
             event(kind="copy replaced", job=old["job"], new_job=new["job"], section=kind(old), reason=reason,
                   state=state, update=update)
             run.set(replacements=replacement_count[0])
@@ -498,27 +538,11 @@ def main():
                     old = speeds.get(c["job"])
                     speeds[c["job"]] = rate if old is None else 0.5 * old + 0.5 * rate
             total = 4096 * len(copies)
-            known = [speeds.get(c["job"]) for c in copies if c["job"] in speeds]
-            fallback = (sorted(known)[len(known) // 2] if known else 1.0)  # a new copy: the median speed
-            rate = {c["job"]: speeds.get(c["job"], fallback) for c in copies}
-            floor = min(args.min_quota, total // len(copies))
-            cap = min(c["steps"].capacity for c in copies)
-            quota = {j: floor for j in rate}
-            left, free = total - floor * len(rate), dict(rate)
-            while left > 0 and free:
-                weight = sum(free.values())
-                extra = {j: left * r / weight for j, r in free.items()}
-                left = 0
-                for j in list(free):
-                    want = quota[j] + extra[j]
-                    if want >= cap:
-                        left += want - cap
-                        quota[j] = cap
-                        del free[j]
-                    else:
-                        quota[j] = want
+            quota = share_steps([c["job"] for c in copies], speeds, {c["job"] for c in copies if c.get("joined")},
+                                total, min(args.min_quota, total // len(copies)),
+                                min(c["steps"].capacity for c in copies))
             for c in copies:
-                c["quota"] = int(quota[c["job"]])
+                c["quota"] = quota[c["job"]]
                 c["steps"].set_wanted(c["quota"])
 
         def evaluate_due():
@@ -582,7 +606,9 @@ def main():
             # Every live copy's buffer, full with this round's weights.
             filled = {}
             # A round normally takes about 1.5 s; every other copy waits while one is stuck.
-            deadline = time.monotonic() + 30
+            waiting_since = time.monotonic()
+            deadline = waiting_since + STALL_SECONDS
+            slow_noted = False
             next_alive_check = time.monotonic() + 2
             while len(filled) < len(copies):
                 for c in copies:
@@ -598,8 +624,17 @@ def main():
                         write_copies()
                         continue
                 if len(filled) < len(copies) and time.monotonic() > deadline:
-                    stalled = [c for c in copies if c["job"] not in filled]
-                    states = diagnose(stalled)
+                    unfinished = [c for c in copies if c["job"] not in filled]
+                    states = diagnose(unfinished)
+                    waited = time.monotonic() - waiting_since
+                    stalled = [c for c in unfinished if not only_slow(states[c["job"]], update, waited)]
+                    if len(stalled) < len(unfinished) and not slow_noted:
+                        slow_noted = True
+                        event(kind="slow copies", update=update, quotas={c["job"]: c["quota"] for c in unfinished},
+                              copies=states)
+                    if not stalled:
+                        deadline = time.monotonic() + 5
+                        continue
                     if len(stalled) == len(copies) and len(copies) > 1 and not stop_file.exists():
                         # Every copy at once: a shared cause, not one broken copy. Keep them for
                         # inspection and keep waiting, recording their state every few minutes.
@@ -611,7 +646,8 @@ def main():
                         copies.remove(c)
                         replace(c, "stalled", states.get(c["job"]))
                     write_copies()
-                    break
+                    deadline = time.monotonic() + 5  # any slow ones left are still waited for
+                    continue
                 if stop_file.exists() and len(filled) < len(copies):
                     break
                 time.sleep(0.002)

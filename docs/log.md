@@ -420,6 +420,31 @@ the game's memory over two whole games (`inputs-4`), 156 of them grown, up to 21
 **Moved to `build-v15`** at update 16,494 (`update-16494-949.pt` is the network before the move). Still not
 known in the look-ahead: the growth before the enemy script starts it.
 
+### Slow copies no longer replaced as stalled: new copies start at the smallest step share
+
+Stage 4's boss was replaced as "stalled" again: twice in a row at update 16,961, ten times in a row at
+10,881, 17 times in whole-game run 1 so far. The copies weren't frozen: their games were still running
+(57 to 1,338 game frames a second) and they were recording steps.
+
+**Cause:** a new copy started at the step share of the copy it replaced, which after a refresh is often
+another section's. At 16,961 a copy went from Stage 2's second stretch (fast, about 8,470 steps a round)
+to the Stage 4 boss, whose share is about 1,250. It couldn't record 8,470 steps in the 30 s limit, and
+its replacement started with the same share. Cost: about 30 s for all copies each time, and that copy's
+practice; no bad data went into training.
+
+**Changed in `train.py`:**
+- A new copy starts at the smallest share (512 steps) and stays there until its speed is measured, one
+  or two rounds later. Before, an unmeasured copy also got a share based on the median speed, about
+  4,000 steps, so the first round after a switch to a slow section was slow even without a stall.
+- 30 s into a round, a copy still recording steps is waited for, up to 2 minutes, and a `slow copies`
+  event is written. It checks steps, not frames: a copy taken out of AI mode keeps running its game but
+  never fills its buffer.
+
+**Checked** without the game, running `train.py`'s own wait loop and share calculation on pretend copies:
+shares are the same as before in 2,000 of 2,000 random cases with no new copy; slow copies are waited for;
+frozen, exited and far-too-slow ones are replaced, also when another copy is slow at the same time.
+**Not yet run in training:** whole-game run 1 carries on with the old script until its next stop.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
