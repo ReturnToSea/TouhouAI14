@@ -497,6 +497,32 @@ network spends 63% of its time below y 415 and survivors stand there too, so hei
 Its practice death rate: 57% (updates 12,000-13,500), 43%, 39%, 36%, 31% (18,000 on, 632 attempts). It got
 almost no practice from 4,500 to 10,500. **Most likely cause (inferred): too little practice of the spell itself.**
 
+### Review of the spell analysis, and greedy against sampled play
+
+An independent session reviewed the entry above from the raw recordings. It reproduced the 8-frame median and agreed that a
+warning before the growth wouldn't help, but found **"too little practice" overstated**: the practice figures above
+are for the whole section, and the spell itself is improving faster. Checked again from the copies' episode files
+(sampled play; a death after 650 damage is in the spell): 36% of attempts that reached it at updates 13,000-13,999, 28% at
+15,000, 23% at 16,000, 21% at 17,000, 17% from 18,000 (180 of 1,054). It also found that starting half the attempts at the spell
+would give only an estimated 1.1 to 1.3 times the spell practice, because shorter attempts lower the section's death rate and
+so its share of practice, and about half the practice of the phases before it.
+
+It also asked whether greedy play does worse there than sampled play (34% in the evaluation against 17% in practice). Tested on
+update 18,034 (`gs-18034-s26`, 10 seeds of 30 attempts each; `gs-18034-sample`, the usual evaluation, sampled):
+
+| | Greedy | Sampled |
+|---|---|---|
+| Deaths in the spell, of attempts reaching it | 71 of 283 (25%) | 51 of 252 (20%) |
+| Deaths before it, of 300 | 17 | 48 |
+| **Whole game, deaths per run** | **1.10** | **3.20** |
+| Runs without a death, of 60 | 21 | 3 |
+
+- **No clear gap in the spell:** resampling the seeds puts greedy minus sampled between -1.5 and +11 points (95%). The evaluation's 34%
+  was partly bad luck: 25% is the better figure for this network.
+- **Greedy is far better over the whole game,** in every stage, so evaluations stay greedy.
+- **Not changed:** neither the start point nor the entropy weight. The first gains little, and this gives no evidence for the second as a fix
+  for the spell. Whether a lower entropy weight late in a run helps greedy play is **untested**.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
