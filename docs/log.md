@@ -4,6 +4,49 @@ Newest first.
 
 ## 2026-12-22
 
+### Whole-game run 1 finished; its result is an average of 10 saved networks
+
+Reached 30,000 updates at 8:45 AM, no errors, no replacements since the restart; 1.35 billion steps, 1.16 million episodes. Greedy full runs on `build-v15`:
+
+| Network | Runs | Deaths per run (95%) | Runs without a death |
+|---|---|---|---|
+| **Average of 10, 18,033-22,191** | 280 | **0.63 (0.54-0.72)** | **153 (55%)** |
+| Average of all 25, 18,033-29,754 | 280 | 0.83 (0.74-0.93) | 113 (40%) |
+| Average of the last 10, 25,159-29,754 | 120 | 0.88 (0.72-1.05) | 45 (38%) |
+| Final network, 30,000 | 120 | 0.90 (0.73-1.07) | 48 (40%) |
+
+The first two played seeds 1001-1006 and then 1007-1014, which weren't used to choose them: 0.62 and 0.93 there. **Verified:** the 10-checkpoint average is the best of these.
+Kept as `average-wide22.pt` in `runs/avg-test/checkpoints/`. Its 176 deaths: Stage 6 boss phases 5-8 31 and 9-end 27,
+Stage 4 second stretch 19, Stage 6 opening 16, Stage 4 opening 13, Stage 5 boss phases 5-end 13, Stage 2 boss 12.
+
+### Practice in the "second stretch" sections starts later than real runs do
+
+**Correction:** the entry for update 26,000 guessed that randomness in training hides the left-wall habit in Stage 5. Tested: the same network played
+Stage 5's second stretch as a practice section 300 times each way, with 4 deaths greedy and 12 sampled, against 29 in 120 greedy
+full runs. So the difference is between practice and full runs, not the randomness.
+
+**Cause of the difference (measured):** training's setup pass is played by the untrained network, invincible, which usually lets the midboss time out. The trained
+network beats it much sooner. The stage's enemies come at fixed frames, so late practice skips the first ones. Real starts are from 60
+full runs of the best network, practice starts from all of this run's training copies:
+
+| Second stretch of | Real start, median (5-95%) | Practice start, median (5-95%) | Practice later than 95% of real runs |
+|---|---|---|---|
+| Stage 1 | 3,528 (3,506-3,555) | 3,865 (3,865-5,312) | 100% |
+| Stage 2 | 3,516 (3,451-3,588) | 5,344 (4,127-5,885) | 100% |
+| Stage 3 | 4,355 (4,305-4,414) | 5,175 (4,598-6,165) | 100% |
+| Stage 4 | 6,094 (6,050-6,174) | 6,990 (6,382-7,752) | 100% |
+| Stage 5 | 5,961 (5,923-5,999) | 7,099 (6,498-7,554) | 100% |
+
+Only the 3 whole-game copies practise the skipped parts. The later parts of split boss fights also start late, but boss
+phases run on their own timers, so that probably matters little (not checked). Power matches from Stage 3 on.
+
+**How much it matters:** in four other networks from this run (one is the final), 57 of 76 deaths in Stage 5's second stretch and 16 of 33 in
+Stage 4's came at frames that under half of practice reaches. In the best network it is only 7 of its 176 deaths (all in Stage 4), so the fix would mostly stop habits like
+the left wall from forming. It wouldn't by itself remove most of what's left. **Not shown:** that better starts fix the habit.
+
+The late starts were known for Stage 1 on 2026-12-18 but only the section's end was changed then. Section evaluations use the same kind of
+starts, so they understate deaths in these sections too.
+
 ### Update 26,000: the newest 10-checkpoint average is worse, at one spot in Stage 5
 
 The mean of the 10 newest kept checkpoints (20,986-25,683), 120 greedy full runs on seeds 1001-1006, no errors: **0.92 deaths per run
@@ -14,7 +57,7 @@ Stage 5's second stretch explains most of it: 29 deaths against 2, 27 of them by
 that section the two are about equal: 0.68 and 0.63.
 
 **Training hardly sees it.** Practising that section, the run dies in about 3% of attempts, flat since 19,000, while greedy full runs died there
-24 times per 100. Training plays with randomness, which probably keeps moving the player off the wall (**assumed**, not tested), so there is little to learn
+24 times per 100. (Tested later and wrong, see above:) Training plays with randomness, which probably keeps moving the player off the wall, so there is little to learn
 from. The entropy hasn't fallen since 18,000 (2.13 to 2.18). This is a reason to try a lower entropy weight in a follow-up run.
 
 ### Averages of saved networks to update 23,691: the best is 0.64 deaths per run

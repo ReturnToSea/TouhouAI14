@@ -31,6 +31,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [ ] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog
 - [x] **Watchdog** (2026-12-16): exited copies (checked every 2 s) and stalled ones (30 s) are replaced with a new copy for the same section, which joins once its setup pass is done; at most 3 per section an hour. Verified by killing and by stalling a copy
 - [x] **Slow copies replaced as stalled** (2026-12-21): fixed in `train.py` (new copies start at the smallest step share; a copy still recording steps gets up to 2 minutes). Running in whole-game run 1 since update 21,150; the first switch to the Stage 4 boss went without a stall
+- [ ] **Practice starts later than real play** (found 2026-12-22): in all five "second stretch" sections trained, the untrained setup pass lets the midboss time out, so practice skips the first enemies ([log](docs/log.md)). To fix before the next run
 - [x] **Rebalanced copies** (2026-12-16): `--per-section 5,3,1,3`
 - [x] **`native/build` rebuilt** with shared block version 22 (2026-12-16)
 - [x] **One weights block per run** (2026-12-16): two runs at once used to overwrite each other's weights
