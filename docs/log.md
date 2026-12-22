@@ -9,7 +9,8 @@ Newest first.
 Stopped at update 21,149 (11:57 PM on 2026-12-21, on 11 copies) and resumed at 11:58 PM with 12 copies, the same build (`build-v15`) and
 settings. The network before the restart is kept as `update-21150.pt`. The first 5 new copies each started at 512
 steps and had a share set by their own speed one round later (Stage 3 midboss 3,295, Stage 6 opening 4,741, Stage 2 midboss 2,589); rounds of 2.3 to 5.3 s, no replacement.
-**Not yet seen:** a switch to the Stage 4 boss, the section that stalled.
+**The Stage 4 boss, the section that stalled:** a copy switched to it at update 21,382; 512 steps, then 967 and about 1,150 from there, with
+rounds of 2.4 to 5.1 s and no stall.
 
 ## 2026-12-21
 
