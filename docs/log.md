@@ -318,6 +318,33 @@ curved, 5 of 2,789 off by up to 2.4 in the summed measure; section time right ex
 splits inside a boss fight, where it does start again. With 24 given, a laser within 100 px was left
 out in 18 decisions.
 
+### Movement orders in enemy scripts followed by the look-ahead
+
+**Why:** 29 of the 31 Stage 3 boss contact deaths in 60 whole-game runs (update 10,558) were one
+attack: the boss stands still about 90 frames, then dashes across the screen at 22 px a frame. The
+look-ahead kept it standing, so every move looked safe until 1-2 frames before. The dash is a "move to
+a point" order readable 30 frames ahead. The network's boss speed input also read 0 then: speeds over
+16 px a frame were taken for a glitch.
+
+**Built (`build-v14`):** the script reader also collects movement orders, and the copy of the enemy's
+movement runs each from the update the script would
+([which](notes/audit.md#movement-orders-2026-12-21)). The speed limit is 32 (the glitch values are 192
+and up).
+
+**A mistake the audit caught:** the first version made the Stage 4 boss worse. Script instruction 519
+waits while a dialogue runs, and the audit, which doesn't tap through dialogue, stood there for
+thousands of frames while the look-ahead expected the boss to go. 519, 520 (waits while there is a
+boss) and 566 now stop the reading.
+
+**Whole-game audit, before and after (same seeds):** positions off 30 frames ahead: enemies 7.95% to
+6.07%, Stage 3's midboss and boss 20.9% to 10.2%, all bosses 56.0% to 55.3% (nearly all of it Stage 4's
+objects, which orbit or ease on values this doesn't follow). No attack got notably worse; one stretch
+had 57 instead of 47 of 72,000 off at 8 frames and fewer at 30. Bullets, lasers and contact: unchanged.
+
+**No effect on deaths shown:** update 12,391 cleared the Stage 3 boss 58 of 60 without this and 55 of
+60 with it, with no contact deaths either way. It had 625 more updates of practice there than 10,558,
+and seems to have learned the dash.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags

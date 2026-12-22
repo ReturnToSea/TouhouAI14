@@ -110,8 +110,9 @@
 
 // An enemy's velocity. A newly appeared enemy can show (192, -16) or (224, ...) for one frame,
 // a value left from its setup rather than motion (every other value seen was at most 8 pixels a
-// frame): anything over 16 counts as standing still.
-#define ENEMY_SPEED_LIMIT 16.0f
+// frame, until a Stage 3 boss dash at 22 and others up to 27 were found on 2026-12-21; the limit was 16
+// before): anything over 32 counts as standing still.
+#define ENEMY_SPEED_LIMIT 32.0f
 static void enemy_velocity(BYTE *e, float *vx, float *vy)
 {
     *vx = READ_FLOAT(e + ENEMY_VX);
@@ -2432,6 +2433,133 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
     return count;
 }
 
+// ---- Movement orders waiting in an enemy's script (0x425270), applied to the copy of its movement when
+// the script will run them. Copied: move to a point (401, 403; 436, 437 from where it is), set direction
+// and speed (404, 406, 428, 430) or ease to them (405, 407, 429, 431), direction only (440 to 443), speed
+// only (444 to 447). Not followed: orders with values worked out as they run, orbits (408 to 411), and
+// 412 and 413, which pick a random direction. Even opcodes and odd ones pair up as set and ease; each
+// pair comes once for the main movement (record + 0x88) and once for the one added to it (+ 0xcc). ----
+#define ORDER_KEEP -999999.0 // "leave as it is"
+
+static void order_ease(BYTE *interp, float from, float to, long frames, long mode) // 0x414350
+{
+    *(float *)(interp + 0x0) = from;
+    *(float *)(interp + 0x4) = to;
+    *(float *)(interp + 0x8) = *(float *)(interp + 0xC) = 0.0f;
+    *(long *)(interp + 0x28) = frames;
+    *(long *)(interp + 0x2C) = mode;
+    if (!(*(long *)(interp + 0x24) & 1)) {
+        *(DWORD *)(interp + 0x20) = GAME_SPEED;
+        *(long *)(interp + 0x24) |= 1;
+    }
+    *(long *)(interp + 0x18) = 0;
+    *(float *)(interp + 0x1C) = 0.0f;
+    *(long *)(interp + 0x14) = -1;
+}
+
+static float order_mirror(float angle)
+{
+    return enemy_wrap(HALF_PI_F - enemy_wrap(angle - HALF_PI_F));
+}
+
+// Runs the movement order at i on the copy. flags: the enemy's when it runs. Returns 0 if not followed.
+static int enemy_order(EnemyMove *E, const BYTE *i, unsigned long flags)
+{
+    int op = READ_SHORT(i + 4), variable = (unsigned short)READ_SHORT(i + 8);
+    const long *whole = (const long *)(i + 0x10);
+    const float *real = (const float *)(i + 0x10);
+    int mirrored = (flags & 0x80000) != 0;
+    int main_part = op == 401 || op == 436 || op == 404 || op == 428 || op == 405 || op == 429 || op == 440 ||
+                    op == 441 || op == 444 || op == 445;
+    BYTE *part = E->m + (main_part ? 0x88 : 0xCC);
+    BYTE *angle_ease = E->m + (main_part ? 0x3C8 : 0x428), *speed_ease = E->m + (main_part ? 0x3F8 : 0x458);
+    float *speed = (float *)(part + 0x18), *angle = (float *)(part + 0x1C);
+    switch (op) {
+    case 401: case 403: case 436: case 437: {
+        if (variable & 0xF) return 0;
+        BYTE *move = E->m + (main_part ? 0x2F8 : 0x360);
+        float x = real[2], y = real[3];
+        if (whole[0] <= 0) {
+            *(long *)(move + 0x50) = 0;
+            return 1;
+        }
+        if (op >= 436) {
+            x = mirrored ? *(float *)part - x : *(float *)part + x;
+            y = *(float *)(part + 4) + y;
+        }
+        *(long *)(move + 0x50) = whole[0];
+        memcpy(move + 0x24, (const void *)0x4F7AFC, 12);
+        memcpy(move + 0x30, (const void *)0x4F7AFC, 12);
+        *(long *)(move + 0x64) &= ~1L;
+        *(long *)(move + 0x60) = whole[1];
+        memcpy(move + 0xC, part, 12);
+        *(float *)(move + 0x18) = (double)x > ORDER_KEEP ? x : *(float *)part;
+        *(float *)(move + 0x1C) = (double)y > ORDER_KEEP ? y : *(float *)(part + 4);
+        *(float *)(move + 0x20) = 0.0f;
+        if (!(*(long *)(move + 0x4C) & 1)) { // 0x42d310
+            *(DWORD *)(move + 0x48) = GAME_SPEED;
+            *(long *)(move + 0x4C) |= 1;
+        }
+        *(long *)(move + 0x40) = 0;
+        *(float *)(move + 0x44) = 0.0f;
+        *(long *)(move + 0x3C) = -1;
+        break;
+    }
+    case 404: case 406: case 428: case 430:
+        if (variable & 0x3) return 0;
+        if ((double)real[0] > ORDER_KEEP)
+            *angle = enemy_wrap(mirrored && op <= 406 ? order_mirror(real[0]) : real[0]);
+        if ((double)real[1] > ORDER_KEEP) *speed = real[1];
+        break;
+    case 440: case 442:
+        if (variable & 0x1) return 0;
+        *angle = enemy_wrap(mirrored ? order_mirror(real[0]) : real[0]);
+        break;
+    case 444: case 446:
+        if (variable & 0x1) return 0;
+        if ((double)real[0] > ORDER_KEEP) *speed = real[0];
+        break;
+    case 405: case 407: case 429: case 431: case 441: case 443: {
+        int with_speed = op < 440;
+        if (variable & (with_speed ? 0xF : 0x7)) return 0;
+        if (whole[0] <= 0) {
+            *(long *)(angle_ease + 0x28) = 0;
+            if (with_speed) *(long *)(speed_ease + 0x28) = 0;
+            return 1;
+        }
+        long mode = whole[1];
+        int turn = mirrored && (op <= 407 || op >= 441);
+        float from = *angle, to = real[2];
+        if (mode == 7) to = (double)to > ORDER_KEEP ? (turn ? -to : to) : 0.0f;
+        else to = (double)to > ORDER_KEEP ? (turn ? order_mirror(to) : to) : *angle;
+        if (fabsf(from - to) >= PI_F) {
+            if (to > from) from += TWO_PI_F;
+            else to += TWO_PI_F;
+        }
+        order_ease(angle_ease, from, to, whole[0], mode);
+        if (with_speed) {
+            float goal = (double)real[3] > ORDER_KEEP ? real[3] : mode == 7 ? 0.0f : *speed;
+            order_ease(speed_ease, *speed, goal, whole[0], mode);
+        }
+        break;
+    }
+    case 445: case 447: {
+        if (variable & 0x7) return 0;
+        if (whole[0] <= 0) {
+            *(long *)(speed_ease + 0x28) = 0;
+            return 1;
+        }
+        float goal = (double)real[2] > ORDER_KEEP ? real[2] : whole[1] == 7 ? 0.0f : *speed;
+        order_ease(speed_ease, *speed, goal, whole[0], whole[1]);
+        break;
+    }
+    default:
+        return 0;
+    }
+    *(long *)(part + 0x40) &= ~0xFL;
+    return 1;
+}
+
 // ---- When an enemy can be touched. The game tests an enemy for contact unless its flags have 0x22 or
 // 0x4000000, or its no-contact countdown is above 0 (0x423d4d). Many enemies come in with flag 0x2 set
 // and their script clears it after a wait, so an enemy that can't be touched now can be solid within
@@ -2448,16 +2576,35 @@ static int read_lasers(float *out, Segment *segments, float px, float py)
 #define SCRIPT_THREADS 0x11D0         // its threads: nodes of {thread, next, previous}
 #define THREAD_RANKS 0x101C           // difficulty bits, matched with an instruction's own
 #define MAX_THREADS 16
+#define MAX_ORDERS 16
 typedef struct {
     unsigned char tests[PATH_FRAMES + 1]; // whether the game tests contact in update t
     unsigned char open[PATH_FRAMES + 1];  // whether it could be touched as things are after update t
     int any;                              // tested in at least one of them
+    int orders;                           // movement orders its script runs in them, in order
+    struct {
+        int t;
+        const BYTE *at;
+        unsigned long flags;
+    } order[MAX_ORDERS];
 } Contact;
 
 static float script_speed(BYTE *speed, float own)
 {
     if (speed == (BYTE *)GAME_SPEED) return own;
     return speed ? READ_FLOAT(speed) : 1.0f;
+}
+
+static int script_dialogue(void)
+{
+    BYTE *gui = READ_PTR(0x4DB550);
+    return gui && READ_PTR(gui + 0x194) != NULL;
+}
+
+static int script_boss(void)
+{
+    BYTE *manager = READ_PTR(ADDR_ENEMY_MANAGER_PTR);
+    return manager && (READ_PTR(manager + 0x5C) || READ_PTR(manager + 0x60) || READ_PTR(manager + 0x64));
 }
 
 static void contact_ahead(BYTE *e, Contact *c)
@@ -2488,6 +2635,7 @@ static void contact_ahead(BYTE *e, Contact *c)
         n++;
     }
     c->any = 0;
+    c->orders = 0;
     c->tests[0] = 0;
     c->open[0] = !(flags & CONTACT_BLOCK) && left < 1;
     for (int t = 1; t <= PATH_FRAMES; t++) {
@@ -2507,6 +2655,12 @@ static void contact_ahead(BYTE *e, Contact *c)
                         ip[k] = i + READ_INT(i + 0x10);
                         continue;
                     }
+                    // The script stands still here, its clock too: 519 while a dialogue runs, 520 while there is
+                    // a boss (0x428847); 566 can hold it as well. When that ends isn't known.
+                    if ((op == 519 && script_dialogue()) || (op == 520 && script_boss()) || op == 566) {
+                        ip[k] = NULL;
+                        break;
+                    }
                     if (op == 1 || op == 10 || op == 11 || op == 13 || op == 14 || op == 24 ||
                         (variable && (op == 23 || op == 502 || op == 503 || op == 541))) {
                         ip[k] = NULL; // an end, a call, a jump on a condition, or a value not known here
@@ -2519,6 +2673,11 @@ static void contact_ahead(BYTE *e, Contact *c)
                     else if (op == 541) {
                         left = value;
                         left_f = (float)value;
+                    } else if (op >= 401 && op <= 447 && c->orders < MAX_ORDERS) {
+                        c->order[c->orders].t = t;
+                        c->order[c->orders].at = i;
+                        c->order[c->orders].flags = flags;
+                        c->orders++;
                     }
                 }
                 ip[k] = i + size;
@@ -2535,6 +2694,15 @@ static void contact_ahead(BYTE *e, Contact *c)
     }
 }
 
+// One update of the enemy's movement and then its script's movement orders in update t. *next: the first
+// order not yet run.
+static void enemy_update(EnemyMove *E, const Contact *c, int t, int *next)
+{
+    enemy_move_step(E);
+    for (; *next < c->orders && c->order[*next].t <= t; ++*next)
+        enemy_order(E, c->order[*next].at, c->order[*next].flags);
+}
+
 // An enemy body's path from the copy of its movement: tested once in each update it can be touched, the
 // same size throughout.
 static int body_path(BYTE *e, float r, const Contact *c)
@@ -2546,13 +2714,14 @@ static int body_path(BYTE *e, float r, const Contact *c)
     int i = g_path_count++;
     Path *p = &g_paths[i];
     static EnemyMove E;
+    int next = 0;
     enemy_move_init(&E, e);
     float x0 = EM_F(&E, 0x44), y0 = EM_F(&E, 0x48);
     p->x[0] = p->y[0] = p->mx[0] = p->my[0] = p->lx[0] = p->ly[0] = 0.0f;
     p->tests[0] = 0;
     p->radius[0] = r;
     for (int t = 1; t <= PATH_FRAMES; t++) {
-        enemy_move_step(&E);
+        enemy_update(&E, c, t, &next);
         p->x[t] = p->mx[t] = p->lx[t] = EM_F(&E, 0x44) - x0;
         p->y[t] = p->my[t] = p->ly[t] = EM_F(&E, 0x48) - y0;
         p->tests[t] = c->tests[t];
@@ -3150,7 +3319,10 @@ int observe_audit_body(BYTE *e, int h, float *x, float *y, float *r, int *kind)
     if ((flags & 0x22) || (flags & 0x4000000) || READ_INT(e + ENEMY_NO_CONTACT) >= 1) return 0;
     static EnemyMove E;
     enemy_move_init(&E, e);
-    for (int t = 0; t < h; t++) enemy_move_step(&E);
+    Contact c;
+    int next = 0;
+    if (h) contact_ahead(e, &c);
+    for (int t = 1; t <= h; t++) enemy_update(&E, &c, t, &next);
     *x = EM_F(&E, 0x44);
     *y = EM_F(&E, 0x48);
     *r = 0.5f * READ_FLOAT(e + ((flags & 0x1000) ? ENEMY_BOX_LENGTH : ENEMY_CONTACT));

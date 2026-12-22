@@ -472,8 +472,22 @@ of the Stage 4 boss's second spell, whose familiars change course often.
   flags), 541 (start the countdown). A thread is followed no further than a call, a conditional jump
   or a value held in a variable; the state it had there is kept.
 
-A script can still change where an enemy goes, which isn't followed. The audit's "Whether enemies can
+Three instructions hold a thread where it is, its clock too: 519 while a dialogue runs, 520 while there
+is a boss, and 566. Reading stops there. The audit's "Whether enemies can
 be touched" part reports this check.
+
+## Movement orders (2026-12-21)
+
+**Read** from the script machine (`0x425270`). An order run in update t moves the enemy from update
+t + 1, because the game moves an enemy before running its script. Followed, when every value is written
+in the instruction: 401, 403 (move to a point in N frames, with an easing mode), 436, 437 (the same,
+from where it is), 404, 406, 428, 430 (set direction and speed), 405, 407, 429, 431 (ease to them), 440
+to 443 (direction only), 444 to 447 (speed only). The value -999999 means "leave as it is"; flag
+`0x80000` mirrors left and right.
+
+**Not followed:** orders with values held in variables, orbits (408 to 411), curves (425, 426), and 412
+and 413, the bosses' usual wandering, which picks its direction from the game's random numbers: when it
+starts can be read, where it goes can't.
 
 ## Speed of the exact look-ahead (2026-12-19)
 
