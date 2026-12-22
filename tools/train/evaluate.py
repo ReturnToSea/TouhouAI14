@@ -25,6 +25,7 @@ runs/<copy job>/hook.log.deaths (--no-death-log turns this off), for tools/train
 
 import argparse
 import json
+import struct
 import sys
 import threading
 import time
@@ -36,7 +37,7 @@ import torch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from net import PolicyValue  # noqa: E402
-from rollout import evaluation_weights  # noqa: E402
+from rollout import Steps, evaluation_weights  # noqa: E402
 import run_random  # noqa: E402
 from run_random import REPO, Run, alive, launch, stop  # noqa: E402
 from th14_control import MODE_AI, SPEEDS, request_restart  # noqa: E402
@@ -107,6 +108,34 @@ def full_numbers(row):
     return out
 
 
+def save_steps(pid, path, done, errors):
+    """Writes every decision of one copy to `path` (records as in rollout.Steps.dtype, inputs included)
+    until `done` is set. The hook starts its buffer over when full, so this has to keep up."""
+    try:
+        steps = Steps(pid)
+        steps.set_wanted(steps.capacity)
+        wraps = lambda: struct.unpack_from("<I", steps.memory, 40)[0]  # noqa: E731 - StepsHeader.wraps
+        last, turn = steps.header()["count"], wraps()
+        with open(path, "wb") as out:
+            while True:
+                ending = done.is_set()
+                now = wraps()
+                if now - turn > 1:
+                    raise RuntimeError("fell behind: decisions were lost")
+                if now != turn:
+                    out.write(steps.records[last:steps.capacity].tobytes())
+                    last, turn = 0, now
+                count = steps.header()["count"]
+                if count > last:
+                    out.write(steps.records[last:count].tobytes())
+                    last = count
+                if ending:
+                    return
+                time.sleep(0.02)
+    except Exception as e:  # noqa: BLE001 - recorded
+        errors.append(f"saving decisions of {path.name}: {e!r}")
+
+
 def play_copy(copy_info, args, tag, results, errors):
     section, seed = copy_info["section"], copy_info["seed"]
     full = copy_info.get("full", False)
@@ -168,6 +197,11 @@ def play_copy(copy_info, args, tag, results, errors):
             # starts. An episode takes far longer than this read, so none of the new ones is missed.
             seen = len(read_rows(path))
             started = time.monotonic()
+            if args.save_steps:
+                saving_done = threading.Event()
+                saving = threading.Thread(target=save_steps, args=(
+                    copy_info["pid"], REPO / "runs" / args.name / f"steps-{copy_info['job']}-{name}.bin", saving_done, errors), daemon=True)
+                saving.start()
             while True:
                 rows = [r for r in read_rows(path)[seen:] if int(r["policy"]) == policy]
                 if len(rows) >= wanted:
@@ -177,6 +211,9 @@ def play_copy(copy_info, args, tag, results, errors):
                 if time.monotonic() - started > args.policy_minutes * (4 if full and args.whole_game else 1) * 60:
                     raise TimeoutError(f"{name}: only {len(rows)} episodes in {args.policy_minutes} minutes")
                 time.sleep(0.5)
+            if args.save_steps:
+                saving_done.set()
+                saving.join()
             if full:
                 results.append({"seed": seed, "section": section, "full": True, "policy": name,
                                 "starts": copy_info["starts"],
@@ -349,6 +386,8 @@ def main():
                         help="also play this many full Stage 1 runs per seed, in one more copy per seed")
     parser.add_argument("--whole-game", action="store_true",
                         help="the full runs go on through the whole game (hook builds from build-v8)")
+    parser.add_argument("--save-steps", action="store_true",
+                        help="save every decision with its inputs to runs/NAME/steps-*.bin (about 150 MB a whole-game run)")
     parser.add_argument("--parallel", type=int, default=8, help="copies playing at once")
     args = parser.parse_args()
     run_random.BUILD = REPO / "native" / args.build

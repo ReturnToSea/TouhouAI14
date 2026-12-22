@@ -4,6 +4,28 @@ Newest first.
 
 ## 2026-12-22
 
+### A smarter look-ahead, tested on recordings: not worth building now
+
+- **Idea:** today's look-ahead says how long each of the 18 moves can be *held*. The smarter one lets the player change direction at every decision (2 frames), and gives for each first move how long the best sequence lasts and how much room is left. Tested on recordings, with no training and no hook change.
+- **Data:** 40 new whole-game runs of the best network (`average-wide22`, seeds 2001-2008, `evaluate.py --save-steps`, new): 62% with no death, 0.45 deaths per run. With the earlier 280 runs: 320 runs, 194 deaths, 0.61 per run, 56% with no death, final boss beaten in all. Normal moments: 200 per section and copy, none within 90 decisions of a death.
+- **Method:** both look-aheads were worked out from the same network inputs (`native/reach.c`, `tools/train/lookahead_test.py`): the 64 bullets flying straight, enemies as 8 px circles and bosses as 24 px, lasers from their nearest point. Held moves worked out this way match the game's look-ahead in 77-99% of cases by section when something is in the way (weakest: Stage 1 and 3 midbosses).
+- **Earlier warning: no.** With false alarms set to 5% of normal moments in the same section, share of deaths flagged:
+
+| Frames before the hit | 10 | 20 | 30 | 40 | 60 |
+|---|---|---|---|---|---|
+| Today's look-ahead (number of clear moves) | 67% | 52% | 33% | 23% | 20% |
+| Smarter, room left after 20 frames (its best measure) | 42% | 39% | 26% | 10% | 6% |
+
+- **Looking 60 frames ahead** instead of 30 didn't help either version much.
+- **Ways out: partly.** 20 frames before the hit, a held move was clear for 30 frames in 75% of deaths, and some sequence in 87%. The last time a way out existed and the move taken closed it (median 5 frames before the hit), by death:
+    - 61 (31%): today's look-ahead already showed a clear held move, and the network didn't take it.
+    - 69 (36%): no held move was clear, but the one that could be held longest was a way out.
+    - 28 (14%): only the smarter look-ahead shows the way out.
+    - 36 (19%): no such moment in the last 3 seconds.
+- **Cost:** about 55 ms a decision on one thread for 30 frames, 390 ms for 60. A whole-game run is about 40,000 decisions, so 37 minutes of searching for a run that now takes about 25 seconds. It would need a far faster version.
+- **Decision:** shelved. In most deaths the network already had the information and didn't use it well, which points at practice (starts that match real play) rather than more inputs.
+- **Limits:** "a way out" means clear for 30 frames in the rebuilt scene, not a death avoided. New bullets, curving bullets and the bend of curved lasers aren't in it.
+
 ### Watching and recording full runs with sound (`build-v16`, `tools/train/view.py`)
 
 - **Sound on:** copies with sound couldn't be set up, since the setup pass saves snapshots and those need `nosound`. Whole-game evaluation runs never restore
