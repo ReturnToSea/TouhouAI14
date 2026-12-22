@@ -445,6 +445,31 @@ shares are the same as before in 2,000 of 2,000 random cases with no new copy; s
 frozen, exited and far-too-slow ones are replaced, also when another copy is slow at the same time.
 **Not yet run in training:** whole-game run 1 carries on with the old script until its next stop.
 
+### Update 18,034: 1.10 deaths per run, 21 of 60 runs without a death
+
+Same evaluation, on `build-v15`. Every run beat the game, none hit the time limit, no errors.
+
+| | 16,128 | 18,034 |
+|---|---|---|
+| **Deaths per run** | **2.10** | **1.10** |
+| Runs without a death, of 60 | 6 | 21 |
+| Runs with 2 deaths or fewer | 37 | 52 |
+| Stage 1 / 2 / 3 | 0.10 / 0.35 / 0.07 | 0.00 / 0.10 / 0.03 |
+| Stage 4 / 5 / 6 | 0.73 / 0.08 / 0.77 | 0.48 / 0.07 / 0.42 |
+
+- **More than chance:** resampling the 60 runs of each puts the change between -1.4 and -0.6 (95%), and
+  1.10 itself between 0.83 and 1.38. That assumes the runs are independent; some follow the same path and
+  die at the same spot, so the real ranges are wider.
+- **Fewer deaths in total:** Stage 2 boss 21 to 6, Stage 4 second stretch 24 to 11, Stage 6 boss phases
+  1-4 11 to 0, phases 9-end 11 to 4. No section got worse by more than 1 death. So this evaluation doesn't
+  show the trading between sections seen at 16,128, and gives no reason to change to a larger network now.
+- **Stage 4's second stretch:** 12 of its deaths at 16,128 were the same moment at the left wall, 5 frames
+  before the hit in each. At 18,034, 4 of 11 were at that wall.
+- **The hitbox-growing spell hasn't improved:** 17 deaths, as before, now the largest single cause (26%).
+  The new input had about 1,500 updates of training. At half of those deaths only 1 of the 18 moves was
+  still clear 30 frames before the hit or fewer, so the mistake comes earlier than the last half second.
+- **Causes:** wrong choice 52, enemy contact 11, boxed in 2, missed by the look-ahead 1.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
