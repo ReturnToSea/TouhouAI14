@@ -4,6 +4,42 @@ Newest first.
 
 ## 2026-12-22
 
+### Sharper choices: random play can match top-choice play without training
+
+Training plays by rolling the policy's odds; evaluations take the top choice. Test: the best network with its last actor layer multiplied by 2 and by 4,
+which sharpens the odds and leaves the top choice the same. 120 full runs each, seeds 1001-1006, `build-v15`:
+
+| Play | Deaths per run (95%) | Runs without a death |
+|---|---|---|
+| Random, as trained | 1.93 (1.69-2.17) | 15 |
+| Random, sharpened x2 | 0.82 (0.68-0.97) | 46 |
+| Random, sharpened x4 | 0.64 (0.50-0.78) | 62 |
+| Top choice | 0.64 | 66 |
+
+**Verified:** about two thirds of the deaths in random play come from the randomness, and at x4 random play is as good as the top choice. So a
+follow-up run can start sharpened and practise nearly the play that is evaluated. **Not shown:** that training this way improves the top choice; it explores
+less. The entropy bonus (0.01) would also pull the odds flat again, so it has to come down with it.
+
+### Two independent reviews of the deaths
+
+One reviewer saw the findings and proposed fixes, the other the raw data (and, by accident, some commit titles). Both put the practice starts first and lower
+entropy in the next run. Checked here and changed because of them:
+
+- **Stage 5 boss:** "other passes stay near x 0" was wrong. 18 of 84 passes drifted to x -43 or further and 15 of them survived. It is a risk, not the whole cause.
+- **Stage 4 midboss:** half of practice starts after frame 5,042 because the 4 snapshots are 20 frames apart (5,003 to 5,063), not because of the untrained
+  setup pass. The setup pass explains the wrong place.
+- **Stage 6 opening, measured on 60 more full runs:** enemies appear at exact frames, 30 apart in groups, in a box of about 32 by 64 px (x 128 to 160 either side, y 97 to
+  160), and can kill on the frame they appear. None of the 16 deaths was by a group's first enemy, and the player moved into the box within the last 30 frames. Why it does is
+  **unknown**: damage reward against a small death penalty (34, 200 at bosses) and the coarse time input (frames / 3,000) are both possible.
+- **A practice bug:** from update 27,695 to 27,865 one copy's 4 Stage 2 boss snapshots were taken where the player was hit at once: 191,634 episodes of 2 frames, all
+  deaths. After the best network's last checkpoint, so it isn't affected. Starts like that need rejecting.
+- **The look-ahead only holds one move.** One reviewer searched move sequences before the Stage 6 boss phases 5-8 deaths (bullets flying straight, none fired later): 20 frames before the hit a held move was
+  clear for 30 frames in 61% and some sequence in 100%. **Not rechecked here.**
+
+### Backup
+
+`runs/backup-2026-12-22-best-063` (not in git): the best network, its 10 checkpoints, `build-v15`, the code and the results, with checksums (verified).
+
 ### Where and why the best network still dies
 
 All 176 deaths of the 10-checkpoint average's 280 full runs, from the death logs (the last 3 s of inputs, replayed through the network: the
@@ -14,7 +50,7 @@ recorded move was its top choice every time), plus the player's position in 84 m
 | Stage 6 boss, phases 5-end | 58 | Dense bullets. Usually down to 3 or fewer clear moves of 18 by 30 frames before the hit |
 | Lasers in Stages 2 and 4 | 31 | Cornered early: by 20-24 frames before the hit there is usually one clear move or none |
 | Enemies or a midboss at a fixed time and place | about 27 | Stage 6 opening 16 (enemies appear on the player, no warning), Stage 4 midboss 7, Stage 2 midboss 3, Stage 5 second stretch 1 |
-| Stage 5 boss, frames 14,679-14,997 | 13 | All 13 had drifted left to x -43 to -61; other passes stay near x 0 |
+| Stage 5 boss, frames 14,679-14,997 | 13 | All 13 had drifted left to x -43 to -61; other passes mostly stay near x 0 (corrected above) |
 | Everything else | 47 | Spread over 14 sections |
 
 - **It gets cornered before the final mistake.** 136 deaths are "wrong choice" (a clear move existed in the last 3 s), but the last one usually came
