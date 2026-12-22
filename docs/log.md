@@ -523,6 +523,26 @@ update 18,034 (`gs-18034-s26`, 10 seeds of 30 attempts each; `gs-18034-sample`, 
 - **Not changed:** neither the start point nor the entropy weight. The first gains little, and this gives no evidence for the second as a fix
   for the spell. Whether a lower entropy weight late in a run helps greedy play is **untested**.
 
+### Enemy contact deaths while the look-ahead showed clear moves
+
+Replayed the first 17 whole-game runs of each seed of update 18,034's evaluation (deaths per run the same in all 51) and recorded
+the enemies near 7 of its 11 contact deaths.
+
+- **5 were enemies that had only just appeared** (Stage 2 boss's spell, Stage 5's second stretch at 6,853, Stage 6's opening at
+  2,761 and 3,152, and 2,882): in the first four the enemy wasn't in memory until 0 to 6 frames before the hit. In
+  Stages 5 and 6 they appear at fixed frames (6,812 and 6,852; 2,731, 2,761, 2,852, 2,882, 3,122 and 3,152) in a fixed area with a random
+  offset of about 20 px sideways and 60 px in height. The look-ahead only knows enemies that exist, so this isn't an error in its sums, and the exact place can't be known. The time and area can be learned.
+- **2 were the Stage 4 boss's moving objects,** whose movement the look-ahead doesn't follow exactly (known).
+
+**Not changed:** at most 5 of 66 deaths, and a fix would mean reading the stage's own script ahead.
+
+### Update 20,020: 1.88 deaths per run, worse than 18,034
+
+Same evaluation, no errors: 1.88 deaths per run (1.10 at 18,034, 2.10 at 16,128), 9 of 60 runs without a death (21, 6). The rise is more than chance
+between runs (+0.33 to +1.23, 95%, resampling runs). Most of it: Stage 5 boss phases 5-end 0 to 11 deaths, Stage 4 second stretch 11 to 22,
+Stage 3 midboss 0 to 9, Stage 2 boss 6 to 11. The hitbox-growing spell's section stayed at 18, though its own attempts improved from 35 to 48 of 60 cleared.
+So 1.10 wasn't a level the training had settled at. **Being checked:** whether networks saved in between swing as much, and whether averaging their weights helps.
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
