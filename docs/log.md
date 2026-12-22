@@ -345,6 +345,38 @@ had 57 instead of 47 of 72,000 off at 8 frames and fewer at 30. Bullets, lasers 
 60 with it, with no contact deaths either way. It had 625 more updates of practice there than 10,558,
 and seems to have learned the dash.
 
+### Update 14,050: 2.03 deaths per whole-game run, and the first runs with none
+
+The same evaluation as at 10,558 (`build-v11`, greedy, 3 seeds, 60 whole-game runs, no bombs; the
+network has no bomb action):
+
+| | 10,558 | 14,050 |
+|---|---|---|
+| Deaths per run | 9.63 | 2.03 |
+| Range over the 60 runs | 6-13 | 0-6 |
+| Runs with 2 deaths or fewer | 0 | 40 |
+| Runs without a death | 0 | 8 |
+| Stage 4 deaths per run | 1.63 | 0.95 |
+| Stage 6 deaths per run | 7.05 | 0.57 |
+| Stage 6 boss, phases 5-8, deaths per run | 5.95 | 0.50 |
+
+**The 8 runs without a death** were checked in their records: invincibility off, no death counted or
+recorded, all the way to the final boss's end (about 80,000 frames each). They were played without
+drawing, at full speed; one hasn't been watched at normal speed yet. An evaluation tops lives back up
+after a death, so runs with deaths don't show whether a real game would have gone on.
+
+**Why:** between the two, training moved to `build-v11` (update 12,441: removed bullets' last test,
+enemies that turn solid) and to the new section choice (12,655). The 10,558 figures already have the
+better warnings, so the gain is from training since then. How much is the new section choice isn't
+separated: phases 5-8 had come back into practice at about 11,000, before it.
+
+Section starts, cleared of 60: Stage 6 boss phases 1-4 59, phases 5-8 25 (32 at 12,391), Stage 3
+midboss 46, Stage 4 opening 50, second stretch 49. Whole-game deaths are lower than these suggest;
+section starts come from a random player.
+
+**Moved to `build-v14`** at update 14,294, with the 256 new inputs' weights at 0
+(`update-14295-693.pt` is the network before the move).
+
 ## 2026-12-20
 
 ### Look-ahead danger flags
