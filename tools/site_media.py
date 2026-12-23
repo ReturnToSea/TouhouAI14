@@ -6,6 +6,9 @@ Clips go to docs/media/NAME.mp4: 720p, looping parts of one run, with sound (the
 and their first frame to NAME.jpg, shown while the clip loads.
 Pictures go to docs/media/NAME.jpg: the play area only. Times are seconds into the 2026-12-22 video, read
 from when the boss's name is on screen; another video needs its own.
+
+The clips are in git (about 350 MB, 2026-12-22). Git keeps every version, so only commit new ones when they
+are final.
 """
 
 import argparse

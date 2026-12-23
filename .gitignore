@@ -21,6 +21,3 @@ native/build/
 native/build-*/
 .venv/
 __pycache__/
-
-# Site clips: in a project of their own, TouhouAI14-clips
-docs/media/*.mp4
