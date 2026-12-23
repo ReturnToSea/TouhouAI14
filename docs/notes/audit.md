@@ -536,7 +536,7 @@ with almost no bullets; these are whole stages.
 
 ## Results
 
-The first whole-game run (2026-12-19) is in the [log](../log.md): hits exact except where the
+The first whole-game run (2026-12-19) is in the [log](../log/index.md): hits exact except where the
 player's hitbox grows (Stage 6, fourth boss spell card), no box bullets in the main game, movement
 exact except at a few stage starts, and bullet paths wrong wherever unmodelled movement effects
 act (`0x200000`, `0x80000000` with a following effect, `0x4`, `0x10`, `0x1000`, `0x400000`,

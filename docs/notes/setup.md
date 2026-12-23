@@ -5,7 +5,7 @@
 - **One PC:** source code, git history, Claude Code, static reverse engineering, running the game, the hook, and GPU training all happen on the same machine.
 - Claude Code runs directly in the logged-in desktop session, so there's no remote-session workaround needed to launch the game or take screenshots.
 
-**History:** this project started split across a Mac (code, git, Claude) and this PC (running the game), connected over SSH, because SSH lands in a session with no desktop and the game needs one. That split was dropped on 2026-12-16 in favor of coding on the PC directly. See the [log](../log.md).
+**History:** this project started split across a Mac (code, git, Claude) and this PC (running the game), connected over SSH, because SSH lands in a session with no desktop and the game needs one. That split was dropped on 2026-12-16 in favor of coding on the PC directly. See the [log](../log/index.md).
 
 ## Hardware
 

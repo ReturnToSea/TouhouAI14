@@ -17,11 +17,11 @@ An AI that plays Touhou 14. The goal is a Lunatic one-credit clear with no bombs
 - Runs must keep going even if this terminal session or Claude Code itself restarts, and must save logs, metrics and status to files Claude can read.
 
 ## Where to look
-- Version checklist toward the next release: `PLAN.md`. Full reasoning, decisions and risks: `docs/notes/plan.md`. Latest work: `docs/log.md`.
+- Version checklist toward the next release: `PLAN.md`. Full reasoning, decisions and risks: `docs/notes/plan.md`. Latest work: `docs/log/`, one page per day.
 - Hook and tools: `docs/notes/hook.md`. Game addresses: `docs/notes/th14-map.md`.
 
 ## Notes site
-- `docs/` publishes to a public GitHub Pages site. Add to `docs/log.md` as part of each piece of work, and give long-lived topics a file in `docs/notes/`.
+- `docs/` publishes to a public GitHub Pages site. Add to the log as part of each piece of work (`docs/log/YYYY-MM-DD.md`, newest entry first; a new day also goes in `docs/log/index.md` and the menu in `mkdocs.yml`), and give long-lived topics a file in `docs/notes/`.
 - Favor information over formatting: what was done and why, exact details, failures, and whether each claim is verified, assumed or unknown.
 - This project stands alone, so don't mention earlier projects in the docs.
 - Keep out IPs, usernames, connection and login details, router details, game files and extracted game data.

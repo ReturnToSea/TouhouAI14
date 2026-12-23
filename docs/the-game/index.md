@@ -1,0 +1,97 @@
+# The game
+
+Touhou 14, *Double Dealing Character*, is a "bullet hell" shooter: you fly around the bottom of the screen, shoot upwards, and thread your way through hundreds of bullets. It was made by ZUN, the one-person studio Team Shanghai Alice, and came out in 2013.
+
+The AI plays **Reimu**, with her first weapon type, on **Lunatic**, the hardest of the four main difficulties.
+
+## What matters for the AI
+
+- **You're much smaller than you look.** Only a circle in the middle of Reimu, 2 pixels in radius, can be hit. The play area is 384 pixels wide and 448 tall, so squeezing between bullets is normal.
+- **Two speeds.** She moves 4.5 pixels a frame, or 2 when moving slowly, which is for precise dodging. The game runs at 60 frames a second.
+- **One hit costs a life.** There's no health bar.
+- **Power.** Red items make your shots stronger, up to 4.00.
+- **Bombs** clear the screen and get you out of trouble. The AI doesn't have a button for them, so it has to dodge everything.
+
+## How a stage goes
+
+There are six stages, and they all have the same shape:
+
+1. **Opening:** waves of small enemies.
+2. **Midboss:** a short fight halfway through.
+3. **Second stretch:** more enemies.
+4. **Boss:** a long fight in several parts.
+
+Bosses switch between ordinary attacks and **spell cards**, which are named attacks with their own pattern and background. Each one ends when you've done enough damage or the timer runs out.
+
+## The kinds of attacks
+
+<div class="attack" markdown>
+![A fan of blue bullets heading for the player, with a ring of pink ones around it](../media/kind-aimed-1.jpg)
+<div markdown>
+### Aimed shots
+Fired at where you are, like the blue fan here. A small move to one side is often enough, but moving too far each time runs you out of room.
+</div>
+</div>
+
+<div class="attack" markdown>
+![A tight spiral of blue bullets around the boss](../media/s1-boss-2.jpg)
+<div markdown>
+### Patterns
+Rings, spirals and waves that have a set shape. The gaps are there, but you have to be in the right place when they reach you.
+</div>
+</div>
+
+<div class="attack" markdown>
+![Glowing purple bullets scattered across the whole screen](../media/s5-boss-2.jpg)
+<div markdown>
+### Scattered bullets
+No clear shape, just bullets drifting everywhere. You have to find a new gap every moment.
+</div>
+</div>
+
+<div class="attack" markdown>
+![Long white and red lasers spreading out from the boss](../media/s2-boss-5.jpg)
+<div markdown>
+### Lasers
+Long and solid, and in this game many of them bend. They cut the screen into pieces and can shut you in. Most common in Stages 2 and 4.
+</div>
+</div>
+
+<div class="attack" markdown>
+![Huge white bullets filling the right side of the screen](../media/s6-boss-4.jpg)
+<div markdown>
+### Big bullets
+They take away most of the screen, so it's about finding the space that's left early enough.
+</div>
+</div>
+
+<div class="attack" markdown>
+![The boss at the bottom of an upside-down play area](../media/s5-boss-4.jpg)
+<div markdown>
+### Tricks
+Some attacks change the rules. The Stage 5 boss turns the whole screen upside down. This doesn't bother the AI, which reads positions from the game's memory and never looks at the picture.
+</div>
+</div>
+
+<div class="attack" markdown>
+![The player, much bigger than normal, under a stream of white daggers](../media/s6-boss-8.jpg)
+<div markdown>
+### Making you bigger
+One of the final boss's spell cards makes Reimu grow, and the spot that can be hit grows with her. The AI had to be told its own size before it could judge these gaps properly.
+</div>
+</div>
+
+**Enemies themselves** are dangerous too. Touching one costs a life, and some appear near you or rush across the screen.
+
+## Stage by stage
+
+| | Midboss | Boss | The AI's deaths in 320 runs |
+|---|---|---|---|
+| [Stage 1](stage-1.md) | Cirno | Wakasagihime | 1 |
+| [Stage 2](stage-2.md) | Sekibanki | Sekibanki | 18 |
+| [Stage 3](stage-3.md) | Kagerou Imaizumi | Kagerou Imaizumi | 11 |
+| [Stage 4](stage-4.md) | Yatsuhashi Tsukumo | Benben Tsukumo | 51 |
+| [Stage 5](stage-5.md) | Seija Kijin | Seija Kijin | 25 |
+| [Stage 6](stage-6.md) | Seija Kijin | Shinmyoumaru Sukuna | 88 |
+
+All the clips come from one run in which the AI wasn't hit once.

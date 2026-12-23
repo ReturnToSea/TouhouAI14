@@ -30,3 +30,53 @@
 }
 
 .md-typeset .md-content__button { opacity: .5; }
+
+/* Charts (docs/javascripts/site.js): one colour, checked against both backgrounds. */
+:root { --chart: #c1367b; }
+[data-md-color-scheme="slate"] { --chart: #d4558c; }
+
+.chart { margin: 1.6em 0; }
+.chart-title { font-weight: 600; margin: 0 0 .6em !important; }
+.chart-plot { position: relative; }
+.chart svg { display: block; max-width: 100%; outline-offset: 4px; }
+.chart text { fill: var(--md-default-fg-color--light); font: 13px "IBM Plex Sans", sans-serif; }
+.chart text.strong { fill: var(--md-default-fg-color); font-weight: 600; }
+.chart text.halo { paint-order: stroke; stroke: var(--md-default-bg-color); stroke-width: 4px; }
+.chart .grid { stroke: var(--md-default-fg-color--lightest); }
+.chart .axis { stroke: var(--md-default-fg-color--lighter); }
+.chart .cross { stroke: var(--md-default-fg-color--light); }
+.chart .reference { stroke: var(--md-default-fg-color--light); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.chart .series { fill: none; stroke: var(--chart); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .dot { fill: var(--chart); stroke: var(--md-default-bg-color); stroke-width: 2; }
+.chart .dot.on { r: 6.5px; }
+.chart .bar .fill { fill: var(--chart); }
+.chart .bar:hover .fill { opacity: .85; }
+.chart-tip {
+  position: absolute; transform: translateX(-50%); pointer-events: none; z-index: 2; max-width: 16rem;
+  padding: .4rem .6rem; border-radius: 4px; background: var(--md-default-fg-color); color: var(--md-default-bg-color);
+  font-size: .65rem; line-height: 1.4;
+}
+.chart-tip strong, .chart-tip span { display: block; }
+.chart details { margin-top: .6em; }
+
+/* Clips */
+.md-typeset .clip { position: relative; margin: 1.2em 0; width: 100%; max-width: none; }
+.clip video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 6px; }
+.clip-sound {
+  position: absolute; right: .6rem; top: .6rem; padding: .3rem .7rem; border-radius: 4px; cursor: pointer;
+  background: rgb(0 0 0 / 70%); color: #fff; font-size: .65rem;
+}
+.clip-sound:hover, .clip-sound:focus-visible { background: #000; }
+
+/* Headline numbers */
+.numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 1rem 2rem; margin: 1.6em 0; }
+.numbers div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.numbers strong { font-size: 1.9rem; line-height: 1.2; }
+.numbers span { color: var(--md-default-fg-color--light); font-size: .7rem; }
+
+/* A picture beside its text; above it on a phone. */
+.attack { display: grid; grid-template-columns: 11rem 1fr; gap: 1.2rem; align-items: start; margin: 1.4em 0; }
+.attack img { width: 100%; border-radius: 6px; display: block; }
+.attack > div > :first-child { margin-top: 0; }
+.attack p:first-child:has(img) { margin: 0; }
+@media (max-width: 34rem) { .attack { grid-template-columns: 1fr; } .attack img { max-width: 16rem; } }

@@ -1,31 +1,39 @@
-# TouhouAI14 notes
+---
+hide:
+  - navigation
+  - toc
+---
 
-Working notes for an AI that plays Touhou 14 (Double Dealing Character). These are rough and will change a lot. The focus is on recording information, and the formatting can come later.
+# An AI that beats Touhou 14 on Lunatic
 
-## Status
+It plays the real game, on the hardest main difficulty, on one credit and without using a single bomb. It learned everything by playing, starting from random button presses.
 
-- **Stage:** setting up. There is no hook or AI code yet.
-- **Working:** the game can be launched, screenshotted and closed unattended, with no clicks needed at the PC.
-- **Goal:** Lunatic clear on one credit with no bombs, as Reimu A, training on the real game with no simulator. See the [Plan](notes/plan.md).
-- **Working:** a hook that can run several copies, and start and control a game with no one at the PC, even with no window focus.
-- **Speed so far, with 12 copies:** about 124,000 real frames per second with no AI, and about 104,000 with a 128-unit network deciding every frame. Learning isn't included.
-- **Restarts:** about 36 ms at full speed.
-- **Accuracy:** full-speed runs matched normal-speed runs exactly on Stage 1, for every frame compared.
-- **Next:** design the environment and first training run. See the [Plan](notes/plan.md) and [Hook design](notes/hook.md).
+<figure class="clip" markdown="0">
+<video src="media/s6-boss.mp4" poster="media/s6-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights the final boss, Shinmyoumaru Sukuna, from start to finish"></video>
+</figure>
 
-## Where things are
+*The whole final boss fight, from a run where it never got hit.*
 
-- [Log](log.md): dated journal, newest first. Everything goes here first.
-- [Plan](notes/plan.md): goal, decisions, phases and risks.
-- [Hook design](notes/hook.md): how the game gets controlled.
-- [Setup](notes/setup.md): the PC this runs on, and how it's set up.
-- [TH14 reverse engineering](notes/th14-re.md): what we know about the game files.
-- [Memory and code map](notes/th14-map.md): addresses and data layouts found so far.
+<div class="numbers" markdown="0">
+<div><span>of runs beat the final boss</span><strong>100%</strong></div>
+<div><span>of runs finish without a single death</span><strong>56%</strong></div>
+<div><span>deaths in an average run</span><strong>0.61</strong></div>
+<div><span>bombs used</span><strong>0</strong></div>
+</div>
 
-## How to read these notes
+These come from 320 full test runs of the best network. In a test, its lives are topped back up after a death so we can see the whole game, but that rarely matters: 97% of runs had two deaths or fewer, and you start the game with two spare lives.
 
-Claims are marked where it matters:
+## How it was done
 
-- **Verified:** tested or measured, with how.
-- **Assumed:** believed but not tested.
-- **Unknown:** still an open question.
+Touhou 14 was never made to be played by a program, so the first job was a tool that sits inside the running game. It reads where every bullet, enemy and laser is, presses the buttons, and runs the game many times faster than normal.
+
+Twelve copies of the game then ran side by side while a small neural network practised. It scored points for damaging enemies and staying alive, and lost a lot for getting hit. In about 57 hours of training it played the equivalent of nearly four years of Touhou.
+
+## Look around
+
+- [**Where it is now**](now.md): how good it is, where it still dies and what it can't do.
+- [**How it got better**](progress.md): every training run, what changed and what it did to the results.
+- [**What's next**](next.md): ideas for dying less and scoring more.
+- [**How it works**](how-it-works.md): what it sees, how it chooses and how it learns.
+- [**The game**](the-game/index.md): what Touhou 14 throws at you, with a guide to each stage and clips of the AI playing it.
+- [**Technical notes**](notes/plan.md): the design, the reverse engineering and a [log](log/index.md) of all the work.

@@ -1,6 +1,6 @@
 # Hook design
 
-**Status: launching, commands, inputs, speed modes, restarts, traces, profiling and a test network are built and tested.** Results are in the [log](../log.md). What's left is listed in the [Plan](plan.md).
+**Status: launching, commands, inputs, speed modes, restarts, traces, profiling and a test network are built and tested.** Results are in the [log](../log/index.md). What's left is listed in the [Plan](plan.md).
 
 ## How to use it
 

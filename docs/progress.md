@@ -1,0 +1,109 @@
+---
+hide:
+  - navigation
+---
+
+# How it got better
+
+Seven training runs, from random button presses to clearing the whole game. The first six only played Stage 1, to get the basics right before taking on everything.
+
+An **update** is one round of learning: twelve copies of the game play for a second or two, and the network is adjusted a little based on what went well.
+
+## Stage 1: learning the basics
+
+<div class="chart" markdown="0"><script type="application/json">
+{"kind": "bars", "title": "Full Stage 1 runs with no deaths, by each run's last network", "valueName": "of 200 runs", "unit": "%", "yMax": 100, "labelWidth": 72, "columns": ["Run", "No deaths"], "points": [{"label": "Run 1", "y": 0, "note": "At its end, 8,040 updates"}, {"label": "Run 2", "y": 85, "note": "At 3,000 of 3,031 updates"}, {"label": "Run 3", "y": 2, "note": "At 2,500 of 2,785 updates"}, {"label": "Run 4", "y": 94.5, "note": "At its end, update 20,925"}, {"label": "Run 5", "y": 92, "note": "At its end, update 19,289"}, {"label": "Run 6", "y": 98, "note": "At its end, 10,000 updates"}, {"label": "Best now", "y": 99, "note": "The whole-game network in the clips"}]}
+</script></div>
+
+### Run 1: it learns
+
+*December 16 · 8,040 updates · 3.8 hours · 152 days of game time*
+
+The very first network started out dying within seconds. After 25 minutes it was already better at the opening than a simple hand-written dodging program, clearing it 92% of the time against 71%.
+
+To practise efficiently, we split the stage into four parts and trained on each one separately. By the end, it cleared the opening and midboss at least 97% of the time, but it kept flying into enemies. We give the network a warning of how long each move stays safe, and that warning only covered bullets.
+
+### Run 2: seeing enemies
+
+*December 18 · 3,031 updates · 1.5 hours · 57 days of game time*
+
+The warnings now covered enemies too, and used the game's exact rules for what counts as a hit. Deaths from touching an enemy nearly vanished: from 28 to 38 in each of the first run's tests, down to 2 and then none.
+
+### Run 3: great at the parts, bad at the whole
+
+*December 18 · 2,785 updates · 1.4 hours · 53 days of game time*
+
+The warnings now followed bullets that speed up or turn, and the network cleared each part 97% of the time or more. Then, for the first time, we tested the whole stage in one go. Only **6%** of runs had no deaths.
+
+**What went wrong:** at the end of the opening, it had learned to fly to the top of the screen, right where the midboss appears. In practice the opening ended there, so it never found out that was a bad idea.
+
+**It wasn't just this run.** When we went back and tested the older networks the same way, run 1 had the same kind of problem. It cleared the boss 95% of the time in practice, but died there about once in every full run. Runs 1 and 3 both got worse at the full stage as they trained for longer. Run 2 did well at it, at 85%, and we don't know if that was luck.
+
+### Run 4: practising the whole stage
+
+*December 18-19 · to update 20,925 · 10.4 hours · 349 days of game time*
+
+This carried on from run 3, with three of the twelve copies playing the stage from start to finish. After only 500 more updates, runs with no deaths jumped to about **90%**. It then levelled off at around 93%, however long it trained.
+
+### Run 5: fixes that didn't help
+
+*December 19 · 4,929 updates · 2.8 hours · 94 days of game time*
+
+A code review found real mistakes in training, but fixing them made no clear difference: still around 93%. What it did show was that the network never settled. Its results went up and down from one hour to the next, and our best guess was that it kept learning at full speed and undoing its own progress.
+
+### Run 6: letting it settle
+
+*December 19-20 · 10,000 updates · 7.4 hours · 190 days of game time*
+
+A fresh start with two changes: learning slowed down gradually to a stop, and the warnings became exact for nearly every bullet, enemy and laser in the game. It finished with **98%** of runs having no deaths. Because we changed both at once, we can't say how much each one helped.
+
+## The whole game
+
+*December 21-22 · 30,000 updates · 29.3 hours · 520 days of game time*
+
+A new network, trained from scratch on all six stages. The game is split into 27 parts: nine copies practise one part at a time, and three play from start to finish.
+
+<div class="chart" markdown="0"><script type="application/json">
+{"kind": "line", "title": "Deaths per full run, as training went on", "valueName": "deaths a run", "xLabel": "Updates", "xMax": 30000, "xTicks": [0, 5000, 10000, 15000, 20000, 25000, 30000], "yMax": 14, "yTicks": [0, 2, 4, 6, 8, 10, 12, 14], "columns": ["After updates", "Deaths per run"], "reference": {"y": 0.61, "label": "Ten networks averaged"}, "points": [{"x": 554, "y": 13.1, "note": "0% of runs had no deaths"}, {"x": 1162, "y": 10.85, "note": "0% of runs had no deaths"}, {"x": 2242, "y": 5.6, "note": "0% of runs had no deaths"}, {"x": 3424, "y": 3.62, "note": "7.5% of runs had no deaths"}, {"x": 5123, "y": 6.38, "note": "0% of runs had no deaths"}, {"x": 6499, "y": 4.9, "note": "0% of runs had no deaths"}, {"x": 7044, "y": 5.33, "note": "0% of runs had no deaths"}, {"x": 7562, "y": 6.55, "note": "0% of runs had no deaths"}, {"x": 8311, "y": 11.07, "note": "0% of runs had no deaths"}, {"x": 9022, "y": 9.4, "note": "0% of runs had no deaths"}, {"x": 9923, "y": 11.03, "note": "0% of runs had no deaths"}, {"x": 10558, "y": 10.03, "note": "0% of runs had no deaths"}, {"x": 11655, "y": 3.08, "note": "2.5% of runs had no deaths"}, {"x": 12391, "y": 4.83, "note": "0% of runs had no deaths"}, {"x": 13084, "y": 1.57, "note": "10% of runs had no deaths"}, {"x": 14050, "y": 1.57, "note": "20% of runs had no deaths"}, {"x": 15337, "y": 1.45, "note": "20% of runs had no deaths"}, {"x": 16128, "y": 2.5, "note": "5% of runs had no deaths"}, {"x": 17477, "y": 2.38, "note": "5% of runs had no deaths"}, {"x": 18034, "y": 1.02, "note": "37.5% of runs had no deaths"}, {"x": 19268, "y": 1.3, "note": "25% of runs had no deaths"}, {"x": 20020, "y": 1.85, "note": "7.5% of runs had no deaths"}, {"x": 22072, "y": 2.48, "note": "5% of runs had no deaths"}, {"x": 23691, "y": 1.38, "note": "20% of runs had no deaths"}, {"x": 25683, "y": 1.1, "note": "30% of runs had no deaths"}, {"x": 27706, "y": 0.95, "note": "37.5% of runs had no deaths"}, {"x": 29754, "y": 0.78, "note": "47.5% of runs had no deaths"}]}
+</script></div>
+
+### Good fast, then much worse
+
+It learned the basics surprisingly quickly. After 3,400 updates it was down to 3.6 deaths a run, and a few runs had none at all.
+
+Then it went backwards. By 10,000 updates it was dying about ten times a run, as if it had forgotten how to play.
+
+**What went wrong:** the rule for choosing what to practise had a gap in it, and some hard parts stopped getting a turn. One was the middle of the final boss fight, which got almost no practice for about 6,000 updates. By the end of that, it was causing six deaths a run by itself.
+
+When that part came back into practice, deaths fell quickly. We then changed the rule so that no part waits more than about 600 updates, and parts it dies in more often get more turns. By 13,000 updates it was down to 1.6 deaths a run.
+
+The warnings improved around the same time, so practice may not explain all of it. The timing fits well, though.
+
+### Good one hour, worse the next
+
+After that it was good overall but jumpy. It would get better at one part and slip at another, so a network could be clearly worse than one saved an hour or two earlier. It got steadier near the end, as learning slowed down.
+
+### The trick that worked best: averaging
+
+Every saved network is just a long list of numbers. We took ten of them, saved over about four hours of training, and averaged the numbers into one network. Each one's weak spots seem to mostly cancel out.
+
+The average does better than every single saved network we've tested, at **0.61 deaths a run**. It's the one in the clips, and it took no extra training.
+
+??? info "Details: how these numbers were measured"
+    **Both graphs** come from tests done again on December 22, so that every network faced the same thing: the same version of the game tool, the same eight sets of random numbers, and always playing the network's top choice. Each bar is 200 full Stage 1 runs and each point is 40 full runs of the game. With 40 runs, small differences between neighbouring points can be chance.
+
+    **The older networks got better warnings here than they had at the time,** because the tool has improved since. That can make them look better than they did then. At update 2,242, for example, the original test gave 10.4 deaths a run, and this one gives 5.6. For Stage 1 the old and new results agree closely where we have both: 6% and 6.5% for run 3 at update 1,500, 88% and 91% for run 4 at update 3,000, and 98% both times for run 6.
+
+    **The 0.61** is from 320 full runs on other sets of random numbers.
+
+    | | Updates | Training time | Decisions | Game time | Inputs |
+    |---|---|---|---|---|---|
+    | Run 1 | 1 to 8,040 | 3.8 h | 395 million | 152 days | 589 |
+    | Run 2 | 1 to 3,031 | 1.5 h | 149 million | 57 days | 623 |
+    | Run 3 | 1 to 2,785 | 1.4 h | 137 million | 53 days | 623 |
+    | Run 4 | 2,502 to 20,925 | 10.4 h | 906 million | 349 days | 623 |
+    | Run 5 | 14,502 to 19,289 | 2.8 h | 242 million | 94 days | 623 |
+    | Run 6 | 1 to 10,000 | 7.4 h | 492 million | 190 days | 623 |
+    | Whole game | 1 to 30,000 | 29.3 h | 1,348 million | 520 days | 693, later 949 and 950 |
+
+    Training time leaves out pauses of more than 5 minutes. The network makes a decision every 2 frames, and game time is how long that much play would take at normal speed. Every network has two hidden layers of 128 units. Run 4 started from run 3's update 2,500 and run 5 from run 4's update 14,500, and run 5 was restarted once at 16,500.

@@ -4,7 +4,7 @@ For `th14.exe` v1.00b only. Addresses are absolute, and the image base is `0x400
 
 Status labels:
 
-- **Live:** checked against the running game, using `tools/pc/read_state.py` during a played session. See the [log](../log.md).
+- **Live:** checked against the running game, using `tools/pc/read_state.py` during a played session. See the [log](../log/index.md).
 - **Read:** the decompiled code directly shows this, but it hasn't been tested live.
 - **Inferred:** a best guess from how the value is used.
 - **Unknown:** still to find.
@@ -209,7 +209,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 - **List:** starts at manager `+0xd0`. Each node holds the enemy at `+0` and the next node at `+4`. **Live:** reached 16 enemies.
 - **Size:** `0x530c` bytes each. **Read.**
-- **Individually allocated, one call per enemy** (`FUN_004854af(0x530c)`), not a fixed pool like bullets or items — each one is a separate allocation made as it spawns, and freed when it dies or leaves. **Read from the decompiled spawn code.** The free happens in the enemy manager's per-frame update, `FUN_00422970`, through entry `+0x14` of `EnemyInf::vftable` (`0x421850`, which ends in `free`). **Read.** Matters for memory snapshot/restore: unlike the bullet pool, an enemy's address isn't guaranteed to stay valid once it's gone, only for as long as it's still alive. See [the plan](../../PLAN.md).
+- **Individually allocated, one call per enemy** (`FUN_004854af(0x530c)`), not a fixed pool like bullets or items — each one is a separate allocation made as it spawns, and freed when it dies or leaves. **Read from the decompiled spawn code.** The free happens in the enemy manager's per-frame update, `FUN_00422970`, through entry `+0x14` of `EnemyInf::vftable` (`0x421850`, which ends in `free`). **Read.** Matters for memory snapshot/restore: unlike the bullet pool, an enemy's address isn't guaranteed to stay valid once it's gone, only for as long as it's still alive. See [the plan](https://github.com/ReturnToSea/TouhouAI14/blob/main/PLAN.md).
 - **`+0x5244`:** flags. **Read.**
 - **`+0x5164`, `+0x5168`:** HP and max HP. **Live:** bosses had max HP such as 8,300, 11,300 and 11,400, and most normal enemies had 10 to 800.
 - **`+0x1234`, `+0x1238`:** position. **Live:** lined up with the boss in screenshots, and it's what the enemy contact code uses.

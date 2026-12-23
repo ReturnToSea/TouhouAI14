@@ -78,7 +78,7 @@ A 32-bit DLL injected into `th14.exe`. Each step has its own test, and we stop t
 | 20,000 | About 3 hours |
 | 60,000 | About 1 hour |
 
-**Target:** as fast as we can get. 20,000 is only a floor. **Current measurement, counting real game frames with 12 copies and sound effects off: about 124,000 per second with no AI, and about 104,000 with the 128-unit network deciding every frame.** See the [log](../log.md). Learning and some inputs aren't included yet, so the true training speed comes from phase 4.
+**Target:** as fast as we can get. 20,000 is only a floor. **Current measurement, counting real game frames with 12 copies and sound effects off: about 124,000 per second with no AI, and about 104,000 with the 128-unit network deciding every frame.** See the [log](../log/index.md). Learning and some inputs aren't included yet, so the true training speed comes from phase 4.
 
 **Copies:** 12 for now. Going past that adds little, and the AI needs CPU too.
 
@@ -403,7 +403,7 @@ most (real fights are much shorter).
    the 250-update training death rate. Time the first evaluation and adjust.
 7. **Checks:** full speed against normal speed in every stage, and traces.
 
-All decided (2026-12-21). Build order: in [PLAN](../../PLAN.md), step 3.
+All decided (2026-12-21). Build order: in [PLAN](https://github.com/ReturnToSea/TouhouAI14/blob/main/PLAN.md), step 3.
 
 ## Running and monitoring
 

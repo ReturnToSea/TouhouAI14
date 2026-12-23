@@ -21,3 +21,6 @@ native/build/
 native/build-*/
 .venv/
 __pycache__/
+
+# Site clips: kept out until they are final (git keeps every version)
+docs/media/*.mp4

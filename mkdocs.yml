@@ -1,12 +1,12 @@
-site_name: TouhouAI14 Notes
-site_description: Working notes for a reinforcement-learning agent that plays Touhou 14.
+site_name: TouhouAI14
+site_description: An AI that beats Touhou 14 on Lunatic without bombs, trained on the real game.
 site_url: https://returntosea.github.io/TouhouAI14/
 repo_url: https://github.com/ReturnToSea/TouhouAI14
 repo_name: ReturnToSea/TouhouAI14
 edit_uri: edit/main/docs/
 docs_dir: docs
 site_dir: site
-copyright: "working draft"
+copyright: "A fan project. Touhou Project belongs to Team Shanghai Alice."
 
 theme:
   name: material
@@ -35,6 +35,7 @@ theme:
     code: IBM Plex Mono
   features:
     - navigation.instant
+    - navigation.tabs
     - navigation.tracking
     - navigation.sections
     - navigation.indexes
@@ -52,7 +53,11 @@ markdown_extensions:
   - tables
   - footnotes
   - pymdownx.details
-  - pymdownx.superfences
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.inlinehilite
   - pymdownx.highlight:
       anchor_linenums: true
@@ -64,7 +69,45 @@ markdown_extensions:
 extra_css:
   - stylesheets/extra.css
 
+validation:
+  links:
+    anchors: warn
+    not_found: warn
+
 plugins:
   - search
 
-# No nav section on purpose: the menu is built from the files in docs/.
+extra_javascript:
+  - javascripts/site.js
+
+nav:
+  - Home: index.md
+  - Where it is now: now.md
+  - How it got better: progress.md
+  - What's next: next.md
+  - How it works: how-it-works.md
+  - The game:
+      - the-game/index.md
+      - Stage 1: the-game/stage-1.md
+      - Stage 2: the-game/stage-2.md
+      - Stage 3: the-game/stage-3.md
+      - Stage 4: the-game/stage-4.md
+      - Stage 5: the-game/stage-5.md
+      - Stage 6: the-game/stage-6.md
+  - Technical notes:
+      - Plan: notes/plan.md
+      - Design: notes/design.md
+      - Hook and tools: notes/hook.md
+      - Look-ahead audit: notes/audit.md
+      - Memory and code map: notes/th14-map.md
+      - Reverse engineering: notes/th14-re.md
+      - Setup: notes/setup.md
+      - Log:
+          - log/index.md
+          - December 22: log/2026-12-22.md
+          - December 21: log/2026-12-21.md
+          - December 20: log/2026-12-20.md
+          - December 19: log/2026-12-19.md
+          - December 18: log/2026-12-18.md
+          - December 16: log/2026-12-16.md
+          - December 6: log/2026-12-06.md
