@@ -2,7 +2,7 @@
 
 A bamboo forest under a full moon. **Kagerou Imaizumi**, a werewolf, is both the midboss and the boss.
 
-**The AI's record here: 11 deaths in 320 runs.**
+**The AI's record here: 11 deaths in 320 test playthroughs.**
 
 ## Opening
 
@@ -10,12 +10,12 @@ A bamboo forest under a full moon. **Kagerou Imaizumi**, a werewolf, is both the
 <video src="../../media/s3-opening.mp4" poster="../../media/s3-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 3"></video>
 </figure>
 
-Ghost lights drift in from the sides, leaving short trails of white bullets, while larger enemies fire lasers from the top. One bursts into a screenful of blue bullets.
+Ghost lights drift in from the sides and burst into a star of white bullets when they're shot, while larger enemies fire lasers from the top. Early on, a big winged fairy throws white orbs that burst into a screenful of blue bullets.
 
-## Midboss: Kagerou
+## Midboss: Kagerou Imaizumi
 
 <figure class="clip" markdown="0">
-<video src="../../media/s3-midboss.mp4" poster="../../media/s3-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Kagerou, the Stage 3 midboss"></video>
+<video src="../../media/s3-midboss.mp4" poster="../../media/s3-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -29,7 +29,7 @@ A thick ring that bursts into a cloud of red bullets, over and over.
 <div class="attack" markdown>
 ![White shards sprayed from a claw swipe](../media/s3-midboss-2.jpg)
 <div markdown>
-### Fang Sign "Canine Teeth Under the Moon"
+### Fang Sign "Moonlit Canine Teeth"
 *牙符「月下の犬歯」*
 
 She swipes across the screen, and each swipe leaves a spray of white shards behind it.
@@ -42,7 +42,7 @@ She swipes across the screen, and each swipe leaves a spray of white shards behi
 <video src="../../media/s3-second.mp4" poster="../../media/s3-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 3"></video>
 </figure>
 
-The same enemies as the opening, but more of them at once. Two more big blue bursts, and diamond-shaped bullets joining the white ones.
+The same enemies as the opening, but more of them at once. There are three more blue bursts, and diamond-shaped bullets join the white ones.
 
 ## Boss: Kagerou Imaizumi
 
@@ -50,7 +50,7 @@ The same enemies as the opening, but more of them at once. Two more big blue bur
 <video src="../../media/s3-boss.mp4" poster="../../media/s3-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 boss"></video>
 </figure>
 
-Three ordinary attacks and three spell cards. In several of them she turns into a wolf and charges.
+Three ordinary attacks and three spell cards. In two of the spell cards she turns into a wolf and charges.
 
 <div class="attack" markdown>
 ![A thick ring of red bullets around the boss](../media/s3-boss-1.jpg)
@@ -81,10 +81,10 @@ Rings again, now several layers thick.
 <div class="attack" markdown>
 ![Small red bullets scattered below the boss](../media/s3-boss-4.jpg)
 <div markdown>
-### Roar "Howl at the Full Moon"
+### Roar "Full Moon Howling"
 *咆哮「満月の遠吠え」*
 
-She howls, the screen flashes, and a cloud of small red bullets rains down.
+Blue streaks burst out from her as she howls, then a mass of large white bullets that break up into small red ones, flying in every direction.
 </div>
 </div>
 
@@ -99,10 +99,10 @@ Short chains of bullets thrown out in every direction, bending as they go.
 <div class="attack" markdown>
 ![A ring of glowing red flowers and purple bullets](../media/s3-boss-6.jpg)
 <div markdown>
-### Heavenly Wolf "High-Speed Pounce"
+### Sirius "High-Speed Pounce"
 *天狼「ハイスピードパウンス」*
 
-She leaps across the screen at high speed, leaving bursts of bullets along the way. **The hardest attack in this stage for the AI.**
+She leaps across the screen at high speed, leaving bursts of bullets along the way, with a big purple one about halfway through. **The hardest attack in this stage for the AI.**
 </div>
 </div>
 
@@ -112,10 +112,10 @@ She leaps across the screen at high speed, leaving bursts of bullets along the w
 |---|---|---|---|---|
 | 0 | 2 | 1 | 8 | **11** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
-**The werewolf herself is the danger.** Six of the 11 deaths were from her running into the player, not from bullets, and six were during "High-Speed Pounce". Getting close to a boss is normally how the AI does the most damage. Here, that's risky.
+**The werewolf herself is the danger.** Six of the 11 deaths were from her running into the player, not from bullets, and six were during "High-Speed Pounce".
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

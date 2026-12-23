@@ -2,7 +2,7 @@
 
 A canal lined with willows, and the first bending lasers. **Sekibanki**, whose head comes off and flies around by itself, is both the midboss and the boss.
 
-**The AI's record here: 18 deaths in 320 runs.**
+**The AI's record here: 18 deaths in 320 test playthroughs.**
 
 ## Opening
 
@@ -29,7 +29,7 @@ Lasers burst out in a ring and bend as they travel, so a gap that looks open can
 <div class="attack" markdown>
 ![A thick white laser and rings of blue bullets coming from the flying head](../media/s2-midboss-2.jpg)
 <div markdown>
-### Fly Sign "Flying Head"
+### Flight Sign "Flying Head"
 *飛符「フライングヘッド」*
 
 Her head leaves her body and flies around the screen. The head is what shoots: rings of blue bullets and a thick laser.
@@ -63,10 +63,10 @@ The midboss lasers again, now with a cluster of large round bullets heading down
 <div class="attack" markdown>
 ![Straight lasers in every direction and a tall thick one above the boss](../media/s2-boss-2.jpg)
 <div markdown>
-### Neck Sign "Flying-in Long Neck"
+### Neck Sign "Rokurokubi Flight"
 *首符「ろくろ首飛来」*
 
-Thin straight lasers in every direction, while the head swoops in on the end of a thick one.
+Thin straight lasers in every direction, while the head swoops in on the end of a thick one. A rokurokubi is a creature from Japanese folklore whose neck stretches.
 </div>
 </div>
 
@@ -81,10 +81,10 @@ Denser lasers, and a wide fan of round bullets that takes up the space under her
 <div class="attack" markdown>
 ![Several heads around the screen firing lasers and bullets](../media/s2-boss-4.jpg)
 <div markdown>
-### Flying Head "Nine's Head"
+### Flying Head "Ninth Head"
 *飛頭「ナインズヘッド」*
 
-Copies of her head spread out around the screen, and all of them shoot. Bullets come from the sides and from behind as well as from above. **The hardest attack in this stage for the AI.**
+Copies of her head spread out around the screen, and all of them shoot. Bullets come from the sides as well as from above, and thin lasers from all the heads cross where the player is. **The hardest attack in this stage for the AI.**
 </div>
 </div>
 
@@ -104,10 +104,10 @@ Rings of thick bending lasers, one after another, with the head flying around am
 |---|---|---|---|---|
 | 0 | 3 | 0 | 15 | **18** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
-**Lasers are the problem here.** They caused 12 of the 18 deaths, and 12 of the 15 at the boss were during "Nine's Head". All three midboss deaths were from touching the flying head.
+**Lasers are the problem here.** They caused 12 of the 18 deaths, all of them during the boss's "Ninth Head". All three midboss deaths were from touching the flying head.
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

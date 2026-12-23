@@ -39,7 +39,7 @@ Instruction counts from a linear disassembly of `th14.exe` (`llvm-objdump`, 222,
 - **Verified:** x87 is still present, including `fsincos`.
 - **Verified by reading the code:** gameplay math uses some x87. `0x4144a0` turns an angle and speed into X and Y with `fsincos`, and small helpers like it appear across the game, including near the bullet code.
 - **Assumed:** much of the remaining x87 is compiler calling convention and C runtime code, because 32-bit functions return floats on the x87 stack.
-- Training on the real game makes this irrelevant to accuracy. It would only matter if a simulator ever came back, since exact results would need those same x87 instructions.
+- Training on the real game makes this irrelevant to accuracy. It would only matter for a simulator, since exact results would need those same x87 instructions.
 
 ## Startup dialog
 
@@ -74,8 +74,3 @@ Instruction counts from a linear disassembly of `th14.exe` (`llvm-objdump`, 222,
 
 - The game folder includes `thcrap`, a fan translation patcher, with launchers such as `th14 (thpatch-en).exe`.
 - **Plan:** train on plain `th14.exe`, so the translation patch can't change what is in memory.
-
-## Open questions
-
-- Can the frame limiter be removed, and rendering turned off?
-- Can several copies run at once?

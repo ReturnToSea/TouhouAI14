@@ -4,7 +4,7 @@ An AI that beats Touhou 14 (*Double Dealing Character*) on Lunatic, on one credi
 
 **Read about it, with clips, at https://returntosea.github.io/TouhouAI14/**
 
-In 320 full test runs, the best network beat the final boss every time, and 56% of the runs had no deaths at all.
+In 320 full test playthroughs, every one would have cleared the game on one credit, and 56% had no deaths at all.
 
 ## What's in here
 

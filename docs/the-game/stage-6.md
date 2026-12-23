@@ -1,8 +1,8 @@
-# Stage 6
+# Stage 6: Little Princess
 
-The top of the castle and the final boss: **Shinmyoumaru Sukuna**, a tiny princess with a magic mallet that changes the size of things. **Almost half of the AI's deaths happen in this stage.**
+The top of the castle and the final boss: **Shinmyoumaru Sukuna**, a tiny princess with a magic mallet that changes the size of things.
 
-**The AI's record here: 88 deaths in 320 runs.**
+**The AI's record here: 88 deaths in 320 test playthroughs.**
 
 ## Opening
 
@@ -14,10 +14,10 @@ Enemies appear out of thin air inside rings of large yellow bullets, followed by
 
 The bullets aren't what gets the AI here. The enemies turn up without warning, and all 19 deaths were from touching one.
 
-## Midboss: Seija
+## Midboss: Seija Kijin
 
 <figure class="clip" markdown="0">
-<video src="../../media/s6-midboss.mp4" poster="../../media/s6-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija, the Stage 6 midboss"></video>
+<video src="../../media/s6-midboss.mp4" poster="../../media/s6-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 6 midboss"></video>
 </figure>
 
 Seija is back for one last try, with two ordinary attacks.
@@ -40,7 +40,7 @@ Yellow rings that fill the whole screen in an even pattern.
 
 ## Second stretch
 
-There's almost nothing here: a few seconds to pick up items before the final boss arrives.
+There's almost nothing here: a few seconds and a short talk before the final boss arrives.
 
 ## Boss: Shinmyoumaru Sukuna
 
@@ -48,7 +48,7 @@ There's almost nothing here: a few seconds to pick up items before the final bos
 <video src="../../media/s6-boss.mp4" poster="../../media/s6-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Shinmyoumaru Sukuna, the Stage 6 boss"></video>
 </figure>
 
-The longest fight in the game: ten attacks in about three minutes.
+The longest fight in the game: four ordinary attacks and six spell cards, in about three minutes.
 
 <div class="attack" markdown>
 ![A cloud of small white bullets](../media/s6-boss-1.jpg)
@@ -64,7 +64,7 @@ Handfuls of small white bullets thrown in every direction.
 ### Small Bullet "Thorny Path of the Little People"
 *小弾「小人の茨道」*
 
-Ring after ring of small bullets, close together. Each ring has a gap to slip through, marked by a few green bullets.
+Ring after ring of small bullets, close together. One bullet in each ring turns green and breaks away, and the hole it leaves is the way through.
 </div>
 </div>
 
@@ -72,35 +72,35 @@ Ring after ring of small bullets, close together. Each ring has a gap to slip th
 ![A ring of large white bullets with small ones inside](../media/s6-boss-3.jpg)
 <div markdown>
 ### Second attack
-The small bullets again, plus rings of large ones. From here on she often hides under a soup bowl.
+She rides in a giant soup bowl, throwing glowing purple bullets. When the bowl breaks, rings of large bullets burst out, and then the small ones start again. The bowl comes back in several later attacks.
 </div>
 </div>
 
 <div class="attack" markdown>
 ![White bullets growing larger as they spread](../media/s6-boss-4.jpg)
 <div markdown>
-### Mallet "Grow Bigger"
+### Mallet "Grow Even Bigger"
 *小槌「もっと大きくなあれ」*
 
-She swings the mallet, and the bullets grow as they fly until they fill most of the screen.
+She swings the mallet, and the bullets grow as they fly until they fill most of the screen. Some of them are heart-shaped.
 </div>
 </div>
 
 <div class="attack" markdown>
-![Rings of needles around the boss](../media/s6-boss-5.jpg)
+![Rings of small daggers around the boss](../media/s6-boss-5.jpg)
 <div markdown>
 ### Third attack
-Rings of needles that shoot outwards.
+Rings of small daggers that shoot outwards.
 </div>
 </div>
 
 <div class="attack" markdown>
-![Rings of needles with a stream of daggers heading down](../media/s6-boss-6.jpg)
+![Rings of small daggers with bigger ones heading down](../media/s6-boss-6.jpg)
 <div markdown>
 ### Bewitched Sword "Shining Needle Sword"
 *妖剣「輝針剣」*
 
-Denser needle rings, plus a stream of daggers aimed at the player. **16 deaths.**
+Denser rings, plus a stream of bigger daggers aimed at the player. **16 deaths.**
 </div>
 </div>
 
@@ -123,22 +123,22 @@ This time the mallet makes **Reimu** bigger, and the part of her that can be hit
 </div>
 
 <div class="attack" markdown>
-![A ring of red bullets with a small gap and glowing balls](../media/s6-boss-9.jpg)
+![Rings of red bullets with small gaps, and glowing balls](../media/s6-boss-9.jpg)
 <div markdown>
 ### "Wall of Issun"
 *「ウォールオブイッスン」*
 
-Rings close off the screen, each with a small gap, while glowing balls come through the same gaps. **10 deaths.**
+Rings close off the screen, each with a few small gaps. Glowing balls come through too, and some turn red and chase the player. **10 deaths.**
 </div>
 </div>
 
 <div class="attack" markdown>
 ![Glowing balls in every colour with rainbow rings](../media/s6-boss-10.jpg)
 <div markdown>
-### "Seven Little Inch-High Samurai"
+### "Seven Issun-boshi"
 *「七人の一寸法師」*
 
-The last attack. Copies of her fill the screen with glowing balls, and rainbow rings spread between them. **19 deaths.**
+The last attack, named after Issun-boshi, the one-inch-tall hero of a Japanese fairy tale. Copies of her fill the screen with glowing balls, and rainbow rings spread between them. **19 deaths.**
 </div>
 </div>
 
@@ -146,14 +146,12 @@ The last attack. Copies of her fill the screen with glowing balls, and rainbow r
 
 | Opening | Midboss | Second stretch | Boss | Whole stage |
 |---|---|---|---|---|
-| 19 | 2 | - | 67 | **88** |
+| 19 | 2 | 0 | 67 | **88** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
-**Four of the final boss's attacks cause a third of all the AI's deaths.** They are the "Shining Needle Sword", "You Grow Bigger", "Wall of Issun" and "Seven Little Inch-High Samurai", with 65 of the 194 between them. They leave very little room, and half a second before it's hit the AI usually has only a few safe moves left.
-
-Even so, it beat her in all 320 test runs.
+**Four of the final boss's attacks cause a third of all the AI's deaths.** They are the "Shining Needle Sword", "You Grow Bigger", "Wall of Issun" and "Seven Issun-boshi", with 65 of the 194 between them. They leave very little room, and half a second before it's hit the AI usually has only a few safe moves left.
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

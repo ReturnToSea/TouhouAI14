@@ -90,7 +90,7 @@ then add the offset; 3 uses a stored angle `+0x12b8` plus the offset; 4 uses the
 calls `0x44ee00` (not read yet). Checked against the Stage 1 midboss: a Python copy of these rules
 predicted every 0x10 bullet with 0.00 px error up to 30 frames ahead.
 
-## Bullet movement, as read from the code (step 1 of the fixes, in progress)
+## Bullet movement, as read from the code (step 1 of the fixes, done)
 
 **Status: checked against the game (2026-12-19)** by a Python copy of these rules
 (`tools/train/bullet_rules.py`) on recorded bullets; see "The Python copy, checked" below. Where
@@ -534,7 +534,7 @@ with almost no bullets; these are whole stages.
   frame). Checked by whole-game audits through the same code (`audit-v3-full19`, `-full20`): results
   unchanged.
 
-## Results
+## The first run, before the fixes
 
 The first whole-game run (2026-12-19) is in the [log](../log/index.md): hits exact except where the
 player's hitbox grows (Stage 6, fourth boss spell card), no box bullets in the main game, movement
@@ -544,5 +544,5 @@ act (`0x200000`, `0x80000000` with a following effect, `0x4`, `0x10`, `0x1000`, 
 
 ## Not covered yet
 
-- Enemy scripts (bullets they fire, how enemies move next) and the laser queue beyond the first
+- Enemy scripts (bullets they fire, and movement orders with values worked out as they run; simpler orders are followed since 2026-12-21) and the laser queue beyond the first
   effect: both are scripts the look-ahead doesn't copy.

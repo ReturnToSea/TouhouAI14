@@ -20,30 +20,30 @@ A dated journal of the work, newest first: what was done and why, what was measu
 
 ## [December 21, 2026](2026-12-21.md)
 
-- Whole-game plan, and step a: sections for all six stages
-- Step b: snapshots for any section
-- The game's exe made "large address aware"; step c: stage, section and phase inputs
-- Steps d, e and g: whole-game episodes, section choice, step quotas; checks
-- Whole-game run 1 started
-- Whole-game run 1 overnight, the whole-game copies' crash, and the resume
-- Curved lasers carried on between decisions
-- Whole-game evaluation
-- Stage 3 deaths with no warning: a bullet's last test
-- Enemies that turn solid: contact timing in the look-ahead
-- The first whole-game runs in a copy don't repeat exactly
-- Whole-game run 1 moved to `build-v11`
-- Hard sections were going without practice; new rule for choosing them
-- The network's inputs checked in all six stages; more lasers added, section time fixed
-- Movement orders in enemy scripts followed by the look-ahead
-- Update 14,050: 2.03 deaths per whole-game run, and the first runs with none
-- Update 16,128: 2.10 deaths per run; what kills in Stages 4 and 6; the hitbox size input (`build-v15`)
-- Slow copies no longer replaced as stalled: new copies start at the smallest step share
-- Update 18,034: 1.10 deaths per run, 21 of 60 runs without a death
-- The hitbox-growing spell: every death could still be avoided just before it happened
-- Review of the spell analysis, and greedy against sampled play
-- Enemy contact deaths while the look-ahead showed clear moves
-- Update 20,020: 1.88 deaths per run, worse than 18,034
 - Averaging saved networks: 0.84 deaths per run
+- Update 20,020: 1.88 deaths per run, worse than 18,034
+- Enemy contact deaths while the look-ahead showed clear moves
+- Review of the spell analysis, and greedy against sampled play
+- The hitbox-growing spell: every death could still be avoided just before it happened
+- Update 18,034: 1.10 deaths per run, 21 of 60 runs without a death
+- Slow copies no longer replaced as stalled: new copies start at the smallest step share
+- Update 16,128: 2.10 deaths per run; what kills in Stages 4 and 6; the hitbox size input (`build-v15`)
+- Update 14,050: 2.03 deaths per whole-game run, and the first runs with none
+- Movement orders in enemy scripts followed by the look-ahead
+- The network's inputs checked in all six stages; more lasers added, section time fixed
+- Hard sections were going without practice; new rule for choosing them
+- Whole-game run 1 moved to `build-v11`
+- The first whole-game runs in a copy don't repeat exactly
+- Enemies that turn solid: contact timing in the look-ahead
+- Stage 3 deaths with no warning: a bullet's last test
+- Whole-game evaluation
+- Curved lasers carried on between decisions
+- Whole-game run 1 overnight, the whole-game copies' crash, and the resume
+- Whole-game run 1 started
+- Steps d, e and g: whole-game episodes, section choice, step quotas; checks
+- The game's exe made "large address aware"; step c: stage, section and phase inputs
+- Step b: snapshots for any section
+- Whole-game plan, and step a: sections for all six stages
 
 ## [December 20, 2026](2026-12-20.md)
 

@@ -1,5 +1,7 @@
 # PLAN.md
 
+**Status, 2026-12-22:** paused. The main goal, a Lunatic one-credit clear with no bombs, is done. What to do next is in [What's next](docs/next.md), and today's state in [Where it is now](docs/now.md). The rest of this file is the checklist as it was worked through.
+
 A version checklist for this project. `docs/notes/plan.md` has the full reasoning, decisions, risks and history — this file just tracks progress toward specific versions.
 
 **Versioning for now:** one big version, v1.0.0, covering everything needed to run the first training session — phase 4's "first learning test" in the plan. Smaller, incremental versions start after that.
@@ -28,11 +30,11 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] Restart speed measured: about 36 ms at full speed, correct game state every time
 - [x] 12-copy speed measured: about 124,000 real frames/s with no AI, about 104,000 with the 128-unit test network deciding every frame
 - [~] **Copy freezing at startup** — four copies froze on 2026-12-18, all at game frame 194, right after the log's "mute result" line, while the game sets up its graphics. One logged a crash inside the graphics driver (`nvd3dum.dll`) on the driver's own thread, as did a setup check on 2026-12-16; the others logged nothing. Probably the driver failing now and then when many copies start at once; not fixed. The title-menu wait times out after 2 minutes, and every place that starts copies (training setups, refreshes and replacements through `setup_copy`, evaluation, replays) now relaunches the copy once, whether it froze or already exited (shared helper `start_copy_game` in `run_random.py`, since 7:15 PM on 2026-12-18; the training process running then keeps the older version, which covers only freezes). Tested with a forced freeze and with a copy stopped before connecting. Windows' own crash log shows the same driver module (`nvd3dum.dll` 32.0.16.1664) and no hardware errors.
-- [ ] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog
+- [x] **Job runner race:** once, a control job's runner started twice; the second hit "file already exists" and marked the job failed, while the first ran to the end. Results were unaffected. Look at `desktop.ps1`'s start path before relying on job status for a watchdog **Fixed 2026-12-19** with a lock in `desktop.ps1`.
 - [x] **Watchdog** (2026-12-16): exited copies (checked every 2 s) and stalled ones (30 s) are replaced with a new copy for the same section, which joins once its setup pass is done; at most 3 per section an hour. Verified by killing and by stalling a copy
 - [x] **Slow copies replaced as stalled** (2026-12-21): fixed in `train.py` (new copies start at the smallest step share; a copy still recording steps gets up to 2 minutes). Running in whole-game run 1 since update 21,150; the first switch to the Stage 4 boss went without a stall
 - [ ] **Practice starts later than real play** (found 2026-12-22): in all five "second stretch" sections trained, the untrained setup pass lets the midboss time out, so practice skips the first enemies ([log](docs/log/index.md)). To fix before the next run
-- [ ] **Reminder: a short clip for the notes site** (asked for 2026-12-22): a 20-30 s highlight cut from a recorded run, well under GitHub's 100 MB file limit. The full video doesn't go in the repo
+- [x] **Reminder: a short clip for the notes site** (asked for 2026-12-22): a 20-30 s highlight cut from a recorded run, well under GitHub's 100 MB file limit. The full video doesn't go in the repo **Done 2026-12-22:** whole fights instead, on the stage pages.
 - [x] **Rebalanced copies** (2026-12-16): `--per-section 5,3,1,3`
 - [x] **`native/build` rebuilt** with shared block version 22 (2026-12-16)
 - [x] **One weights block per run** (2026-12-16): two runs at once used to overwrite each other's weights
@@ -85,7 +87,7 @@ Every section also ends at the first death. Reasons: enemy waves and boss patter
 - [x] **Next run** with the dialogue end, -200, refreshes and automatic evaluation, copy counts rebalanced (2026-12-18: run 3, then run 4 from its update-2,500 checkpoint)
 - [x] **Full Stage 1 runs in evaluation** (2026-12-18): found the midboss join gap (6% of full runs with no death)
 - [x] **Full-stage training copies** (2026-12-18, `--full-copies`): full runs with no death 6% → 88% (update 3,001) → 92% (update 3,501)
-- [ ] **Train Stage 1 a bit longer** on run 4, then move on to Stage 2 (decided 2026-12-18)
+- [x] **Train Stage 1 a bit longer** on run 4, then move on to Stage 2 (decided 2026-12-18) **Done:** run 4 went to update 20,925, then runs 5 and 6.
 - [ ] **Evaluation starts made by a trained network** (decided 2026-12-18: not now): the random-player starts give the boss 183 power against about 242 in real runs, and keep the player low on the screen. Full runs already test real play, and changing starts breaks comparison with past evaluations, so do it when Stage 2's evaluation starts are made, for both stages at once
 - [x] **Deaths the look-ahead misses** (2026-12-18): spawning bullets and movement effects 0x1 and 0x8; now followed exactly (17 of 17 replayed misses flagged)
 - [ ] **Snapshots spread through each section** (parked 2026-12-18): a surviving episode plays the whole section anyway, and the network kills bosses fast in real runs too, so it would mostly add practice on situations a real run rarely reaches. Revisit if deaths show up late in long phases, for example after a death in a full run
@@ -187,9 +189,9 @@ were dropped: at 98% there's no room left to see a difference. Order:
   death left in run 6's final evaluation was a move shown hitting within 2 frames, with other moves
   clear. Add flags per move that make the deadly range stand out (information only, not a rule; the
   encoding to be agreed before coding). New input layout; older networks stay testable
-- [ ] **2. Short Stage 1 test with the flags:** about 2,000 updates from scratch, compared with run 6's
+- [~] **2. (skipped, 2026-12-21) Short Stage 1 test with the flags:** about 2,000 updates from scratch, compared with run 6's
   early evaluations (74% of full runs without a death at update 500, 90% at 1,000, 93% at 2,000)
-- [ ] **3. Everything the later stages need** (2026-12-21: steps 2 and 4 put off; going straight to whole-game training, plan in [plan](docs/notes/plan.md#whole-game-training-the-plan-agreed-2026-12-21); Stage 5 boss in 2 sections, Stage 6 boss in 3): for each of Stages 2-6, its sections and their
+- [x] **3. Everything the later stages need** (2026-12-21: steps 2 and 4 put off; going straight to whole-game training, plan in [plan](docs/notes/plan.md#whole-game-training-the-plan-agreed-2026-12-21); Stage 5 boss in 2 sections, Stage 6 boss in 3): for each of Stages 2-6, its sections and their
   boundaries, the setup pass and snapshots (copies switch section at restart, chosen by need with a
   minimum share each: [plan](docs/notes/plan.md#snapshots-and-section-choice-for-six-stages-agreed-2026-12-20)), fixed evaluation starts, and checks (full speed against
   normal speed, trace coverage); Stage 2 first, then the rest using what it teaches. Stage 4 needs
@@ -207,11 +209,11 @@ were dropped: at 98% there's no room left to see a difference. Order:
   - [x] Curved lasers carried on from the last decision (2026-12-21: exact, Stage 4 44% faster)
   - [x] Deaths with no warning: a removed bullet's last test, and enemies that turn solid (2026-12-21, `build-v11`)
   - [x] Stage 6 boss phases 5-8: found (2026-12-21): too little practice, then the hitbox-growing spell; hitbox size added as an input (`build-v15`)
-- [ ] **4. Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
+- [~] **4. (skipped, 2026-12-21) Possibly a short run on each stage** (about 1,500-2,000 updates) with the current network and
   the flags, to find setup problems and see where and why each stage dies before full-game training
-- [ ] **5. Decide the network for the full game** from what the short runs show: 256 units, the value
+- [x] **5. (stayed at 128 units) Decide the network for the full game** from what the short runs show: 256 units, the value
   network computed on the GPU, and the other ideas below; and the wider stage and section input
-- [ ] **6. Train on the full game**
+- [x] **6. Train on the full game** (whole-game run 1, 30,000 updates, finished 2026-12-22: 0.61 deaths per run averaged, see [Where it is now](docs/now.md))
 
 Kept for after the short runs (reasons in [plan](docs/notes/plan.md#ideas-after-run-6)): 256 units,
 the value network on the GPU, per-move shared scoring, starts near where it dies.

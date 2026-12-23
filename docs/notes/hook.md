@@ -122,13 +122,16 @@ All of these go through the same shared memory block.
 
 | Tool | Purpose |
 |---|---|
-| `tools/pc/desktop` | Runs and manages jobs on the PC's desktop, and builds the hook |
-| `tools/pc/hook_run.sh` | Launches one muted hooked copy and runs a control command against it |
+| `tools/pc/desktop.ps1` | Runs and manages jobs on the PC's desktop ([Setup](setup.md#desktop-helper)) |
 | `tools/pc/th14_control.py` | Talks to the hook. Commands: `ping`, `run`, `speedtest`, `restarts`, `trace` (add `--heap` to measure the heap), `profile` |
-| `tools/pc/speedtest.sh` | Speed test with several copies that speed up together |
-| `tools/pc/bench.sh`, `tools/pc/bench_parallel.sh` | Traced benchmarks, one at a time or many at once |
+| `tools/pc/hook_run.sh`, `speedtest.sh`, `bench.sh`, `bench_parallel.sh` | From the early two-machine setup. They no longer run as they are |
 | `tools/pc/compare_traces.py` | Compares traces frame by frame. Ignores `rng_a`, which doesn't affect gameplay |
 | `tools/pc/profile_report.py` | Summarizes a profile, using the Ghidra function list |
+| `tools/train/sections.py`, `choose.py` | The 27 sections, and which one a copy practises next |
+| `tools/train/audit.py`, `bullet_rules.py` | Checks the look-ahead against the game ([audit](audit.md)), and the bullet rules in Python |
+| `tools/train/check_game_inputs.py` | Checks the network's inputs against game memory in all six stages |
+| `tools/train/lookahead_test.py` | Tests a smarter look-ahead on recorded play, with `native/reach.c` |
+| `tools/site_media.py` | Cuts this site's clips and pictures from a recorded run |
 | `tools/pc/heap_report.py` | Summarizes a heap measurement: size by stage, outside activity, and which game functions allocate during play |
 | `tools/pc/speedtest.ps1`, `tools/pc/speed_report.py` | Multi-copy speed test: launches N muted copies, takes each to Stage 1, speeds them up together, then summarizes real frames per second over the seconds when every copy was playing |
 | `native/net.c`, `native/net_test.exe` | The policy and value networks, shared by the hook and a test program built with the same flags. The test program runs them on inputs from a file |

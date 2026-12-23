@@ -57,7 +57,7 @@ Input bits, from comparing `0x4d6878` with how the player moved:
 | `0x40` | Left | X decreases. **Live** |
 | `0x80` | Right | X increases. **Live** |
 
-**Where the AI's inputs could go, to decide in phase 2:**
+**Where the AI's inputs could go** (decided since: see [Hook and tools](hook.md)):
 
 - **Replace `0x401cd0`,** so the rest of the game sees normal input, and replays get recorded. This is what we'd probably pick.
 - **Overwrite `0x4d6a90`,** which is simpler, but runs later and skips replay recording.
@@ -176,7 +176,7 @@ A hit does nothing during states 2, 3 and 4, and only kills if the invincibility
 The bullet update is `0x416700`. It dispatches on the state at `+0xc0e` (jump table at `0x416d5c`). **Read,** and checked live over 240,000 bullet frame pairs on Stage 1.
 
 - **State 1, flying:** applies the movement effects, moves by the full velocity, and calls the hit test `0x416d70`.
-- **State 2, spawning:** moves by half the velocity (the constant at `0x4c19b0` is 0.5, times the game speed factor at `0x4d8f58`). It calls the hit test only once the timer at `+0x13c4` is 8 or more. When the timer reaches 15 it switches to state 1 **and jumps straight into the state 1 code in the same frame,** so that frame it moves 1.5 × its velocity and is hit-tested twice: after the half move and after the full one. **Read.** Live: 1,790 of 1,795 spawning bullets switched at timer 15, 5 at 16, and every plain bullet moved exactly 1.5 × its velocity on the switch frame.
+- **State 2, spawning:** moves by half the velocity (the constant at `0x4c19b0` is 0.5, times the game speed factor at `0x4d8f58`). It calls the hit test only once the timer at `+0x13c4` is 8 or more. When the timer reaches 15 (in Stage 1; elsewhere the bullet's animation decides, at 8, 15 or 25) it switches to state 1 **and jumps straight into the state 1 code in the same frame,** so that frame it moves 1.5 × its velocity and is hit-tested twice: after the half move and after the full one. **Read.** Live: 1,790 of 1,795 spawning bullets switched at timer 15, 5 at 16, and every plain bullet moved exactly 1.5 × its velocity on the switch frame.
 - **State 3, hit the player:** moves at half speed and is never hit-tested again. **State 4, fading:** doesn't move and isn't hit-tested. **Read.**
 
 All 17 deaths replayed on 2026-12-18 with the killer logged were bullets at timer 9 to 16: fresh bullets, most of them during their spawn phase.
@@ -187,7 +187,7 @@ Each frame in state 1, before the move, `0x416883` runs a handler for each flag 
 
 - **`0x1` (`0x419490`), a burst:** while the int at `+0xf44` is below 17, speed = `+0xbd8` + 5 − `+0xf48` × 5 / 16 along the angle `+0xbdc`, so the bullet starts 5 pixels a frame faster and slows to its base speed. Then it clears the flag. `+0xf4c` is an optional rate pointer. **Read.** On about 40% of bullets just out of their spawn phase in Stage 1. **Live.**
 - **`0x8` (`0x419970`), a turn:** until the counter at `+0xfd4` reaches the limit at `+0x1004`, each frame adds `+0xfe8` to the angle and `+0xfe4` to the speed, then clears the flag. `+0xfdc` is an optional rate pointer. **Read.**
-- **Others seen:** `0x4` (`0x419560`), `0x10` (`0x419ae0`), `0x40`, `0x100`, `0x20000`, `0x80000`, `0x200000`, `0x80000000`. Not read.
+- **Others seen:** `0x4` (`0x419560`), `0x10` (`0x419ae0`), `0x40`, `0x100`, `0x20000`, `0x80000`, `0x200000`, `0x80000000`. Worked out later: see the [audit notes](audit.md).
 
 Share of flying bullet frame pairs whose velocity changed in Stage 1: 12.5% overall (section 1 1.7%, midboss 13.1%, section 3 13.7%, boss 14.7%). Of those changes, `0x8` made 73% and `0x1` 23%, then `0x10` 2% and `0x80000000` 1%. **Live.**
 
@@ -251,7 +251,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 - **Line laser fields:** position at `+0x54`, `+0x58`, angle at `+0x6c`, length at `+0x70`, width at `+0x74`. **Live:** matched a screenshot, and width was always 14. Other types probably share these, but none has appeared yet.
 - **Hit test:** several small rotated tests along the laser, using `0x44f0b0`. **Read.**
 - **Count:** at manager `+0x5d4`. **Live:** reached 19, so lasers do appear this early, but the demo runs are included in that figure.
-- **Curved lasers: unknown.** They have their own point data and will need extra work.
+- **Curved lasers:** worked out later, with their point data, updates and hit test: see the [audit notes](audit.md).
 
 ## Items
 
@@ -298,9 +298,7 @@ The play area is X from -192 to 192 and Y from 0 to 448. **Live for the player a
 
 ## Still to find
 
-- Testing restarts, which is planned for phase 2.
-- Infinite, beam and curve lasers, which haven't appeared in any log yet.
-- Curved laser points.
+- Whether infinite and beam lasers are used at all: the main game was only seen using line and curved ones.
 - The enemy hitbox for player shots.
 - Item type meanings.
 - TH14's own systems, such as item cancels.

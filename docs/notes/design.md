@@ -1,6 +1,9 @@
 # Environment and training design (v1.0.0)
 
-**Status: agreed 2026-12-16.** Nothing here is built yet. Choices marked **Decided** were agreed in discussion; numbers such as reward sizes and buffer lengths are starting values, to tune once training runs.
+!!! note "A record of early decisions"
+    Written between December 6 and 21, 2026, mostly before training started, and kept to show what was decided and why. Everything here was since built, changed or dropped. The network now has 950 inputs and trains on 27 sections of all six stages. For today's state see [Where it is now](../now.md), [How it works](../how-it-works.md), [What's next](../next.md) and the [log](../log/index.md).
+
+Agreed on 2026-12-16. Choices marked **Decided** were agreed in discussion; numbers such as reward sizes and buffer lengths are starting values, to tune once training runs.
 
 ## What's already decided
 
@@ -17,7 +20,7 @@
 
 - Every frame: the most precise dodging, and it's what the speed test measured (119,000 frames/s with 12 copies and `nosound`). But the AI has to connect a death to moves made 30 to 60 decisions earlier.
 - Every 2 frames (chosen): half as many decisions per second of play, so deaths are connected to moves half as many decisions back, and the network costs half as much per frame. The player moves only a few units a frame (exact speeds not measured yet), so holding an action for 2 frames should lose little precision. Deciding every 2 frames is common in this kind of training.
-- Either way it's one setting in the hook, so it can be changed later. Proposed discount: 0.99 per decision.
+- Either way it's one setting in the hook, so it can be changed later. The discount ended up at 0.995 per decision.
 
 ## 2. What the AI sees
 

@@ -16,18 +16,17 @@
 | GPU | RTX 5070 Ti, 16 GB |
 | Memory | 32 GB |
 
-## Software status (2026-12-06, not rechecked since)
+## Software status (2026-12-06; updated 2026-12-22 where marked)
 
 | Item | Status |
 |---|---|
 | Git | Installed |
 | Python | 3.12.3 default, plus 3.11 and 3.9 |
 | Visual Studio 2022 with 32-bit C++ tools | Installed |
-| PyTorch | Not installed for 3.12 or 3.11. 3.9 not checked |
+| PyTorch | 2.14.1 with CUDA 13.0, in the project's `.venv` (2026-12-16) |
 | `cdb` debugger | Not found in the usual locations |
 | Defender exclusion for game and repo | Not set. Add one only if Defender flags something |
-| Free space on C: | 83 GB |
-| Idle sleep | Reads as 4 hours (assumed from the raw value). Could interrupt long runs |
+| Idle sleep | Off on mains power (2026-12-22) |
 
 ## Game copy changes
 

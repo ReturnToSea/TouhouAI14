@@ -82,10 +82,6 @@ extra_javascript:
 
 nav:
   - Home: index.md
-  - Where it is now: now.md
-  - How it got better: progress.md
-  - What's next: next.md
-  - How it works: how-it-works.md
   - The game:
       - the-game/index.md
       - Stage 1: the-game/stage-1.md
@@ -94,6 +90,10 @@ nav:
       - Stage 4: the-game/stage-4.md
       - Stage 5: the-game/stage-5.md
       - Stage 6: the-game/stage-6.md
+  - How it works: how-it-works.md
+  - How it got better: progress.md
+  - Where it is now: now.md
+  - What's next: next.md
   - Technical notes:
       - Plan: notes/plan.md
       - Design: notes/design.md

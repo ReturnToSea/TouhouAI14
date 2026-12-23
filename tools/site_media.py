@@ -24,7 +24,7 @@ CLIPS = {  # name: (start, end)
     "s6-opening": (1057.0, 1125.5), "s6-midboss": (1125.5, 1145.0), "s6-boss": (1152.5, 1339.5),
 }
 PICTURES = {  # each attack, in order: seconds; the pictures are NAME-1.jpg, NAME-2.jpg and so on
-    "kind-aimed": (19.5,),
+    "kind-aimed": (17.55,),
     "s1-midboss": (44.5, 54.7),
     "s1-boss": (100, 112.2, 119.5, 130),
     "s2-midboss": (186.5, 198),
@@ -34,7 +34,7 @@ PICTURES = {  # each attack, in order: seconds; the pictures are NAME-1.jpg, NAM
     "s4-midboss": (627, 638),
     "s4-boss": (726, 741, 747, 754, 766.5, 780),
     "s5-midboss": (878, 886.5),
-    "s5-boss": (974, 984, 992, 1005, 1016, 1026, 1045.5),
+    "s5-boss": (974, 984, 992, 1005, 1016, 1026, 1041.5),
     "s6-midboss": (1130, 1138.5),
     "s6-boss": (1159, 1174, 1186, 1205, 1216, 1230, 1240, 1262, 1306, 1322),
 }

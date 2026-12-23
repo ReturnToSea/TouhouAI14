@@ -2,7 +2,7 @@
 
 Inside a castle that floats upside down, against **Seija Kijin**, who loves turning things around. She is the midboss and the boss, and her spell cards flip the screen itself.
 
-**The AI's record here: 25 deaths in 320 runs.**
+**The AI's record here: 25 deaths in 320 test playthroughs.**
 
 ## Opening
 
@@ -10,12 +10,12 @@ Inside a castle that floats upside down, against **Seija Kijin**, who loves turn
 <video src="../../media/s5-opening.mp4" poster="../../media/s5-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 5"></video>
 </figure>
 
-Ghost lights and fairies come from the sides. Later enemies throw out clusters of orange stars and rings of blue bullets, and large purple rings start crossing the screen.
+Ghost lights and fairies come from the sides. Later, strings of glowing orbs fly in and spray blue bullets, and large purple rings start crossing the screen.
 
-## Midboss: Seija
+## Midboss: Seija Kijin
 
 <figure class="clip" markdown="0">
-<video src="../../media/s5-midboss.mp4" poster="../../media/s5-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija, the Stage 5 midboss"></video>
+<video src="../../media/s5-midboss.mp4" poster="../../media/s5-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 5 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -32,7 +32,7 @@ Rings of red bullets that pause, then carry on in a new direction.
 ### Deceit Sign "Reverse Needle Attack"
 *欺符「逆針撃」*
 
-Lines of bullets draw big shapes on the screen, then come apart and close in from the edges.
+She shoots lines of bullets up and off the top of the screen, and they come back in from the bottom and the sides.
 </div>
 </div>
 
@@ -42,7 +42,7 @@ Lines of bullets draw big shapes on the screen, then come apart and close in fro
 <video src="../../media/s5-second.mp4" poster="../../media/s5-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 5"></video>
 </figure>
 
-Two streams of blue bullets meet in the middle, with the purple rings on top. It ends with stars and blue bullets coming from several enemies at once.
+Two streams of blue bullets meet in the middle, with the purple rings on top. It ends with waves of the glowing orbs, spraying blue bullets from several places at once.
 
 ## Boss: Seija Kijin
 
@@ -56,7 +56,7 @@ Three ordinary attacks and four spell cards. The AI reads positions from the gam
 ![Dense spiral rings of red and blue bullets](../media/s5-boss-1.jpg)
 <div markdown>
 ### First attack
-Spinning rings of red and blue bullets, close to the midboss's first attack but twice as dense.
+Spinning rings of red and blue bullets, like the midboss's first attack but denser.
 </div>
 </div>
 
@@ -109,10 +109,10 @@ Arrows fly up from the bottom of the screen instead of down from the top.
 <div class="attack" markdown>
 ![Red ropes of bullets spinning out from the boss on a turned screen](../media/s5-boss-7.jpg)
 <div markdown>
-### Reversal "Change Air Brave"
+### Turnabout "Change Air Brave"
 *逆転「チェンジエアブレイブ」*
 
-The whole screen turns around while ropes of bullets spin out from the middle and large white ones float between them. **All 13 deaths in the second half of the fight were here.**
+The whole screen spins until it's upside down, then back again, while ropes of bullets spin out from the middle and large white ones float between them. **All 13 deaths in the second half of the fight were here.**
 </div>
 </div>
 
@@ -122,10 +122,10 @@ The whole screen turns around while ropes of bullets spin out from the middle an
 |---|---|---|---|---|
 | 6 | 1 | 4 | 14 | **25** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
 **One attack causes half the deaths.** Thirteen of the 25 were during "Change Air Brave". Each time, the AI had drifted left of the centre. It often survives from there too, so that's a risk and not the whole explanation.
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

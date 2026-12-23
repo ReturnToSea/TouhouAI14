@@ -1,8 +1,8 @@
 # Stage 4: Stormy Discord
 
-High in a storm, against the Tsukumo sisters. Musical instruments come to life: **Yatsuhashi** is the midboss and **Benben** is the boss. Playing as another character changes who you meet here. **Together with Stage 6, this is where the AI struggles most.**
+High in a storm, against the Tsukumo sisters. Musical instruments come to life: **Yatsuhashi** is the midboss and **Benben** is the boss. With the other type of weapon, the two sisters swap places.
 
-**The AI's record here: 51 deaths in 320 runs.**
+**The AI's record here: 51 deaths in 320 test playthroughs.**
 
 ## Opening
 
@@ -63,10 +63,10 @@ Bundles of lasers bend across the screen like the strings of her lute, and red a
 <div class="attack" markdown>
 ![A huge white ring made of tightly packed notes](../media/s4-boss-2.jpg)
 <div markdown>
-### Heike Recital "Bells of Gion Temple"
+### Heikyoku "Sounds of Jetavana's Bell"
 *平曲「祇園精舎の鐘の音」*
 
-A giant ring of notes, so tightly packed it looks solid, spreads out and falls apart.
+A giant ring of notes, so tightly packed it looks solid, spreads out and falls apart. The name comes from the opening line of *The Tale of the Heike*.
 </div>
 </div>
 
@@ -84,7 +84,7 @@ The strings come from both sides and cross underneath her.
 ### Vengeful Spirit "Great Vengeful Spirit of the Heike"
 *怨霊「平家の大怨霊」*
 
-Ghosts spread out over the whole screen. They count as enemies, so touching one costs a life.
+Ghosts fill the screen and hang still. Then she fires red notes, and the ghosts near them turn red and start to move. They count as enemies, so touching one costs a life.
 </div>
 </div>
 
@@ -92,14 +92,14 @@ Ghosts spread out over the whole screen. They count as enemies, so touching one 
 ![Lasers crossing in a grid with a cloud of notes](../media/s4-boss-5.jpg)
 <div markdown>
 ### Third attack
-Both sides again, with more strings and more notes.
+The same strings from both sides, but the notes pile up until they fill the middle of the screen.
 </div>
 </div>
 
 <div class="attack" markdown>
 ![Long thin lasers curving across the whole screen](../media/s4-boss-6.jpg)
 <div markdown>
-### Score "Double Score"
+### Music Sign "Double Score"
 *楽符「ダブルスコア」*
 
 Long, thin lasers curve across the whole screen from both sides, like the lines of sheet music, with notes in between.
@@ -112,12 +112,12 @@ Long, thin lasers curve across the whole screen from both sides, like the lines 
 |---|---|---|---|---|
 | 13 | 9 | 19 | 10 | **51** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
 **It's hard all the way through.** Lasers caused 21 of the 32 deaths in the two enemy sections, usually by closing off the space around the player.
 
-All nine midboss deaths came within about a second and a half of each other in stage time, as Yatsuhashi flies in, and seven were from flying into her. Half of the practice for this fight [starts just after that moment](../next.md#start-practice-where-real-play-does), and the rest starts from a different part of the screen.
+All nine midboss deaths came in the same second and a half of the stage, as Yatsuhashi flies in. Seven were from flying into her. Half of the practice for this fight [starts just after that moment](../next.md#start-practice-where-real-play-does), and the rest starts from a different part of the screen.
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

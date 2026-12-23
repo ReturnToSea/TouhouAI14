@@ -14,11 +14,11 @@ The AI plays **Reimu**, with her first weapon type, on **Lunatic**, the hardest 
 
 ## How a stage goes
 
-There are six stages, and they all have the same shape:
+There are six stages, and they nearly all have the same shape:
 
 1. **Opening:** waves of small enemies.
 2. **Midboss:** a short fight halfway through.
-3. **Second stretch:** more enemies.
+3. **Second stretch:** more enemies. We call this and the opening the **enemy sections**. In Stage 6 this one is almost empty.
 4. **Boss:** a long fight in several parts.
 
 Bosses switch between ordinary attacks and **spell cards**, which are named attacks with their own pattern and background. Each one ends when you've done enough damage or the timer runs out.
@@ -26,10 +26,10 @@ Bosses switch between ordinary attacks and **spell cards**, which are named atta
 ## The kinds of attacks
 
 <div class="attack" markdown>
-![A fan of blue bullets heading for the player, with a ring of pink ones around it](../media/kind-aimed-1.jpg)
+![Fans of blue bullets, one of them heading for the player, with rings of pink ones](../media/kind-aimed-1.jpg)
 <div markdown>
 ### Aimed shots
-Fired at where you are, like the blue fan here. A small move to one side is often enough, but moving too far each time runs you out of room.
+Fired at where you are at that moment, like the small blue fan on the left here. The bigger one was aimed where the player had just been. A small move to one side is often enough, but moving too far each time runs you out of room.
 </div>
 </div>
 
@@ -50,7 +50,7 @@ No clear shape, just bullets drifting everywhere. You have to find a new gap eve
 </div>
 
 <div class="attack" markdown>
-![Long white and red lasers spreading out from the boss](../media/s2-boss-5.jpg)
+![Long white lasers spreading out from the boss over a purple glow](../media/s2-boss-5.jpg)
 <div markdown>
 ### Lasers
 Long and solid, and in this game many of them bend. They cut the screen into pieces and can shut you in. Most common in Stages 2 and 4.
@@ -77,7 +77,7 @@ Some attacks change the rules. The Stage 5 boss turns the whole screen upside do
 ![The player, much bigger than normal, under a stream of white daggers](../media/s6-boss-8.jpg)
 <div markdown>
 ### Making you bigger
-One of the final boss's spell cards makes Reimu grow, and the spot that can be hit grows with her. The AI had to be told its own size before it could judge these gaps properly.
+One of the final boss's spell cards makes Reimu grow, and the spot that can be hit grows with her. The AI is told how big it is, and its warnings allow for it.
 </div>
 </div>
 
@@ -85,7 +85,7 @@ One of the final boss's spell cards makes Reimu grow, and the spot that can be h
 
 ## Stage by stage
 
-| | Midboss | Boss | The AI's deaths in 320 runs |
+| | Midboss | Boss | The AI's deaths in 320 test playthroughs |
 |---|---|---|---|
 | [Stage 1](stage-1.md) | Cirno | Wakasagihime | 1 |
 | [Stage 2](stage-2.md) | Sekibanki | Sekibanki | 18 |
@@ -94,4 +94,8 @@ One of the final boss's spell cards makes Reimu grow, and the spot that can be h
 | [Stage 5](stage-5.md) | Seija Kijin | Seija Kijin | 25 |
 | [Stage 6](stage-6.md) | Seija Kijin | Shinmyoumaru Sukuna | 88 |
 
-All the clips come from one run in which the AI wasn't hit once.
+All the clips come from one playthrough in which the AI wasn't hit once.
+
+### About the attack names
+
+The Japanese names are what the game shows on Lunatic. For the English ones, we use the common fan or official translation where we could find it, and our own where we couldn't.

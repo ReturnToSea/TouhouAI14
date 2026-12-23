@@ -2,7 +2,7 @@
 
 The gentlest stage, although on Lunatic it still fills the screen. The midboss is **Cirno**, an ice fairy, and the boss is **Wakasagihime**, a mermaid.
 
-**The AI's record here: 1 death in 320 runs.**
+**The AI's record here: 1 death in 320 test playthroughs.**
 
 ## Opening
 
@@ -10,7 +10,7 @@ The gentlest stage, although on Lunatic it still fills the screen. The midboss i
 <video src="../../media/s1-opening.mp4" poster="../../media/s1-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 1"></video>
 </figure>
 
-Lines of small fairies drift in from the sides, firing short rows of red and blue bullets. About halfway through, a stronger fairy fires a big ring with a dense blue fan aimed at the player.
+Lines of small fairies drift in from the sides, firing short rows of red and blue bullets. About halfway through, a few stronger fairies fire big rings, each with a dense blue fan aimed at the player.
 
 Many of the fairies are gone before they have fired much, because the AI flies up and shoots them early.
 
@@ -83,7 +83,7 @@ The first attack again but much denser, with the scales in spiral arms.
 <div class="attack" markdown>
 ![Green, blue and pink streams of scales looping around the boss](../media/s1-boss-4.jpg)
 <div markdown>
-### Scale Sign "Great Raging Wave of the Reverse Scale"
+### Scale Sign "Great Raging Waves of the Reversed Scale"
 *鱗符「逆鱗の大荒波」*
 
 Coloured streams loop around her and break apart into scales that scatter across the screen.
@@ -96,10 +96,10 @@ Coloured streams loop around her and break apart into scales that scatter across
 |---|---|---|---|---|
 | 1 | 0 | 0 | 0 | **1** |
 
-*Deaths in 320 test runs.*
+*Deaths in 320 test playthroughs.*
 
 The one death was to a bullet in the opening, 13 seconds in. The [first six training runs](../progress.md) were all about getting this stage right.
 
 ---
 
-*The Japanese names are what the game shows on Lunatic. The English ones are our own translations, so they may differ from the ones fans use.*
+*[About the attack names](index.md#about-the-attack-names)*

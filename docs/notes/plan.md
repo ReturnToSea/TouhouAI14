@@ -1,5 +1,8 @@
 # Plan
 
+!!! note "A record of early decisions"
+    Written between December 6 and 21, 2026, mostly before training started, and kept to show what was decided and why. Everything here was since built, changed or dropped. The network now has 950 inputs and trains on 27 sections of all six stages. For today's state see [Where it is now](../now.md), [How it works](../how-it-works.md), [What's next](../next.md) and the [log](../log/index.md).
+
 Rough, and expected to change. The bars and numbers below are proposals, to be revised once we have measurements.
 
 ## Goal
@@ -15,7 +18,7 @@ Rough, and expected to change. The bars and numbers below are proposals, to be r
 - Read state from game memory, not from pixels.
 - Evaluate on the real game, and rank checkpoints by those results.
 - Measure before optimizing. Start simple, and only add complexity when a measurement calls for it.
-- A simulator only comes back if measured real-game speed turns out to be the blocker, and then only for cheap early training.
+- A simulator would only be used if real-game speed turned out to be the blocker, and then only for cheap early training.
 - Everything runs on one PC. Claude must be able to read everything that happens, as files.
 - Before writing code for a new step, discuss the plan and agree on it.
 
@@ -285,7 +288,7 @@ We found no public project that clears Touhou on Lunatic with AI. The search was
 | [IPSJ paper, 2024](https://ipsj.ixsq.nii.ac.jp/records/240726/export/bibtex) | Pixels only, comparing DQN variants | Categorical DQN helped with avoidance | Predicting a range of outcomes may suit this genre |
 | [A* and D* report](https://wonash.github.io/assets/coursework/report.pdf) | Pathfinding, no learning | Simple game only, and failed on some patterns | Search has to model where bullets are going |
 | [Beyond The Rainbow](https://arxiv.org/abs/2411.03820v1) | Improved Rainbow DQN on a desktop PC | Beat humans on 52 of 60 Atari games, with 200M frames in under 12 hours | The closest match to our hardware |
-| [GT Sophy](https://ai.sony/blog/blog-019/) | Off-policy (QR-SAC), on 1,000+ consoles | Beat top racers | Off-policy works for fast reflex control |
+| GT Sophy | Off-policy (QR-SAC), on 1,000+ consoles | Beat top racers | Off-policy works for fast reflex control |
 | [OpenAI Five](https://arxiv.org/pdf/1912.06680) | Large-scale RL with an LSTM | Beat Dota 2 world champions | Acted only every 4th frame, but at huge scale |
 | [AlphaStar](https://deepmind.google/blog/article/alphastar-mastering-real-time-strategy-game-starcraft-ii) | Transformer over units, plus an LSTM | Reached a very high level at StarCraft II | Attention works for many objects |
 | [Go-Explore](https://arxiv.org/pdf/1901.10995.pdf) | Save states, return, and explore from there | Far beat earlier scores on Montezuma's Revenge | Supports section training |
@@ -489,7 +492,6 @@ Listed in the order to tackle them.
 
 ### Unexplained, but not blocking
 
-- Why holding the timer at player `+0x182c4` didn't stop the player dying.
 - Why stage progress stops without the HUD update.
 - Why updating animations less often made the game slower. Pile-up is the likely cause, but it isn't confirmed.
 - What exactly `rng_a` is used for.
