@@ -17,4 +17,4 @@ In 320 full test playthroughs, every one would have cleared the game on one cred
 
 You need your own copy of the game (version 1.00b). No game files or trained networks are included.
 
-This is a fan project. Touhou Project belongs to Team Shanghai Alice.
+This is an unofficial, non-commercial fan work, not connected with Team Shanghai Alice. Touhou Project, its characters, images and music belong to them.

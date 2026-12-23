@@ -1,3 +1,8 @@
+---
+description: "Touhou 14, Stage 1 on Lunatic: every attack, with clips of the AI playing it."
+picture: s1-boss-2.jpg
+---
+
 # Stage 1: Water Nymph
 
 The gentlest stage, although on Lunatic it still fills the screen. The midboss is **Cirno**, an ice fairy, and the boss is **Wakasagihime**, a mermaid.
@@ -21,7 +26,7 @@ Many of the fairies are gone before they have fired much, because the AI flies u
 </figure>
 
 <div class="attack" markdown>
-![A dense burst of ice bullets around Cirno](../media/s1-midboss-1.jpg)
+![A dense burst of ice bullets around Cirno](../media/s1-midboss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Dense rings of ice shards, with groups of larger light-blue bullets among them. The rings are packed close to Cirno and open up further out.
@@ -29,7 +34,7 @@ Dense rings of ice shards, with groups of larger light-blue bullets among them. 
 </div>
 
 <div class="attack" markdown>
-![Ice bullets streaming out from Cirno during her spell card](../media/s1-midboss-2.jpg)
+![Ice bullets streaming out from Cirno during her spell card](../media/s1-midboss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Ice Sign "Ultimate Blizzard"
 *氷符「アルティメットブリザード」*
@@ -55,7 +60,7 @@ It starts with another ring-and-fan fairy. After that, fairies come from both si
 Two ordinary attacks and two spell cards, taking turns. The AI spends nearly the whole fight right underneath her, where the bullets are closest together.
 
 <div class="attack" markdown>
-![Scale-shaped bullets in rings with round bullets falling below](../media/s1-boss-1.jpg)
+![Scale-shaped bullets in rings with round bullets falling below](../media/s1-boss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Rings of scale-shaped bullets, plus loose round ones that fall among them.
@@ -63,7 +68,7 @@ Rings of scale-shaped bullets, plus loose round ones that fall among them.
 </div>
 
 <div class="attack" markdown>
-![A tight spiral of scales around the boss](../media/s1-boss-2.jpg)
+![A tight spiral of scales around the boss](../media/s1-boss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Water Sign "Tail Fin Slap"
 *水符「テイルフィンスラップ」*
@@ -73,7 +78,7 @@ A thick spiral of scales winds up around her, then sweeps outwards as a wave.
 </div>
 
 <div class="attack" markdown>
-![Many arms of scales spiralling outwards](../media/s1-boss-3.jpg)
+![Many arms of scales spiralling outwards](../media/s1-boss-3.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 The first attack again but much denser, with the scales in spiral arms.
@@ -81,7 +86,7 @@ The first attack again but much denser, with the scales in spiral arms.
 </div>
 
 <div class="attack" markdown>
-![Green, blue and pink streams of scales looping around the boss](../media/s1-boss-4.jpg)
+![Green, blue and pink streams of scales looping around the boss](../media/s1-boss-4.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Scale Sign "Great Raging Waves of the Reversed Scale"
 *鱗符「逆鱗の大荒波」*

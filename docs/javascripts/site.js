@@ -7,11 +7,17 @@ function setUpClips() {
   // Plays while on screen, stops when scrolled away, and starts loading a little before it's reached.
   const load = new IntersectionObserver((entries) => {
     for (const e of entries) if (e.isIntersecting) e.target.preload = "auto";
-  }, { rootMargin: "400px" });
+  }, { rootMargin: "200px" });
   const play = new IntersectionObserver((entries) => {
     for (const e of entries) {
-      if (e.isIntersecting) e.target.play().catch(() => { e.target.controls = true; });
-      else e.target.pause();
+      if (e.isIntersecting) {
+        if (!e.target.dataset.paused) e.target.play().catch((why) => {
+          if (why.name === "NotAllowedError") e.target.controls = true; // else: scrolled past while loading
+        });
+      } else {
+        e.target.pause();
+        e.target.preload = "metadata"; // leaves the connection to the clip being watched
+      }
     }
   }, { threshold: 0.35 });
   for (const v of clips) {
@@ -20,22 +26,26 @@ function setUpClips() {
     if (still) { v.controls = true; continue; }
     load.observe(v);
     play.observe(v);
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "clip-sound";
-    const show = () => {
-      b.textContent = v.muted ? "Sound off" : "Sound on";
-      b.setAttribute("aria-label", v.muted ? "Turn this clip's sound on" : "Turn this clip's sound off");
-    };
+    const bar = document.createElement("div");
+    bar.className = "clip-buttons";
+    const pause = document.createElement("button"), b = document.createElement("button");
+    pause.type = b.type = "button";
+    pause.textContent = "Pause";
+    pause.addEventListener("click", () => {
+      if (v.paused) { delete v.dataset.paused; v.play(); } else { v.dataset.paused = "1"; v.pause(); }
+      pause.textContent = v.dataset.paused ? "Play" : "Pause";
+    });
+    const show = () => { b.textContent = v.muted ? "Sound off" : "Sound on"; };
     b.addEventListener("click", () => {
       const on = v.muted;
       document.querySelectorAll(".clip video").forEach((o) => { o.muted = true; });
       v.muted = !on;
-      if (on) v.play();
+      if (on && !v.dataset.paused) v.play();
     });
     v.addEventListener("volumechange", show);
     show();
-    v.parentElement.append(b);
+    bar.append(pause, b);
+    v.parentElement.append(bar);
   }
 }
 
@@ -68,6 +78,12 @@ function tooltip(box) {
     },
     hide() { t.hidden = true; },
   };
+}
+
+// Hides a tooltip when the mouse leaves; on a touch screen it stays until a tap somewhere else.
+function hideAfter(target, hide) {
+  target.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") hide(); });
+  document.addEventListener("pointerdown", (e) => { if (target.isConnected && !target.contains(e.target)) hide(); });
 }
 
 function dataTable(chart, d) {
@@ -123,11 +139,13 @@ function lineChart(plot, d) {
     tip.show(X(p.x), Y(p.y), `${p.y}${d.unit || ""} ${d.valueName}`, `after ${p.x.toLocaleString("en")} updates${p.note ? ". " + p.note : ""}`);
   };
   const hide = () => { tip.hide(); cross.setAttribute("visibility", "hidden"); dots.forEach((c) => c.classList.remove("on")); };
-  svg.addEventListener("pointermove", (e) => {
+  const point = (e) => {
     const x = e.clientX - svg.getBoundingClientRect().left;
     show(d.points.reduce((b, p, i) => (Math.abs(X(p.x) - x) < Math.abs(X(d.points[b].x) - x) ? i : b), 0));
-  });
-  svg.addEventListener("pointerleave", hide);
+  };
+  svg.addEventListener("pointermove", point);
+  svg.addEventListener("pointerdown", point);
+  hideAfter(svg, hide);
   svg.addEventListener("focus", () => { if (svg.matches(":focus-visible")) show(at); });
   svg.addEventListener("blur", hide);
   svg.addEventListener("keydown", (e) => {
@@ -152,7 +170,8 @@ function barChart(plot, d) {
     add(g, "text", { x: x + 8, y: y + 15, class: "strong" }, p.y + (d.unit || ""));
     const show = () => tip.show((left + x) / 2, y, `${p.y}${d.unit || ""} ${d.valueName}`, `${p.label}${p.note ? ". " + p.note : ""}`);
     g.addEventListener("pointerenter", show);
-    g.addEventListener("pointerleave", tip.hide);
+    g.addEventListener("pointerdown", show);
+    hideAfter(g, tip.hide);
     g.addEventListener("focus", () => { if (g.matches(":focus-visible")) show(); });
     g.addEventListener("blur", tip.hide);
   });
@@ -163,7 +182,7 @@ function setUpCharts() {
   for (const chart of document.querySelectorAll(".chart")) {
     if (chart.dataset.ready) continue;
     chart.dataset.ready = "1";
-    const d = JSON.parse(chart.querySelector("script").textContent);
+    const d = JSON.parse(chart.dataset.chart);
     const title = document.createElement("p");
     title.className = "chart-title";
     title.textContent = d.title;

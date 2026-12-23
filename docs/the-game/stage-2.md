@@ -1,3 +1,8 @@
+---
+description: "Touhou 14, Stage 2 on Lunatic: every attack, with clips of the AI playing it."
+picture: s2-boss-5.jpg
+---
+
 # Stage 2: Flying Head
 
 A canal lined with willows, and the first bending lasers. **Sekibanki**, whose head comes off and flies around by itself, is both the midboss and the boss.
@@ -19,7 +24,7 @@ Bigger enemies than in Stage 1, throwing large white bullets. In between, pairs 
 </figure>
 
 <div class="attack" markdown>
-![Bending red lasers spreading out from Sekibanki](../media/s2-midboss-1.jpg)
+![Bending red lasers spreading out from Sekibanki](../media/s2-midboss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Lasers burst out in a ring and bend as they travel, so a gap that looks open can close.
@@ -27,7 +32,7 @@ Lasers burst out in a ring and bend as they travel, so a gap that looks open can
 </div>
 
 <div class="attack" markdown>
-![A thick white laser and rings of blue bullets coming from the flying head](../media/s2-midboss-2.jpg)
+![A thick white laser and rings of blue bullets coming from the flying head](../media/s2-midboss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Flight Sign "Flying Head"
 *飛符「フライングヘッド」*
@@ -53,7 +58,7 @@ Rows of blue bullets cross each other from the sides. The hardest moment comes w
 Two ordinary attacks and three spell cards.
 
 <div class="attack" markdown>
-![White bending lasers with a cluster of round bullets heading down](../media/s2-boss-1.jpg)
+![White bending lasers with a cluster of round bullets heading down](../media/s2-boss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 The midboss lasers again, now with a cluster of large round bullets heading down between them.
@@ -61,7 +66,7 @@ The midboss lasers again, now with a cluster of large round bullets heading down
 </div>
 
 <div class="attack" markdown>
-![Straight lasers in every direction and a tall thick one above the boss](../media/s2-boss-2.jpg)
+![Straight lasers in every direction and a tall thick one above the boss](../media/s2-boss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Neck Sign "Rokurokubi Flight"
 *首符「ろくろ首飛来」*
@@ -71,7 +76,7 @@ Thin straight lasers in every direction, while the head swoops in on the end of 
 </div>
 
 <div class="attack" markdown>
-![A wide fan of round bullets between bending lasers](../media/s2-boss-3.jpg)
+![A wide fan of round bullets between bending lasers](../media/s2-boss-3.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 Denser lasers, and a wide fan of round bullets that takes up the space under her.
@@ -79,7 +84,7 @@ Denser lasers, and a wide fan of round bullets that takes up the space under her
 </div>
 
 <div class="attack" markdown>
-![Several heads around the screen firing lasers and bullets](../media/s2-boss-4.jpg)
+![Several heads around the screen firing lasers and bullets](../media/s2-boss-4.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Flying Head "Ninth Head"
 *飛頭「ナインズヘッド」*
@@ -89,7 +94,7 @@ Copies of her head spread out around the screen, and all of them shoot. Bullets 
 </div>
 
 <div class="attack" markdown>
-![Thick white lasers in every direction over a purple glow](../media/s2-boss-5.jpg)
+![Thick white lasers in every direction over a purple glow](../media/s2-boss-5.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Flying Head "Dullahan Night"
 *飛頭「デュラハンナイト」*

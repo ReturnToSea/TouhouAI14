@@ -1,3 +1,8 @@
+---
+description: "Touhou 14, Stage 6 on Lunatic: every attack, with clips of the AI playing it."
+picture: s6-boss-10.jpg
+---
+
 # Stage 6: Little Princess
 
 The top of the castle and the final boss: **Shinmyoumaru Sukuna**, a tiny princess with a magic mallet that changes the size of things.
@@ -23,7 +28,7 @@ The bullets aren't what gets the AI here. The enemies turn up without warning, a
 Seija is back for one last try, with two ordinary attacks.
 
 <div class="attack" markdown>
-![Dense rings of red bullets](../media/s6-midboss-1.jpg)
+![Dense rings of red bullets](../media/s6-midboss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Her red rings from Stage 5, but much denser.
@@ -31,7 +36,7 @@ Her red rings from Stage 5, but much denser.
 </div>
 
 <div class="attack" markdown>
-![A screen full of evenly spaced yellow bullets](../media/s6-midboss-2.jpg)
+![A screen full of evenly spaced yellow bullets](../media/s6-midboss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 Yellow rings that fill the whole screen in an even pattern.
@@ -51,7 +56,7 @@ There's almost nothing here: a few seconds and a short talk before the final bos
 The longest fight in the game: four ordinary attacks and six spell cards, in about three minutes.
 
 <div class="attack" markdown>
-![A cloud of small white bullets](../media/s6-boss-1.jpg)
+![A cloud of small white bullets](../media/s6-boss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Handfuls of small white bullets thrown in every direction.
@@ -59,7 +64,7 @@ Handfuls of small white bullets thrown in every direction.
 </div>
 
 <div class="attack" markdown>
-![Thin rings of white bullets, one inside another](../media/s6-boss-2.jpg)
+![Thin rings of white bullets, one inside another](../media/s6-boss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Small Bullet "Thorny Path of the Little People"
 *小弾「小人の茨道」*
@@ -69,7 +74,7 @@ Ring after ring of small bullets, close together. One bullet in each ring turns 
 </div>
 
 <div class="attack" markdown>
-![A ring of large white bullets with small ones inside](../media/s6-boss-3.jpg)
+![A ring of large white bullets with small ones inside](../media/s6-boss-3.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 She rides in a giant soup bowl, throwing glowing purple bullets. When the bowl breaks, rings of large bullets burst out, and then the small ones start again. The bowl comes back in several later attacks.
@@ -77,7 +82,7 @@ She rides in a giant soup bowl, throwing glowing purple bullets. When the bowl b
 </div>
 
 <div class="attack" markdown>
-![White bullets growing larger as they spread](../media/s6-boss-4.jpg)
+![White bullets growing larger as they spread](../media/s6-boss-4.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Mallet "Grow Even Bigger"
 *小槌「もっと大きくなあれ」*
@@ -87,7 +92,7 @@ She swings the mallet, and the bullets grow as they fly until they fill most of 
 </div>
 
 <div class="attack" markdown>
-![Rings of small daggers around the boss](../media/s6-boss-5.jpg)
+![Rings of small daggers around the boss](../media/s6-boss-5.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Third attack
 Rings of small daggers that shoot outwards.
@@ -95,7 +100,7 @@ Rings of small daggers that shoot outwards.
 </div>
 
 <div class="attack" markdown>
-![Rings of small daggers with bigger ones heading down](../media/s6-boss-6.jpg)
+![Rings of small daggers with bigger ones heading down](../media/s6-boss-6.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Bewitched Sword "Shining Needle Sword"
 *妖剣「輝針剣」*
@@ -105,7 +110,7 @@ Denser rings, plus a stream of bigger daggers aimed at the player. **16 deaths.*
 </div>
 
 <div class="attack" markdown>
-![Lasers fanning out and bouncing off the walls](../media/s6-boss-7.jpg)
+![Lasers fanning out and bouncing off the walls](../media/s6-boss-7.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Fourth attack
 Fans of lasers that bounce off the edges of the screen.
@@ -113,7 +118,7 @@ Fans of lasers that bounce off the edges of the screen.
 </div>
 
 <div class="attack" markdown>
-![A much bigger Reimu below streams of daggers](../media/s6-boss-8.jpg)
+![A much bigger Reimu below streams of daggers](../media/s6-boss-8.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Mallet "You Grow Bigger"
 *小槌「お前が大きくなあれ」*
@@ -123,7 +128,7 @@ This time the mallet makes **Reimu** bigger, and the part of her that can be hit
 </div>
 
 <div class="attack" markdown>
-![Rings of red bullets with small gaps, and glowing balls](../media/s6-boss-9.jpg)
+![Rings of red bullets with small gaps, and glowing balls](../media/s6-boss-9.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### "Wall of Issun"
 *「ウォールオブイッスン」*
@@ -133,7 +138,7 @@ Rings close off the screen, each with a few small gaps. Glowing balls come throu
 </div>
 
 <div class="attack" markdown>
-![Glowing balls in every colour with rainbow rings](../media/s6-boss-10.jpg)
+![Glowing balls in every colour with rainbow rings](../media/s6-boss-10.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### "Seven Issun-boshi"
 *「七人の一寸法師」*

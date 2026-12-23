@@ -1,3 +1,8 @@
+---
+description: "Touhou 14, Stage 3 on Lunatic: every attack, with clips of the AI playing it."
+picture: s3-boss-3.jpg
+---
+
 # Stage 3: Metamorphose
 
 A bamboo forest under a full moon. **Kagerou Imaizumi**, a werewolf, is both the midboss and the boss.
@@ -19,7 +24,7 @@ Ghost lights drift in from the sides and burst into a star of white bullets when
 </figure>
 
 <div class="attack" markdown>
-![A thick red and white ring expanding from Kagerou](../media/s3-midboss-1.jpg)
+![A thick red and white ring expanding from Kagerou](../media/s3-midboss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 A thick ring that bursts into a cloud of red bullets, over and over.
@@ -27,7 +32,7 @@ A thick ring that bursts into a cloud of red bullets, over and over.
 </div>
 
 <div class="attack" markdown>
-![White shards sprayed from a claw swipe](../media/s3-midboss-2.jpg)
+![White shards sprayed from a claw swipe](../media/s3-midboss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Fang Sign "Moonlit Canine Teeth"
 *牙符「月下の犬歯」*
@@ -53,7 +58,7 @@ The same enemies as the opening, but more of them at once. There are three more 
 Three ordinary attacks and three spell cards. In two of the spell cards she turns into a wolf and charges.
 
 <div class="attack" markdown>
-![A thick ring of red bullets around the boss](../media/s3-boss-1.jpg)
+![A thick ring of red bullets around the boss](../media/s3-boss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Rings of red bullets that burst outwards.
@@ -61,7 +66,7 @@ Rings of red bullets that burst outwards.
 </div>
 
 <div class="attack" markdown>
-![Lines of large white bullets sweeping across the screen](../media/s3-boss-2.jpg)
+![Lines of large white bullets sweeping across the screen](../media/s3-boss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Transformation "Star Fang"
 *変身「スターファング」*
@@ -71,7 +76,7 @@ A wolf's head snaps across the screen, leaving rows of large white bullets like 
 </div>
 
 <div class="attack" markdown>
-![Dense rings of white, red and blue bullets](../media/s3-boss-3.jpg)
+![Dense rings of white, red and blue bullets](../media/s3-boss-3.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 Rings again, now several layers thick.
@@ -79,7 +84,7 @@ Rings again, now several layers thick.
 </div>
 
 <div class="attack" markdown>
-![Small red bullets scattered below the boss](../media/s3-boss-4.jpg)
+![Small red bullets scattered below the boss](../media/s3-boss-4.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Roar "Full Moon Howling"
 *咆哮「満月の遠吠え」*
@@ -89,7 +94,7 @@ Blue streaks burst out from her as she howls, then a mass of large white bullets
 </div>
 
 <div class="attack" markdown>
-![Short chains of bullets thrown out in every direction](../media/s3-boss-5.jpg)
+![Short chains of bullets thrown out in every direction](../media/s3-boss-5.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Third attack
 Short chains of bullets thrown out in every direction, bending as they go.
@@ -97,7 +102,7 @@ Short chains of bullets thrown out in every direction, bending as they go.
 </div>
 
 <div class="attack" markdown>
-![A ring of glowing red flowers and purple bullets](../media/s3-boss-6.jpg)
+![A ring of glowing red flowers and purple bullets](../media/s3-boss-6.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Sirius "High-Speed Pounce"
 *天狼「ハイスピードパウンス」*

@@ -1,3 +1,8 @@
+---
+description: "Touhou 14, Stage 5 on Lunatic: every attack, with clips of the AI playing it."
+picture: s5-boss-7.jpg
+---
+
 # Stage 5: Reverse Ideology
 
 Inside a castle that floats upside down, against **Seija Kijin**, who loves turning things around. She is the midboss and the boss, and her spell cards flip the screen itself.
@@ -19,7 +24,7 @@ Ghost lights and fairies come from the sides. Later, strings of glowing orbs fly
 </figure>
 
 <div class="attack" markdown>
-![Rings of red bullets around Seija](../media/s5-midboss-1.jpg)
+![Rings of red bullets around Seija](../media/s5-midboss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Rings of red bullets that pause, then carry on in a new direction.
@@ -27,7 +32,7 @@ Rings of red bullets that pause, then carry on in a new direction.
 </div>
 
 <div class="attack" markdown>
-![Lines of red bullets forming large triangles](../media/s5-midboss-2.jpg)
+![Lines of red bullets forming large triangles](../media/s5-midboss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Deceit Sign "Reverse Needle Attack"
 *欺符「逆針撃」*
@@ -53,7 +58,7 @@ Two streams of blue bullets meet in the middle, with the purple rings on top. It
 Three ordinary attacks and four spell cards. The AI reads positions from the game's memory instead of the picture, so flipping the screen makes no difference to it.
 
 <div class="attack" markdown>
-![Dense spiral rings of red and blue bullets](../media/s5-boss-1.jpg)
+![Dense spiral rings of red and blue bullets](../media/s5-boss-1.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### First attack
 Spinning rings of red and blue bullets, like the midboss's first attack but denser.
@@ -61,7 +66,7 @@ Spinning rings of red and blue bullets, like the midboss's first attack but dens
 </div>
 
 <div class="attack" markdown>
-![Glowing purple bullets all over a mirrored screen](../media/s5-boss-2.jpg)
+![Glowing purple bullets all over a mirrored screen](../media/s5-boss-2.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Reverse Sign "Evil in the Mirror"
 *逆符「イビルインザミラー」*
@@ -71,7 +76,7 @@ The screen is mirrored left to right, so for a person left becomes right. Glowin
 </div>
 
 <div class="attack" markdown>
-![Spinning rings of bullets](../media/s5-boss-3.jpg)
+![Spinning rings of bullets](../media/s5-boss-3.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Second attack
 The spinning rings again.
@@ -79,7 +84,7 @@ The spinning rings again.
 </div>
 
 <div class="attack" markdown>
-![The boss at the bottom of an upside-down screen](../media/s5-boss-4.jpg)
+![The boss at the bottom of an upside-down screen](../media/s5-boss-4.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Reverse Sign "Overturning the World"
 *逆符「天下転覆」*
@@ -89,7 +94,7 @@ Now the screen is upside down, with the same drifting bullets.
 </div>
 
 <div class="attack" markdown>
-![Neat rings of paired red and blue bullets](../media/s5-boss-5.jpg)
+![Neat rings of paired red and blue bullets](../media/s5-boss-5.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Third attack
 Tidier rings, made of pairs of bullets that spread apart as they travel.
@@ -97,7 +102,7 @@ Tidier rings, made of pairs of bullets that spread apart as they travel.
 </div>
 
 <div class="attack" markdown>
-![Thin arrows flying up the screen](../media/s5-boss-6.jpg)
+![Thin arrows flying up the screen](../media/s5-boss-6.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Reverse Bow "Decree of the Dream Bow of Heaven and Earth"
 *逆弓「天壌夢弓の詔勅」*
@@ -107,7 +112,7 @@ Arrows fly up from the bottom of the screen instead of down from the top.
 </div>
 
 <div class="attack" markdown>
-![Red ropes of bullets spinning out from the boss on a turned screen](../media/s5-boss-7.jpg)
+![Red ropes of bullets spinning out from the boss on a turned screen](../media/s5-boss-7.jpg){ loading=lazy width=480 height=560 }
 <div markdown>
 ### Turnabout "Change Air Brave"
 *逆転「チェンジエアブレイブ」*

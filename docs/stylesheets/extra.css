@@ -1,12 +1,18 @@
+/* The theme's own colours are switched off in mkdocs.yml ("custom"). Checked for contrast: white on the
+   header, and links on the page, are 4.5:1 or better in both modes. */
 :root {
   --md-primary-fg-color:        #c1367b;
   --md-primary-fg-color--light: #d1568f;
   --md-primary-fg-color--dark:  #a12c66;
+  --md-primary-bg-color:        #fff;
+  --md-primary-bg-color--light: rgb(255 255 255 / 70%);
   --md-accent-fg-color:         #17788f;
+  --md-typeset-a-color:         #c1367b;
 }
 
 [data-md-color-scheme="slate"] {
-  --md-primary-fg-color:  #ee6ea0;
+  --md-primary-fg-color:  #a12c66;
+  --md-typeset-a-color:   #ee6ea0;
   --md-accent-fg-color:   #67c8e2;
   --md-default-bg-color:  hsl(222, 22%, 6%);
   --md-code-bg-color:     hsl(222, 24%, 9%);
@@ -52,7 +58,7 @@
 .chart .bar .fill { fill: var(--chart); }
 .chart .bar:hover .fill { opacity: .85; }
 .chart-tip {
-  position: absolute; transform: translateX(-50%); pointer-events: none; z-index: 2; max-width: 16rem;
+  position: absolute; transform: translateX(-50%); pointer-events: none; z-index: 2; width: max-content; max-width: min(16rem, 100%);
   padding: .4rem .6rem; border-radius: 4px; background: var(--md-default-fg-color); color: var(--md-default-bg-color);
   font-size: .65rem; line-height: 1.4;
 }
@@ -62,11 +68,12 @@
 /* Clips */
 .md-typeset .clip { position: relative; margin: 1.2em 0; width: 100%; max-width: none; }
 .clip video { display: block; width: 100%; aspect-ratio: 4 / 3; background: #000; border-radius: 6px; }
-.clip-sound {
-  position: absolute; right: .6rem; top: .6rem; padding: .3rem .7rem; border-radius: 4px; cursor: pointer;
-  background: rgb(0 0 0 / 70%); color: #fff; font-size: .65rem;
+.clip-buttons { position: absolute; right: .6rem; bottom: .6rem; display: flex; gap: .4rem; }
+.clip-buttons button {
+  padding: .3rem .7rem; border-radius: 4px; cursor: pointer; background: rgb(0 0 0 / 75%); color: #fff; font-size: .65rem;
 }
-.clip-sound:hover, .clip-sound:focus-visible { background: #000; }
+.clip-buttons button:hover, .clip-buttons button:focus-visible { background: #000; }
+.md-tabs__link { opacity: .9; }
 
 /* Headline numbers */
 .numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 1rem 2rem; margin: 1.6em 0; }
@@ -76,7 +83,7 @@
 
 /* A picture beside its text; above it on a phone. */
 .attack { display: grid; grid-template-columns: 11rem 1fr; gap: 1.2rem; align-items: start; margin: 1.4em 0; }
-.attack img { width: 100%; border-radius: 6px; display: block; }
+.attack img { width: 100%; height: auto; border-radius: 6px; display: block; }
 .attack > div > :first-child { margin-top: 0; }
 .attack p:first-child:has(img) { margin: 0; }
 @media (max-width: 34rem) { .attack { grid-template-columns: 1fr; } .attack img { max-width: 16rem; } }

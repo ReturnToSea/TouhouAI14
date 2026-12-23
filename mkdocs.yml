@@ -6,10 +6,11 @@ repo_name: ReturnToSea/TouhouAI14
 edit_uri: edit/main/docs/
 docs_dir: docs
 site_dir: site
-copyright: "A fan project. Touhou Project belongs to Team Shanghai Alice."
+copyright: "An unofficial, non-commercial fan work. Touhou Project, its characters, images and music belong to Team Shanghai Alice. No game files are included."
 
 theme:
   name: material
+  custom_dir: overrides
   language: en
   palette:
     - media: "(prefers-color-scheme)"
@@ -18,15 +19,15 @@ theme:
         name: "Theme: follow system"
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: pink
-      accent: pink
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-7
         name: "Theme: light"
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: pink
-      accent: pink
+      primary: custom
+      accent: custom
       toggle:
         icon: material/brightness-4
         name: "Theme: dark"
@@ -75,7 +76,8 @@ validation:
     not_found: warn
 
 plugins:
-  - search
+  - search:
+      lang: [en, ja]
 
 extra_javascript:
   - javascripts/site.js

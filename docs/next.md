@@ -1,4 +1,5 @@
 ---
+description: "Ideas for making the Touhou 14 AI die less and score more, and which ones have been tested."
 hide:
   - navigation
 ---

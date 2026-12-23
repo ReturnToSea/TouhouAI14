@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{# What a shared link shows. #}
+{% block extrahead %}
+  {% if page %}
+  {% set title = page.meta.title or page.title or config.site_name %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{{ title | striptags }}">
+  <meta property="og:description" content="{{ page.meta.description or config.site_description }}">
+  <meta property="og:url" content="{{ page.canonical_url }}">
+  <meta property="og:image" content="{{ config.site_url }}media/{{ page.meta.picture or 'share.jpg' }}">
+  <meta name="twitter:card" content="summary_large_image">
+  {% endif %}
+{% endblock %}

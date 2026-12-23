@@ -1,4 +1,5 @@
 ---
+description: "How good the Touhou 14 AI is today, where it still dies and what it can't do."
 hide:
   - navigation
 ---
@@ -20,9 +21,7 @@ You start the game with two spare lives, and the AI picks up more on the way. Ev
 
 ## Where it still dies
 
-<div class="chart" markdown="0"><script type="application/json">
-{"kind": "bars", "title": "Deaths by stage in 320 playthroughs", "valueName": "deaths", "yMax": 100, "labelWidth": 70, "columns": ["Stage", "Deaths"], "points": [{"label": "Stage 1", "y": 1}, {"label": "Stage 2", "y": 18, "note": "15 at the boss"}, {"label": "Stage 3", "y": 11, "note": "8 at the boss"}, {"label": "Stage 4", "y": 51, "note": "32 in the two enemy sections"}, {"label": "Stage 5", "y": 25, "note": "13 on one attack"}, {"label": "Stage 6", "y": 88, "note": "67 at the final boss"}]}
-</script></div>
+<div class="chart" markdown="0" data-chart="{&quot;kind&quot;: &quot;bars&quot;, &quot;title&quot;: &quot;Deaths by stage in 320 playthroughs&quot;, &quot;valueName&quot;: &quot;deaths&quot;, &quot;yMax&quot;: 100, &quot;labelWidth&quot;: 70, &quot;columns&quot;: [&quot;Stage&quot;, &quot;Deaths&quot;], &quot;points&quot;: [{&quot;label&quot;: &quot;Stage 1&quot;, &quot;y&quot;: 1}, {&quot;label&quot;: &quot;Stage 2&quot;, &quot;y&quot;: 18, &quot;note&quot;: &quot;15 at the boss&quot;}, {&quot;label&quot;: &quot;Stage 3&quot;, &quot;y&quot;: 11, &quot;note&quot;: &quot;8 at the boss&quot;}, {&quot;label&quot;: &quot;Stage 4&quot;, &quot;y&quot;: 51, &quot;note&quot;: &quot;32 in the two enemy sections&quot;}, {&quot;label&quot;: &quot;Stage 5&quot;, &quot;y&quot;: 25, &quot;note&quot;: &quot;13 on one attack&quot;}, {&quot;label&quot;: &quot;Stage 6&quot;, &quot;y&quot;: 88, &quot;note&quot;: &quot;67 at the final boss&quot;}]}"></div>
 
 The worst spots:
 

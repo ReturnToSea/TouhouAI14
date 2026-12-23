@@ -1,4 +1,5 @@
 ---
+description: "An AI that clears Touhou 14 on Lunatic, on one credit and without bombs. It learned by playing the real game."
 hide:
   - navigation
   - toc

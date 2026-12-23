@@ -1,4 +1,5 @@
 ---
+description: "What the Touhou 14 AI sees, how it chooses and how it learns, in plain words."
 hide:
   - navigation
 ---
@@ -10,7 +11,7 @@ There are three parts: a tool that runs and reads the game, a small neural netwo
 ## Playing
 
 ```mermaid
-flowchart LR
+flowchart TD
     A[Touhou 14] -->|where everything is| B[What it sees<br>950 numbers]
     B --> C[Neural network]
     C -->|which way to move| A
