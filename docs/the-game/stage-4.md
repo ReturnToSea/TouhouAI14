@@ -12,7 +12,7 @@ High in a storm, against the Tsukumo sisters. Musical instruments come to life: 
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s4-opening.mp4" poster="../../media/s4-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 4"></video>
+<video src="../../media/s4-opening.mp4" poster="../../media/s4-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 4"></video>
 </figure>
 
 Glowing enemies sweep across the screen, pouring out light-blue bullets and lasers together. Later, a stream of blue bullets rains from a line of fairies while huge white bullets burst out from the side.
@@ -20,7 +20,7 @@ Glowing enemies sweep across the screen, pouring out light-blue bullets and lase
 ## Midboss: Yatsuhashi Tsukumo
 
 <figure class="clip" markdown="0">
-<video src="../../media/s4-midboss.mp4" poster="../../media/s4-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Yatsuhashi Tsukumo, the Stage 4 midboss"></video>
+<video src="../../media/s4-midboss.mp4" poster="../../media/s4-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Yatsuhashi Tsukumo, the Stage 4 midboss"></video>
 </figure>
 
 Two ordinary attacks and no spell card.
@@ -44,7 +44,7 @@ A double spiral of notes that keeps turning. There is always a gap, but you have
 ## Second stretch
 
 <figure class="clip" markdown="0">
-<video src="../../media/s4-second.mp4" poster="../../media/s4-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 4"></video>
+<video src="../../media/s4-second.mp4" poster="../../media/s4-second.jpg" muted playsinline preload="none" aria-label="The AI plays the second stretch of Stage 4"></video>
 </figure>
 
 Light-blue bullets and lasers from both sides at once, then enemies that fly across, throwing lines of huge white bullets. It ends with a flood of light-blue bullets across the whole screen.
@@ -52,7 +52,7 @@ Light-blue bullets and lasers from both sides at once, then enemies that fly acr
 ## Boss: Benben Tsukumo
 
 <figure class="clip" markdown="0">
-<video src="../../media/s4-boss.mp4" poster="../../media/s4-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Benben Tsukumo, the Stage 4 boss"></video>
+<video src="../../media/s4-boss.mp4" poster="../../media/s4-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Benben Tsukumo, the Stage 4 boss"></video>
 </figure>
 
 Three ordinary attacks and three spell cards, based on music and *The Tale of the Heike*.

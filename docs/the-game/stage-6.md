@@ -12,7 +12,7 @@ The top of the castle and the final boss: **Shinmyoumaru Sukuna**, a tiny prince
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s6-opening.mp4" poster="../../media/s6-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 6"></video>
+<video src="../../media/s6-opening.mp4" poster="../../media/s6-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 6"></video>
 </figure>
 
 Enemies appear out of thin air inside rings of large yellow bullets, followed by spinning wheels of blue ones.
@@ -22,7 +22,7 @@ The bullets aren't what gets the AI here. The enemies turn up without warning, a
 ## Midboss: Seija Kijin
 
 <figure class="clip" markdown="0">
-<video src="../../media/s6-midboss.mp4" poster="../../media/s6-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 6 midboss"></video>
+<video src="../../media/s6-midboss.mp4" poster="../../media/s6-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 6 midboss"></video>
 </figure>
 
 Seija is back for one last try, with two ordinary attacks.
@@ -50,7 +50,7 @@ There's almost nothing here: a few seconds and a short talk before the final bos
 ## Boss: Shinmyoumaru Sukuna
 
 <figure class="clip" markdown="0">
-<video src="../../media/s6-boss.mp4" poster="../../media/s6-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Shinmyoumaru Sukuna, the Stage 6 boss"></video>
+<video src="../../media/s6-boss.mp4" poster="../../media/s6-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Shinmyoumaru Sukuna, the Stage 6 boss"></video>
 </figure>
 
 The longest fight in the game: four ordinary attacks and six spell cards, in about three minutes.

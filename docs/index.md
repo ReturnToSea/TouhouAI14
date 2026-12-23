@@ -12,7 +12,7 @@ Touhou 14 is a "bullet hell" game: you fly a small character around the screen a
 This AI plays the real game on **Lunatic**, the hardest of its four main difficulties. It wins on **one credit**, which means never continuing after a game over. And it never uses a **bomb**, the button that clears the screen when you're in trouble. Nobody showed it how to play. It started with random button presses and learned from what happened.
 
 <figure class="clip" markdown="0">
-<video src="media/s6-boss.mp4" poster="media/s6-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights the final boss, Shinmyoumaru Sukuna, from start to finish"></video>
+<video src="media/s6-boss.mp4" poster="media/s6-boss.jpg" muted playsinline preload="none" aria-label="The AI fights the final boss, Shinmyoumaru Sukuna, from start to finish"></video>
 </figure>
 
 *The whole final boss fight, from a playthrough where the AI never got hit. It's the small figure in red and white, and the fight starts after a short talk. The hearts on the right are spare lives it picked up on the way.*

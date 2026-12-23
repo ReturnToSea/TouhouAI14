@@ -12,7 +12,7 @@ A bamboo forest under a full moon. **Kagerou Imaizumi**, a werewolf, is both the
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s3-opening.mp4" poster="../../media/s3-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 3"></video>
+<video src="../../media/s3-opening.mp4" poster="../../media/s3-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 3"></video>
 </figure>
 
 Ghost lights drift in from the sides and burst into a star of white bullets when they're shot, while larger enemies fire lasers from the top. Early on, a big winged fairy throws white orbs that burst into a screenful of blue bullets.
@@ -20,7 +20,7 @@ Ghost lights drift in from the sides and burst into a star of white bullets when
 ## Midboss: Kagerou Imaizumi
 
 <figure class="clip" markdown="0">
-<video src="../../media/s3-midboss.mp4" poster="../../media/s3-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 midboss"></video>
+<video src="../../media/s3-midboss.mp4" poster="../../media/s3-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -44,7 +44,7 @@ She swipes across the screen, and each swipe leaves a spray of white shards behi
 ## Second stretch
 
 <figure class="clip" markdown="0">
-<video src="../../media/s3-second.mp4" poster="../../media/s3-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 3"></video>
+<video src="../../media/s3-second.mp4" poster="../../media/s3-second.jpg" muted playsinline preload="none" aria-label="The AI plays the second stretch of Stage 3"></video>
 </figure>
 
 The same enemies as the opening, but more of them at once. There are three more blue bursts, and diamond-shaped bullets join the white ones.
@@ -52,7 +52,7 @@ The same enemies as the opening, but more of them at once. There are three more 
 ## Boss: Kagerou Imaizumi
 
 <figure class="clip" markdown="0">
-<video src="../../media/s3-boss.mp4" poster="../../media/s3-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 boss"></video>
+<video src="../../media/s3-boss.mp4" poster="../../media/s3-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Kagerou Imaizumi, the Stage 3 boss"></video>
 </figure>
 
 Three ordinary attacks and three spell cards. In two of the spell cards she turns into a wolf and charges.

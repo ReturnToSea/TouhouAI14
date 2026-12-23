@@ -12,7 +12,7 @@ Inside a castle that floats upside down, against **Seija Kijin**, who loves turn
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s5-opening.mp4" poster="../../media/s5-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 5"></video>
+<video src="../../media/s5-opening.mp4" poster="../../media/s5-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 5"></video>
 </figure>
 
 Ghost lights and fairies come from the sides. Later, strings of glowing orbs fly in and spray blue bullets, and large purple rings start crossing the screen.
@@ -20,7 +20,7 @@ Ghost lights and fairies come from the sides. Later, strings of glowing orbs fly
 ## Midboss: Seija Kijin
 
 <figure class="clip" markdown="0">
-<video src="../../media/s5-midboss.mp4" poster="../../media/s5-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 5 midboss"></video>
+<video src="../../media/s5-midboss.mp4" poster="../../media/s5-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 5 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -44,7 +44,7 @@ She shoots lines of bullets up and off the top of the screen, and they come back
 ## Second stretch
 
 <figure class="clip" markdown="0">
-<video src="../../media/s5-second.mp4" poster="../../media/s5-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 5"></video>
+<video src="../../media/s5-second.mp4" poster="../../media/s5-second.jpg" muted playsinline preload="none" aria-label="The AI plays the second stretch of Stage 5"></video>
 </figure>
 
 Two streams of blue bullets meet in the middle, with the purple rings on top. It ends with waves of the glowing orbs, spraying blue bullets from several places at once.
@@ -52,7 +52,7 @@ Two streams of blue bullets meet in the middle, with the purple rings on top. It
 ## Boss: Seija Kijin
 
 <figure class="clip" markdown="0">
-<video src="../../media/s5-boss.mp4" poster="../../media/s5-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 5 boss"></video>
+<video src="../../media/s5-boss.mp4" poster="../../media/s5-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Seija Kijin, the Stage 5 boss"></video>
 </figure>
 
 Three ordinary attacks and four spell cards. The AI reads positions from the game's memory instead of the picture, so flipping the screen makes no difference to it.

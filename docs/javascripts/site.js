@@ -1,4 +1,4 @@
-// Clips that play by themselves, and the charts. Runs again on every page change (navigation.instant).
+// Clips that start by themselves and play once, and the charts. Runs again on every page change (navigation.instant).
 
 function setUpClips() {
   const clips = [...document.querySelectorAll(".clip video")].filter((v) => !v.dataset.ready);
@@ -35,6 +35,8 @@ function setUpClips() {
       if (v.paused) { delete v.dataset.paused; v.play(); } else { v.dataset.paused = "1"; v.pause(); }
       pause.textContent = v.dataset.paused ? "Play" : "Pause";
     });
+    // Each clip plays once: a page left open would otherwise keep downloading the long ones.
+    v.addEventListener("ended", () => { v.dataset.paused = "1"; pause.textContent = "Play again"; });
     const show = () => { b.textContent = v.muted ? "Sound off" : "Sound on"; };
     b.addEventListener("click", () => {
       const on = v.muted;

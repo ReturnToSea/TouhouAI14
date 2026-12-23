@@ -2,7 +2,7 @@
 
     .venv\\Scripts\\python tools/site_media.py --video runs/full-video/NAME.mp4 [--only s1]
 
-Clips go to docs/media/NAME.mp4: 720p, looping parts of one run, with sound (the page starts them muted),
+Clips go to docs/media/NAME.mp4: 720p, whole parts of one run, with sound (the page starts them muted),
 and their first frame to NAME.jpg, shown while the clip loads.
 Pictures go to docs/media/NAME.jpg: the play area only. Times are seconds into the 2026-12-22 video, read
 from when the boss's name is on screen; another video needs its own.

@@ -12,7 +12,7 @@ A canal lined with willows, and the first bending lasers. **Sekibanki**, whose h
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s2-opening.mp4" poster="../../media/s2-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 2"></video>
+<video src="../../media/s2-opening.mp4" poster="../../media/s2-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 2"></video>
 </figure>
 
 Bigger enemies than in Stage 1, throwing large white bullets. In between, pairs of enemies at the top send out bursts of straight lasers. A few lines of fairies fill the gaps.
@@ -20,7 +20,7 @@ Bigger enemies than in Stage 1, throwing large white bullets. In between, pairs 
 ## Midboss: Sekibanki
 
 <figure class="clip" markdown="0">
-<video src="../../media/s2-midboss.mp4" poster="../../media/s2-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Sekibanki, the Stage 2 midboss"></video>
+<video src="../../media/s2-midboss.mp4" poster="../../media/s2-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Sekibanki, the Stage 2 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -44,7 +44,7 @@ Her head leaves her body and flies around the screen. The head is what shoots: r
 ## Second stretch
 
 <figure class="clip" markdown="0">
-<video src="../../media/s2-second.mp4" poster="../../media/s2-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 2"></video>
+<video src="../../media/s2-second.mp4" poster="../../media/s2-second.jpg" muted playsinline preload="none" aria-label="The AI plays the second stretch of Stage 2"></video>
 </figure>
 
 Rows of blue bullets cross each other from the sides. The hardest moment comes when several enemies across the top fire lasers together, making a fence of crossing lines. Then the big white bullets are back.
@@ -52,7 +52,7 @@ Rows of blue bullets cross each other from the sides. The hardest moment comes w
 ## Boss: Sekibanki
 
 <figure class="clip" markdown="0">
-<video src="../../media/s2-boss.mp4" poster="../../media/s2-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Sekibanki, the Stage 2 boss"></video>
+<video src="../../media/s2-boss.mp4" poster="../../media/s2-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Sekibanki, the Stage 2 boss"></video>
 </figure>
 
 Two ordinary attacks and three spell cards.

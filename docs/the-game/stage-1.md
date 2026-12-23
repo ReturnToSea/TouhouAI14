@@ -12,7 +12,7 @@ The gentlest stage, although on Lunatic it still fills the screen. The midboss i
 ## Opening
 
 <figure class="clip" markdown="0">
-<video src="../../media/s1-opening.mp4" poster="../../media/s1-opening.jpg" muted loop playsinline preload="none" aria-label="The AI plays the opening of Stage 1"></video>
+<video src="../../media/s1-opening.mp4" poster="../../media/s1-opening.jpg" muted playsinline preload="none" aria-label="The AI plays the opening of Stage 1"></video>
 </figure>
 
 Lines of small fairies drift in from the sides, firing short rows of red and blue bullets. About halfway through, a few stronger fairies fire big rings, each with a dense blue fan aimed at the player.
@@ -22,7 +22,7 @@ Many of the fairies are gone before they have fired much, because the AI flies u
 ## Midboss: Cirno
 
 <figure class="clip" markdown="0">
-<video src="../../media/s1-midboss.mp4" poster="../../media/s1-midboss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Cirno, the Stage 1 midboss"></video>
+<video src="../../media/s1-midboss.mp4" poster="../../media/s1-midboss.jpg" muted playsinline preload="none" aria-label="The AI fights Cirno, the Stage 1 midboss"></video>
 </figure>
 
 <div class="attack" markdown>
@@ -46,7 +46,7 @@ Looser and less regular: ice shards spray out in every direction, and the larger
 ## Second stretch
 
 <figure class="clip" markdown="0">
-<video src="../../media/s1-second.mp4" poster="../../media/s1-second.jpg" muted loop playsinline preload="none" aria-label="The AI plays the second stretch of Stage 1"></video>
+<video src="../../media/s1-second.mp4" poster="../../media/s1-second.jpg" muted playsinline preload="none" aria-label="The AI plays the second stretch of Stage 1"></video>
 </figure>
 
 It starts with another ring-and-fan fairy. After that, fairies come from both sides and across the top, while others drop heavy green clusters that fall towards the bottom of the screen.
@@ -54,7 +54,7 @@ It starts with another ring-and-fan fairy. After that, fairies come from both si
 ## Boss: Wakasagihime
 
 <figure class="clip" markdown="0">
-<video src="../../media/s1-boss.mp4" poster="../../media/s1-boss.jpg" muted loop playsinline preload="none" aria-label="The AI fights Wakasagihime, the Stage 1 boss"></video>
+<video src="../../media/s1-boss.mp4" poster="../../media/s1-boss.jpg" muted playsinline preload="none" aria-label="The AI fights Wakasagihime, the Stage 1 boss"></video>
 </figure>
 
 Two ordinary attacks and two spell cards, taking turns. The AI spends nearly the whole fight right underneath her, where the bullets are closest together.
